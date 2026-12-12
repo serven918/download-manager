@@ -7,11 +7,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -32,12 +35,14 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import com.dm.downloader.R;
 import com.dm.core.Json;
+import com.dm.downloader.R;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -48,32 +53,44 @@ import java.util.regex.Pattern;
 
 /**
  * DM 浏览器：能浏览网页、看视频，点下载链接直接交给 DM。
- * - 自动嗅探网页里的视频 / 音频（m3u8、mp4 等），底部“视频”按钮显示数量，可下载或用 DM 播放器播放
- * - 网页里的视频：按住视频倍速快进，左右滑动快进快退；“倍速”菜单可设置网页视频的播放速度
- * - 书签、历史记录、复制链接、用其他浏览器打开
+ * - 多窗口：地址栏右边的数字按钮打开窗口列表（缩略图），窗口名跟着网页标题变化
+ * - 地址栏里的五角星：空心 = 没收藏，点一下变实心 = 已加入书签
+ * - 主页的常用网站可以添加、修改、删除；书签可以改名、删除
+ * - 自动嗅探网页里的视频 / 音频，可下载或用 DM 播放器播放
+ * - 网页视频：按住倍速快进，左右滑动快进快退；菜单里可设网页视频倍速
  */
 public final class BrowserActivity extends Activity {
     private static final String HOME = "dm://home";
     private static final Pattern MEDIA = Pattern.compile("(?i)^[^?#]*\\.(m3u8|mp4|m4v|webm|flv|mkv|mov|mp3|m4a|aac|flac|ogg)([?#].*)?$");
     private static final Pattern SKIP = Pattern.compile("(?i)^[^?#]*\\.(ts|m4s|key)([?#].*)?$");
+    private static final int MAX_TABS = 20;
+
+    /** 一个浏览器窗口 */
+    private final class Tab {
+        WebView web;
+        String title = "新窗口";
+        String url = HOME;
+        String pending;            // 恢复的窗口：切换到它时才加载
+        Bitmap thumb;              // 窗口列表里的缩略图
+        float speed = 1f;          // 网页视频倍速
+        final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>(); // 嗅探到的音视频 → 来源网页
+    }
 
     private final Handler h = new Handler(Looper.getMainLooper());
-    private WebView web;
+    private final List<Tab> tabs = new ArrayList<>();
+    private Tab cur;
+    private FrameLayout webBox, fullBox, switcher;
+    private LinearLayout switcherGrid;
+    private TextView switcherTitle;
     private EditText address;
+    private ImageButton star, back, fwd, reload;
+    private TextView tabCount, videoBtn, hint;
     private ProgressBar progress;
-    private ImageButton back, fwd, reload;
-    private TextView videoBtn, hint;
-    private FrameLayout fullBox;
     private View fullView;
     private WebChromeClient.CustomViewCallback fullCallback;
     private SharedPreferences prefs;
-    private float webSpeed = 1f;
 
-    /** 嗅探到的音视频：地址 → 来源网页 */
-    private final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>();
-    private String pageUrl = "";
-
-    // 注入网页的脚本：网页视频按住倍速快进、左右滑动快进快退
+    // 注入网页的脚本：网页视频按住倍速快进、左右滑动快进快退（test/android-webvideo.test.js 测试）
     private static final String VIDEO_JS = "(function(){if(window.__dmv)return;window.__dmv=1;"
             + "function vAt(x,y){var vs=document.querySelectorAll('video');for(var i=0;i<vs.length;i++){var r=vs[i].getBoundingClientRect();if(r.width>40&&r.height>40&&x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)return vs[i];}return null;}"
             + "function f(s){s=Math.max(0,Math.floor(s));var m=Math.floor(s/60),c=s%60;return (m<10?'0':'')+m+':'+(c<10?'0':'')+c;}"
@@ -94,30 +111,40 @@ public final class BrowserActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("browser", MODE_PRIVATE);
         build();
+        restoreTabs();
         String start = getIntent().getStringExtra("url");
         if (start == null && getIntent().getData() != null) start = getIntent().getData().toString();
-        if (start != null) go(start); else showHome();
+        if (start != null) openInNewTab(start);
     }
 
-    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String start = intent.getStringExtra("url");
+        if (start != null) openInNewTab(start);
+    }
+
+    // ================= 界面 =================
     private void build() {
         FrameLayout root = new FrameLayout(this);
         LinearLayout page = Ui.col(this);
         page.setBackgroundColor(Color.WHITE);
 
-        // 地址栏
+        // 地址栏：[ 地址 ☆ ] [窗口数] [刷新]
         LinearLayout bar = Ui.row(this);
-        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
         bar.setBackgroundColor(0xFFF3F5F9);
+        LinearLayout addrBox = Ui.row(this);
+        addrBox.setBackground(Ui.round(Color.WHITE, Ui.dp(this, 19)));
         address = new EditText(this);
         address.setSingleLine();
         address.setTextSize(14);
         address.setHint("搜索或输入网址");
+        address.setBackground(null);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
         address.setSelectAllOnFocus(true);
-        address.setBackground(Ui.round(Color.WHITE, Ui.dp(this, 18)));
-        address.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
+        address.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 4), Ui.dp(this, 7));
         address.setOnEditorActionListener((v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_GO || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
                 go(address.getText().toString());
@@ -126,40 +153,63 @@ public final class BrowserActivity extends Activity {
             }
             return false;
         });
-        bar.addView(address, Ui.lp(0, Ui.dp(this, 38), 1));
-        reload = icon(R.drawable.ic_nav_refresh, v -> { if (progress.getVisibility() == View.VISIBLE) web.stopLoading(); else web.reload(); });
+        addrBox.addView(address, Ui.lp(0, Ui.dp(this, 38), 1));
+        star = new ImageButton(this);
+        star.setImageResource(R.drawable.ic_star_border);
+        star.setBackground(null);
+        star.setContentDescription("书签");
+        star.setOnClickListener(v -> toggleBookmark());
+        addrBox.addView(star, Ui.lp(Ui.dp(this, 40), Ui.dp(this, 38)));
+        bar.addView(addrBox, Ui.lp(0, Ui.dp(this, 38), 1));
+        tabCount = Ui.text(this, "1", 13, 0xFF4A5468, true);
+        tabCount.setGravity(Gravity.CENTER);
+        GradientDrawable tcBg = new GradientDrawable();
+        tcBg.setCornerRadius(Ui.dp(this, 5));
+        tcBg.setStroke(Ui.dp(this, 2), 0xFF4A5468);
+        tabCount.setBackground(tcBg);
+        tabCount.setContentDescription("窗口");
+        tabCount.setOnClickListener(v -> showSwitcher());
+        bar.addView(tabCount, Ui.margins(Ui.lp(Ui.dp(this, 26), Ui.dp(this, 26)), this, 10, 0, 6, 0));
+        reload = icon(R.drawable.ic_nav_refresh, v -> {
+            if (progress.getVisibility() == View.VISIBLE) cur.web.stopLoading(); else cur.web.reload();
+        });
         bar.addView(reload, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         page.addView(bar);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         Ui.tintProgress(progress, Ui.ACCENT);
+        progress.setVisibility(View.GONE);
         page.addView(progress, Ui.lp(-1, Ui.dp(this, 3)));
 
-        web = new WebView(this);
-        page.addView(web, Ui.lp(-1, 0, 1));
+        webBox = new FrameLayout(this);
+        page.addView(webBox, Ui.lp(-1, 0, 1));
 
-        // 底部工具栏
+        // 网页工具栏：后退 前进 主页 视频 菜单
         LinearLayout nav = Ui.row(this);
         nav.setGravity(Gravity.CENTER_VERTICAL);
         nav.setBackgroundColor(0xFFF8F9FB);
-        back = icon(R.drawable.ic_nav_back, v -> { if (web.canGoBack()) web.goBack(); });
-        fwd = icon(R.drawable.ic_nav_fwd, v -> { if (web.canGoForward()) web.goForward(); });
-        ImageButton home = icon(R.drawable.ic_nav_home, v -> showHome());
+        back = icon(R.drawable.ic_nav_back, v -> { if (cur.web.canGoBack()) cur.web.goBack(); });
+        fwd = icon(R.drawable.ic_nav_fwd, v -> { if (cur.web.canGoForward()) cur.web.goForward(); });
+        ImageButton home = icon(R.drawable.ic_nav_home, v -> showHome(cur));
         videoBtn = Ui.text(this, "视频", 13, Ui.ACCENT, true);
         videoBtn.setGravity(Gravity.CENTER);
         videoBtn.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_nav_video, 0, 0, 0);
         videoBtn.setCompoundDrawablePadding(Ui.dp(this, 4));
+        videoBtn.setBackground(Ui.ripple(this));
         videoBtn.setOnClickListener(v -> showSniffed());
-        ImageButton menu = icon(R.drawable.ic_nav_menu, this::showMenu);
-        nav.addView(back, Ui.lp(0, Ui.dp(this, 48), 1));
-        nav.addView(fwd, Ui.lp(0, Ui.dp(this, 48), 1));
-        nav.addView(home, Ui.lp(0, Ui.dp(this, 48), 1));
-        nav.addView(videoBtn, Ui.lp(0, Ui.dp(this, 48), 1.3f));
-        nav.addView(menu, Ui.lp(0, Ui.dp(this, 48), 1));
+        ImageButton menu = icon(R.drawable.ic_nav_menu, v -> showMenu());
+        nav.addView(back, Ui.lp(0, Ui.dp(this, 46), 1));
+        nav.addView(fwd, Ui.lp(0, Ui.dp(this, 46), 1));
+        nav.addView(home, Ui.lp(0, Ui.dp(this, 46), 1));
+        nav.addView(videoBtn, Ui.lp(0, Ui.dp(this, 46), 1.3f));
+        nav.addView(menu, Ui.lp(0, Ui.dp(this, 46), 1));
         page.addView(Ui.divider(this));
         page.addView(nav);
+        page.addView(Ui.sectionBar(this, 1)); // 下载 / 浏览器 / 播放器
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
+
+        buildSwitcher(root);
 
         // 网页视频全屏
         fullBox = new FrameLayout(this);
@@ -175,101 +225,7 @@ public final class BrowserActivity extends Activity {
         hint.setVisibility(View.GONE);
         root.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         setContentView(root);
-
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
-        s.setBuiltInZoomControls(true);
-        s.setDisplayZoomControls(false);
-        s.setSupportMultipleWindows(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        s.setAllowFileAccess(false);
         CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-        web.addJavascriptInterface(new Bridge(), "DM");
-
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                return handleScheme(r.getUrl().toString());
-            }
-
-            @Override
-            public void onPageStarted(WebView v, String url, Bitmap icon) {
-                if (!url.equals(pageUrl) && !HOME.equals(url) && !url.startsWith("data:")) {
-                    synchronized (sniffed) { sniffed.clear(); }
-                    updateVideoBtn();
-                }
-                pageUrl = url;
-                if (!url.startsWith("data:") && !url.startsWith("about:")) address.setText(url);
-                progress.setVisibility(View.VISIBLE);
-                reload.setImageResource(R.drawable.ic_nav_close);
-                updateNav();
-            }
-
-            @Override
-            public void onPageFinished(WebView v, String url) {
-                progress.setVisibility(View.GONE);
-                reload.setImageResource(R.drawable.ic_nav_refresh);
-                v.evaluateJavascript(VIDEO_JS, null);
-                if (webSpeed != 1f) setWebSpeed(webSpeed);
-                updateNav();
-                if (url.startsWith("http")) addHistory(v.getTitle(), url);
-            }
-
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                String u = r.getUrl().toString();
-                if (u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
-                    String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
-                    synchronized (sniffed) { if (!sniffed.containsKey(u)) sniffed.put(u, ref != null ? ref : pageUrl); }
-                    h.post(BrowserActivity.this::updateVideoBtn);
-                }
-                return null;
-            }
-        });
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override public void onProgressChanged(WebView v, int p) { progress.setProgress(p); }
-
-            @Override
-            public void onShowCustomView(View view, CustomViewCallback cb) {
-                // 网页视频全屏：横屏、隐藏状态栏，手势仍然可用
-                fullView = view;
-                fullCallback = cb;
-                fullBox.addView(view, new FrameLayout.LayoutParams(-1, -1));
-                fullBox.setVisibility(View.VISIBLE);
-                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            }
-
-            @Override
-            public void onHideCustomView() { exitFull(); }
-        });
-        // 点下载链接：交给 DM（带上网站的 Cookie、来源页、浏览器标识）
-        web.setDownloadListener((url, ua, disposition, mime, length) -> {
-            String name = URLUtil.guessFileName(url, disposition, mime);
-            sendToDm(url, name, pageUrl);
-        });
-        // 长按链接 / 图片
-        web.setOnLongClickListener(v -> {
-            WebView.HitTestResult r = web.getHitTestResult();
-            String u = r.getExtra();
-            if (u == null || !u.startsWith("http")) return false;
-            int t = r.getType();
-            if (t != WebView.HitTestResult.SRC_ANCHOR_TYPE && t != WebView.HitTestResult.IMAGE_TYPE && t != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false;
-            String[] items = {"用 DM 下载", "在当前页打开", "复制链接地址"};
-            new AlertDialog.Builder(this).setTitle(u).setItems(items, (d, w) -> {
-                if (w == 0) sendToDm(u, null, pageUrl);
-                else if (w == 1) web.loadUrl(u);
-                else Actions.copy(this, u, "链接已复制");
-            }).show();
-            return true;
-        });
-        updateVideoBtn();
     }
 
     private ImageButton icon(int res, View.OnClickListener l) {
@@ -280,18 +236,306 @@ public final class BrowserActivity extends Activity {
         return b;
     }
 
-    /** 网页里的脚本通过它显示提示（只能显示文字） */
-    private final class Bridge {
-        @JavascriptInterface
-        public void hint(String text) {
-            h.post(() -> {
-                if (text == null || text.isEmpty()) hint.setVisibility(View.GONE);
-                else { hint.setText(text); hint.setVisibility(View.VISIBLE); }
-            });
+    // ================= 窗口（标签页） =================
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private Tab newTab(String url) {
+        final Tab t = new Tab();
+        WebView web = new WebView(this);
+        t.web = web;
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setSupportMultipleWindows(true); // 网页用“新窗口打开”时，开一个 DM 窗口
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setAllowFileAccess(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        web.addJavascriptInterface(new Bridge(t), "DM");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return handleScheme(t, r.getUrl().toString());
+            }
+
+            @Override
+            public void onPageStarted(WebView v, String u, Bitmap icon) {
+                if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); } }
+                t.url = u;
+                if (isHome(u)) t.title = "主页";
+                if (t == cur) {
+                    progress.setVisibility(View.VISIBLE);
+                    reload.setImageResource(R.drawable.ic_nav_close);
+                    refreshBar();
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String u) {
+                t.url = u;
+                if (!isHome(u)) {
+                    v.evaluateJavascript(VIDEO_JS, null);
+                    if (t.speed != 1f) applySpeed(t);
+                    if (u.startsWith("http")) addHistory(v.getTitle(), u);
+                }
+                if (t == cur) {
+                    progress.setVisibility(View.GONE);
+                    reload.setImageResource(R.drawable.ic_nav_refresh);
+                    refreshBar();
+                }
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
+                    String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
+                    synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, ref != null ? ref : t.url); }
+                    h.post(() -> { if (t == cur) updateVideoBtn(); });
+                }
+                return null;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onProgressChanged(WebView v, int p) { if (t == cur) progress.setProgress(p); }
+
+            @Override
+            public void onReceivedTitle(WebView v, String title) {
+                // 窗口名跟着网页标题变（例如从第 5 集点到第 6 集）
+                if (!isHome(t.url) && title != null && !title.isEmpty() && !title.startsWith("http")) t.title = title;
+                if (switcher.getVisibility() == View.VISIBLE) renderSwitcher();
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView v, boolean dialog, boolean userGesture, Message msg) {
+                if (!userGesture || tabs.size() >= MAX_TABS) return false; // 不让网页自己弹窗
+                Tab nt = newTab(null);
+                tabs.add(tabs.indexOf(t) + 1, nt);
+                switchTo(nt);
+                ((WebView.WebViewTransport) msg.obj).setWebView(nt.web);
+                msg.sendToTarget();
+                return true;
+            }
+
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback cb) {
+                fullView = view;
+                fullCallback = cb;
+                fullBox.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                fullBox.setVisibility(View.VISIBLE);
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            }
+
+            @Override public void onHideCustomView() { exitFull(); }
+        });
+        web.setDownloadListener((u, ua, disposition, mime, length) -> sendToDm(u, URLUtil.guessFileName(u, disposition, mime), t.url));
+        web.setOnLongClickListener(v -> onLongPress(t));
+        if (url != null) {
+            if (isHome(url)) showHome(t); else web.loadUrl(url);
+        }
+        return t;
+    }
+
+    private Tab openInNewTab(String url) {
+        if (tabs.size() >= MAX_TABS) { Toast.makeText(this, "最多 " + MAX_TABS + " 个窗口，请先关掉一些", Toast.LENGTH_SHORT).show(); return cur; }
+        Tab t = newTab(null);
+        tabs.add(cur == null ? tabs.size() : tabs.indexOf(cur) + 1, t);
+        switchTo(t);
+        if (url == null || isHome(url)) showHome(t); else go(url);
+        return t;
+    }
+
+    private void switchTo(Tab t) {
+        if (cur != null && cur != t) {
+            cur.thumb = snapshot(cur);
+            cur.web.onPause();
+            webBox.removeView(cur.web);
+        }
+        cur = t;
+        if (t.web.getParent() == null) webBox.addView(t.web, new FrameLayout.LayoutParams(-1, -1));
+        t.web.onResume();
+        if (t.pending != null) {
+            String u = t.pending;
+            t.pending = null;
+            if (isHome(u)) showHome(t); else t.web.loadUrl(u);
+        }
+        progress.setVisibility(View.GONE);
+        reload.setImageResource(R.drawable.ic_nav_refresh);
+        refreshBar();
+    }
+
+    private void closeTab(Tab t) {
+        int i = tabs.indexOf(t);
+        if (i < 0) return;
+        tabs.remove(i);
+        webBox.removeView(t.web);
+        t.web.destroy();
+        if (tabs.isEmpty()) { cur = null; openInNewTab(null); }
+        else if (t == cur) { cur = null; switchTo(tabs.get(Math.min(i, tabs.size() - 1))); }
+        refreshBar();
+        if (switcher.getVisibility() == View.VISIBLE) renderSwitcher();
+    }
+
+    /** 当前网页的缩略图（窗口列表里显示） */
+    private Bitmap snapshot(Tab t) {
+        int w = t.web.getWidth(), hh = t.web.getHeight();
+        if (w <= 0 || hh <= 0) return t.thumb;
+        try {
+            float k = 0.35f;
+            Bitmap bm = Bitmap.createBitmap(Math.max(1, (int) (w * k)), Math.max(1, (int) (hh * k)), Bitmap.Config.RGB_565);
+            Canvas c = new Canvas(bm);
+            c.scale(k, k);
+            c.translate(-t.web.getScrollX(), -t.web.getScrollY());
+            t.web.draw(c);
+            return bm;
+        } catch (Throwable e) {
+            return t.thumb;
         }
     }
 
-    // ---------- 打开网址 ----------
+    // ---------- 窗口列表（缩略图） ----------
+    private void buildSwitcher(FrameLayout root) {
+        switcher = new FrameLayout(this);
+        switcher.setBackgroundColor(0xFFE9ECF2);
+        switcher.setVisibility(View.GONE);
+        switcher.setClickable(true);
+        LinearLayout col = Ui.col(this);
+        LinearLayout top = Ui.row(this);
+        top.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+        switcherTitle = Ui.text(this, "", 16, Ui.TEXT, true);
+        top.addView(switcherTitle, Ui.lp(0, -2, 1));
+        TextView add = Ui.text(this, "＋ 新窗口", 15, Ui.ACCENT, true);
+        add.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        add.setOnClickListener(v -> { hideSwitcher(); openInNewTab(null); });
+        top.addView(add);
+        TextView done = Ui.text(this, "完成", 15, Ui.TEXT, true);
+        done.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        done.setOnClickListener(v -> hideSwitcher());
+        top.addView(done);
+        col.addView(top);
+        ScrollView sv = new ScrollView(this);
+        switcherGrid = Ui.col(this);
+        switcherGrid.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), Ui.dp(this, 16));
+        sv.addView(switcherGrid);
+        col.addView(sv, Ui.lp(-1, 0, 1));
+        switcher.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(switcher, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void showSwitcher() {
+        if (cur != null) cur.thumb = snapshot(cur);
+        hideKeyboard();
+        renderSwitcher();
+        switcher.setVisibility(View.VISIBLE);
+    }
+
+    private void hideSwitcher() { switcher.setVisibility(View.GONE); }
+
+    private void renderSwitcher() {
+        switcherTitle.setText(tabs.size() + " 个窗口");
+        switcherGrid.removeAllViews();
+        int cardH = Ui.dp(this, 210);
+        LinearLayout row = null;
+        for (int i = 0; i < tabs.size(); i++) {
+            final Tab t = tabs.get(i);
+            if (i % 2 == 0) {
+                row = Ui.row(this);
+                switcherGrid.addView(row, Ui.margins(Ui.lp(-1, cardH), this, 0, 10, 0, 0));
+            }
+            LinearLayout card = Ui.col(this);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.WHITE);
+            bg.setCornerRadius(Ui.dp(this, 10));
+            if (t == cur) bg.setStroke(Ui.dp(this, 3), Ui.ACCENT);
+            card.setBackground(bg);
+            card.setClipToOutline(true);
+            card.setElevation(Ui.dp(this, 2));
+            LinearLayout head = Ui.row(this);
+            head.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), 0, Ui.dp(this, 4));
+            TextView name = Ui.text(this, t.title, 13, Ui.TEXT, t == cur);
+            name.setSingleLine();
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            head.addView(name, Ui.lp(0, -2, 1));
+            ImageButton x = new ImageButton(this);
+            x.setImageResource(R.drawable.ic_nav_close);
+            x.setBackground(null);
+            x.setScaleX(0.8f);
+            x.setScaleY(0.8f);
+            x.setContentDescription("关闭窗口");
+            x.setOnClickListener(v -> closeTab(t));
+            head.addView(x, Ui.lp(Ui.dp(this, 36), Ui.dp(this, 36)));
+            card.addView(head);
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.MATRIX); // 显示网页顶部
+            img.setBackgroundColor(0xFFF6F7FB);
+            if (t.thumb != null) {
+                final Bitmap bm = t.thumb;
+                img.setImageBitmap(bm);
+                // 按卡片宽度缩放，显示网页的上半部分
+                img.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+                    if (v.getWidth() <= 0) return;
+                    android.graphics.Matrix mx = new android.graphics.Matrix();
+                    float k = v.getWidth() / (float) bm.getWidth();
+                    mx.setScale(k, k);
+                    img.setImageMatrix(mx);
+                });
+            }
+            card.addView(img, Ui.lp(-1, 0, 1));
+            card.setOnClickListener(v -> { hideSwitcher(); switchTo(t); });
+            row.addView(card, Ui.margins(Ui.lp(0, -1, 1), this, 5, 0, 5, 0));
+        }
+        if (tabs.size() % 2 == 1 && row != null) row.addView(new View(this), Ui.margins(Ui.lp(0, -1, 1), this, 5, 0, 5, 0));
+    }
+
+    private void saveTabs() {
+        List<Object> l = new ArrayList<>();
+        for (Tab t : tabs) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            String u = t.pending != null ? t.pending : t.url;
+            m.put("url", u == null || u.startsWith("data:") || u.startsWith("about:") ? HOME : u);
+            m.put("title", t.title);
+            l.add(m);
+        }
+        prefs.edit().putString("tabs", Json.write(l)).putInt("curTab", Math.max(0, tabs.indexOf(cur))).apply();
+    }
+
+    private void restoreTabs() {
+        List<Map<String, Object>> saved = loadList("tabs");
+        if (saved.isEmpty()) { openInNewTab(null); return; }
+        for (Map<String, Object> m : saved) {
+            Tab t = newTab(null);
+            t.pending = String.valueOf(m.get("url"));
+            t.url = t.pending;
+            t.title = String.valueOf(m.get("title"));
+            tabs.add(t);
+        }
+        int i = Math.min(Math.max(0, prefs.getInt("curTab", 0)), tabs.size() - 1);
+        switchTo(tabs.get(i));
+    }
+
+    // ================= 地址栏、书签星标 =================
+    private static boolean isHome(String u) { return u == null || u.startsWith(HOME) || u.startsWith("about:blank"); }
+
+    private void refreshBar() {
+        if (cur == null) return;
+        String u = cur.url;
+        if (!address.hasFocus()) address.setText(isHome(u) ? "" : u);
+        boolean page = u != null && u.startsWith("http");
+        star.setVisibility(page ? View.VISIBLE : View.GONE);
+        star.setImageResource(page && isBookmarked(u) ? R.drawable.ic_star : R.drawable.ic_star_border);
+        tabCount.setText(String.valueOf(tabs.size()));
+        back.setAlpha(cur.web.canGoBack() ? 1f : 0.35f);
+        fwd.setAlpha(cur.web.canGoForward() ? 1f : 0.35f);
+        updateVideoBtn();
+    }
+
     private void go(String input) {
         String t = input == null ? "" : input.trim();
         if (t.isEmpty()) return;
@@ -299,17 +543,17 @@ public final class BrowserActivity extends Activity {
         if (t.matches("(?i)^https?://.*")) url = t;
         else if (t.matches("(?i)^[\\w-]+(\\.[\\w-]+)+(:\\d+)?(/.*)?$") && !t.contains(" ")) url = "https://" + t;
         else url = "https://www.baidu.com/s?wd=" + Uri.encode(t);
-        web.loadUrl(url);
+        cur.web.loadUrl(url);
     }
 
     /** 非 http 链接（打开某个 App 的链接）：问一下再打开，不让网页偷偷跳走 */
-    private boolean handleScheme(String url) {
+    private boolean handleScheme(Tab t, String url) {
         if (url.startsWith("http://") || url.startsWith("https://")) return false;
         if (url.startsWith("intent:")) {
             try {
                 Intent i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
                 String fb = i.getStringExtra("browser_fallback_url");
-                if (fb != null && fb.startsWith("http")) { web.loadUrl(fb); return true; }
+                if (fb != null && fb.startsWith("http")) { t.web.loadUrl(fb); return true; }
             } catch (Exception ignored) { }
             return true;
         }
@@ -323,26 +567,61 @@ public final class BrowserActivity extends Activity {
         return true;
     }
 
-    // ---------- 交给 DM ----------
+    private boolean onLongPress(Tab t) {
+        WebView.HitTestResult r = t.web.getHitTestResult();
+        String u = r.getExtra();
+        if (u == null || !u.startsWith("http")) return false;
+        int type = r.getType();
+        if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && type != WebView.HitTestResult.IMAGE_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false;
+        String[] items = {"在新窗口打开", "用 DM 下载", "复制链接地址"};
+        new AlertDialog.Builder(this).setTitle(u).setItems(items, (d, w) -> {
+            if (w == 0) openInNewTab(u);
+            else if (w == 1) sendToDm(u, null, t.url);
+            else Actions.copy(this, u, "链接已复制");
+        }).show();
+        return true;
+    }
+
+    /** 网页里的脚本能调用的方法：显示提示；编辑主页网站、书签只在 DM 主页里有效 */
+    private final class Bridge {
+        private final Tab t;
+        Bridge(Tab t) { this.t = t; }
+
+        @JavascriptInterface
+        public void hint(String text) {
+            h.post(() -> {
+                if (t != cur) return;
+                if (text == null || text.isEmpty()) hint.setVisibility(View.GONE);
+                else { hint.setText(text); hint.setVisibility(View.VISIBLE); }
+            });
+        }
+
+        @JavascriptInterface
+        public void editSite(int i) { h.post(() -> { if (t == cur && isHome(t.url)) siteActions(i); }); }
+
+        @JavascriptInterface
+        public void editSites() { h.post(() -> { if (t == cur && isHome(t.url)) manageSites(); }); }
+
+        @JavascriptInterface
+        public void editBookmarks() { h.post(() -> { if (t == cur && isHome(t.url)) manageBookmarks(); }); }
+    }
+
+    // ================= 交给 DM =================
     private Map<String, String> headersFor(String url, String referer) {
         Map<String, String> m = new HashMap<>();
         String c = CookieManager.getInstance().getCookie(url);
         if (c != null && !c.isEmpty()) m.put("Cookie", c);
         if (referer != null && referer.startsWith("http")) m.put("Referer", referer);
-        m.put("User-Agent", web.getSettings().getUserAgentString());
+        m.put("User-Agent", cur.web.getSettings().getUserAgentString());
         return m;
     }
 
     private void sendToDm(String url, String filename, String referer) {
-        Map<String, String> hd = headersFor(url, referer);
         Bundle hb = new Bundle();
-        for (Map.Entry<String, String> e : hd.entrySet()) hb.putString(e.getKey(), e.getValue());
-        Intent i = new Intent(this, AddActivity.class)
-                .putExtra(Intent.EXTRA_TEXT, url)
-                .putExtra("source", "browser")
-                .putExtra("headers", hb);
+        for (Map.Entry<String, String> e : headersFor(url, referer).entrySet()) hb.putString(e.getKey(), e.getValue());
+        Intent i = new Intent(this, AddActivity.class).putExtra(Intent.EXTRA_TEXT, url).putExtra("source", "browser").putExtra("headers", hb);
         if (filename != null) i.putExtra("filename", filename);
-        String title = web.getTitle();
+        String title = cur.web.getTitle();
         if (title != null && !title.isEmpty() && PlayerActivity.isMedia(filename != null ? filename : url.replaceAll("[?#].*$", ""))) i.putExtra(Intent.EXTRA_SUBJECT, cleanTitle(title));
         startActivity(i);
     }
@@ -356,17 +635,17 @@ public final class BrowserActivity extends Activity {
         return s;
     }
 
-    // ---------- 嗅探到的视频 ----------
+    // ================= 嗅探到的视频 =================
     private void updateVideoBtn() {
         int n;
-        synchronized (sniffed) { n = sniffed.size(); }
+        synchronized (cur.sniffed) { n = isHome(cur.url) ? 0 : cur.sniffed.size(); }
         videoBtn.setText(n > 0 ? "视频 " + n : "视频");
         videoBtn.setTextColor(n > 0 ? Ui.ACCENT : Ui.MUTED);
     }
 
     private void showSniffed() {
         final List<Map.Entry<String, String>> list;
-        synchronized (sniffed) { list = new ArrayList<>(sniffed.entrySet()); }
+        synchronized (cur.sniffed) { list = isHome(cur.url) ? new ArrayList<>() : new ArrayList<>(cur.sniffed.entrySet()); }
         if (list.isEmpty()) {
             new AlertDialog.Builder(this).setTitle("还没有检测到视频")
                     .setMessage("打开有视频的网页，点播放后，DM 会自动检测到视频地址，这里会显示数量。\n\n检测到后可以用 DM 下载，或用 DM 播放器播放（支持倍速、按住快进、滑动快进）。")
@@ -387,14 +666,13 @@ public final class BrowserActivity extends Activity {
     }
 
     private void mediaActions(String url, String referer) {
-        String title = web.getTitle() != null ? cleanTitle(web.getTitle()) : null;
+        String title = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : null;
         String[] items = {"用 DM 下载", "用 DM 播放器播放（倍速、按住快进）", "复制视频地址"};
         new AlertDialog.Builder(this).setTitle(title != null ? title : url).setItems(items, (d, w) -> {
             if (w == 0) {
                 String path = url.replaceAll("[?#].*$", "");
                 String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-                String name = title != null && !title.isEmpty() ? title + "." + ("m3u8".equals(ext) ? "ts" : ext) : null;
-                sendToDm(url, name, referer);
+                sendToDm(url, title != null && !title.isEmpty() ? title + "." + ("m3u8".equals(ext) ? "ts" : ext) : null, referer);
             } else if (w == 1) {
                 PlayerActivity.playUrl(this, url, title, headersFor(url, referer));
             } else {
@@ -403,45 +681,48 @@ public final class BrowserActivity extends Activity {
         }).show();
     }
 
-    // ---------- 网页视频倍速 ----------
-    private void setWebSpeed(float s) {
-        webSpeed = s;
-        web.evaluateJavascript("window.__dmRate=" + s + ";document.querySelectorAll('video,audio').forEach(function(v){v.playbackRate=" + s + ";});", null);
+    // ================= 网页视频倍速 =================
+    private void applySpeed(Tab t) {
+        float s = t.speed;
+        t.web.evaluateJavascript("window.__dmRate=" + s + ";document.querySelectorAll('video,audio').forEach(function(v){v.playbackRate=" + s + ";});", null);
     }
 
     private void chooseWebSpeed() {
         final float[] sp = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f};
         String[] names = new String[sp.length];
-        int cur = 2;
-        for (int i = 0; i < sp.length; i++) { names[i] = (sp[i] == (int) sp[i] ? String.valueOf((int) sp[i]) : String.valueOf(sp[i])) + " 倍"; if (sp[i] == webSpeed) cur = i; }
-        new AlertDialog.Builder(this).setTitle("网页视频播放速度").setSingleChoiceItems(names, cur, (d, w) -> {
-            setWebSpeed(sp[w]);
+        int c = 2;
+        for (int i = 0; i < sp.length; i++) { names[i] = (sp[i] == (int) sp[i] ? String.valueOf((int) sp[i]) : String.valueOf(sp[i])) + " 倍"; if (sp[i] == cur.speed) c = i; }
+        new AlertDialog.Builder(this).setTitle("网页视频播放速度").setSingleChoiceItems(names, c, (d, w) -> {
+            cur.speed = sp[w];
+            applySpeed(cur);
             Toast.makeText(this, "网页视频：" + names[w] + "速", Toast.LENGTH_SHORT).show();
             d.dismiss();
         }).show();
     }
 
-    // ---------- 菜单：书签、历史、复制链接… ----------
-    private void showMenu(View anchor) {
-        boolean isPage = web.getUrl() != null && web.getUrl().startsWith("http");
+    // ================= 菜单 =================
+    private void showMenu() {
+        boolean isPage = cur.url != null && cur.url.startsWith("http");
         List<String> items = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
+        items.add("新窗口"); acts.add(() -> openInNewTab(null));
         items.add("网页视频倍速播放…"); acts.add(this::chooseWebSpeed);
-        if (isPage) { items.add(isBookmarked(web.getUrl()) ? "取消书签" : "加入书签"); acts.add(this::toggleBookmark); }
-        items.add("书签"); acts.add(this::showBookmarks);
+        if (isPage) { items.add(isBookmarked(cur.url) ? "取消书签" : "加入书签"); acts.add(this::toggleBookmark); }
+        items.add("书签（打开、改名、删除）"); acts.add(this::manageBookmarks);
+        items.add("编辑主页的常用网站"); acts.add(this::manageSites);
         items.add("历史记录"); acts.add(this::showHistory);
         if (isPage) {
-            items.add("复制网址"); acts.add(() -> Actions.copy(this, web.getUrl(), "网址已复制"));
-            items.add("用 DM 下载本页（找网页里的视频）"); acts.add(() -> sendToDm(web.getUrl(), null, null));
+            items.add("复制网址"); acts.add(() -> Actions.copy(this, cur.url, "网址已复制"));
+            items.add("用 DM 下载本页（找网页里的视频）"); acts.add(() -> sendToDm(cur.url, null, null));
             items.add("用其他浏览器打开"); acts.add(() -> {
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(web.getUrl()))); } catch (Exception ignored) { }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cur.url))); } catch (Exception ignored) { }
             });
         }
         items.add("清除浏览数据（Cookie、缓存、历史）"); acts.add(this::clearData);
-        items.add("返回 DM 下载列表"); acts.add(() -> startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
         new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
+    // ================= 书签、历史、常用网站（保存在手机上） =================
     private List<Map<String, Object>> loadList(String key) {
         Object o = Json.parse(prefs.getString(key, "[]"));
         List<Map<String, Object>> out = new ArrayList<>();
@@ -474,85 +755,202 @@ public final class BrowserActivity extends Activity {
         return false;
     }
 
+    /** 地址栏五角星：空心 → 加入书签（变实心）；实心 → 取消书签 */
     private void toggleBookmark() {
-        String url = web.getUrl();
+        String url = cur.url;
+        if (url == null || !url.startsWith("http")) return;
         List<Map<String, Object>> l = loadList("bookmarks");
         boolean removed = false;
         for (int i = l.size() - 1; i >= 0; i--) if (url.equals(l.get(i).get("url"))) { l.remove(i); removed = true; }
-        if (!removed) l.add(0, item(cleanTitle(String.valueOf(web.getTitle())), url));
+        if (!removed) l.add(0, item(cleanTitle(String.valueOf(cur.web.getTitle())), url));
         saveList("bookmarks", l);
-        Toast.makeText(this, removed ? "已取消书签" : "已加入书签（主页上也能看到）", Toast.LENGTH_SHORT).show();
+        refreshBar();
+        Toast.makeText(this, removed ? "已取消书签" : "已加入书签（主页和菜单里都能看到）", Toast.LENGTH_SHORT).show();
     }
 
-    private void showList(String key, String title) {
-        List<Map<String, Object>> l = loadList(key);
-        if (l.isEmpty()) { Toast.makeText(this, "还没有" + title, Toast.LENGTH_SHORT).show(); return; }
+    private void manageBookmarks() {
+        List<Map<String, Object>> l = loadList("bookmarks");
+        if (l.isEmpty()) {
+            Toast.makeText(this, "还没有书签。打开网页后点地址栏里的 ☆ 就能加入书签", Toast.LENGTH_LONG).show();
+            return;
+        }
         String[] names = new String[l.size()];
         for (int i = 0; i < names.length; i++) names[i] = String.valueOf(l.get(i).get("title"));
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(title)
-                .setItems(names, (d, w) -> web.loadUrl(String.valueOf(l.get(w).get("url"))))
-                .setNegativeButton("关闭", null);
-        b.setNeutralButton("history".equals(key) ? "清空历史" : "清空书签", (d, w) -> { saveList(key, new ArrayList<>()); if (HOME.equals(pageUrl)) showHome(); });
-        b.show();
+        new AlertDialog.Builder(this).setTitle("书签（" + l.size() + " 个）")
+                .setItems(names, (d, w) -> bookmarkActions(w))
+                .setNeutralButton("全部删除", (d, w) -> new AlertDialog.Builder(this).setMessage("删除全部 " + l.size() + " 个书签？")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("删除", (d2, w2) -> { saveList("bookmarks", new ArrayList<>()); afterListChange(); }).show())
+                .setNegativeButton("关闭", null).show();
     }
 
-    private void showBookmarks() { showList("bookmarks", "书签"); }
+    private void bookmarkActions(int i) {
+        List<Map<String, Object>> l = loadList("bookmarks");
+        if (i < 0 || i >= l.size()) return;
+        Map<String, Object> m = l.get(i);
+        String url = String.valueOf(m.get("url"));
+        String[] items = {"打开", "在新窗口打开", "改名", "删除"};
+        new AlertDialog.Builder(this).setTitle(String.valueOf(m.get("title"))).setItems(items, (d, w) -> {
+            if (w == 0) cur.web.loadUrl(url);
+            else if (w == 1) openInNewTab(url);
+            else if (w == 2) editPair("书签改名", String.valueOf(m.get("title")), url, (n, u) -> {
+                m.put("title", n.isEmpty() ? u : n);
+                m.put("url", u);
+                saveList("bookmarks", l);
+                afterListChange();
+            });
+            else { l.remove(i); saveList("bookmarks", l); afterListChange(); Toast.makeText(this, "已删除书签", Toast.LENGTH_SHORT).show(); }
+        }).show();
+    }
 
-    private void showHistory() { showList("history", "历史记录"); }
+    private void showHistory() {
+        List<Map<String, Object>> l = loadList("history");
+        if (l.isEmpty()) { Toast.makeText(this, "还没有历史记录", Toast.LENGTH_SHORT).show(); return; }
+        String[] names = new String[l.size()];
+        for (int i = 0; i < names.length; i++) names[i] = String.valueOf(l.get(i).get("title"));
+        new AlertDialog.Builder(this).setTitle("历史记录")
+                .setItems(names, (d, w) -> cur.web.loadUrl(String.valueOf(l.get(w).get("url"))))
+                .setNeutralButton("清空历史", (d, w) -> saveList("history", new ArrayList<>()))
+                .setNegativeButton("关闭", null).show();
+    }
+
+    // ---------- 主页的常用网站：添加、修改、删除、排序 ----------
+    private static final String[][] DEFAULT_SITES = {
+            {"百度", "https://www.baidu.com"}, {"哔哩哔哩", "https://m.bilibili.com"},
+            {"抖音", "https://www.douyin.com"}, {"西瓜视频", "https://www.ixigua.com"},
+            {"腾讯视频", "https://m.v.qq.com"}, {"爱奇艺", "https://m.iqiyi.com"},
+            {"优酷", "https://www.youku.com"}, {"必应", "https://cn.bing.com"}};
+    private static final int[] SITE_COLORS = {0xFF2F6BFF, 0xFFFB7299, 0xFF111111, 0xFFF04142, 0xFFFF6A00, 0xFF00BE06, 0xFF1F8DFF, 0xFF008373, 0xFF8E44AD, 0xFF16A085};
+
+    private List<Map<String, Object>> sites() {
+        if (!prefs.contains("sites")) {
+            List<Map<String, Object>> l = new ArrayList<>();
+            for (String[] s : DEFAULT_SITES) l.add(item(s[0], s[1]));
+            return l;
+        }
+        return loadList("sites");
+    }
+
+    private void manageSites() {
+        List<Map<String, Object>> l = sites();
+        List<String> names = new ArrayList<>();
+        for (Map<String, Object> m : l) names.add(m.get("title") + "　" + m.get("url"));
+        names.add("＋ 添加网站");
+        names.add("恢复默认网站");
+        new AlertDialog.Builder(this).setTitle("编辑主页的常用网站（点一项修改或删除）")
+                .setItems(names.toArray(new String[0]), (d, w) -> {
+                    if (w < l.size()) siteActions(w);
+                    else if (w == l.size()) editPair("添加网站", "", "https://", (n, u) -> {
+                        l.add(item(n.isEmpty() ? u : n, u));
+                        saveList("sites", l);
+                        afterListChange();
+                    });
+                    else { prefs.edit().remove("sites").apply(); afterListChange(); Toast.makeText(this, "已恢复默认网站", Toast.LENGTH_SHORT).show(); }
+                })
+                .setNegativeButton("关闭", null).show();
+    }
+
+    private void siteActions(int i) {
+        List<Map<String, Object>> l = sites();
+        if (i < 0 || i >= l.size()) return;
+        Map<String, Object> m = l.get(i);
+        String[] items = {"修改（替换成别的网站）", "删除", "移到最前面"};
+        new AlertDialog.Builder(this).setTitle(String.valueOf(m.get("title"))).setItems(items, (d, w) -> {
+            if (w == 0) editPair("修改网站", String.valueOf(m.get("title")), String.valueOf(m.get("url")), (n, u) -> {
+                m.put("title", n.isEmpty() ? u : n);
+                m.put("url", u);
+                saveList("sites", l);
+                afterListChange();
+            });
+            else if (w == 1) { l.remove(i); saveList("sites", l); afterListChange(); Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show(); }
+            else { l.add(0, l.remove(i)); saveList("sites", l); afterListChange(); }
+        }).show();
+    }
+
+    private interface PairDone { void done(String name, String url); }
+
+    /** 输入“名称 + 网址”的对话框 */
+    private void editPair(String title, String name, String url, PairDone cb) {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        EditText n = new EditText(this);
+        n.setHint("名称，例如：哔哩哔哩");
+        n.setText(name);
+        n.setSingleLine();
+        EditText u = new EditText(this);
+        u.setHint("网址，例如：https://m.bilibili.com");
+        u.setText(url);
+        u.setSingleLine();
+        u.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(n);
+        box.addView(u);
+        new AlertDialog.Builder(this).setTitle(title).setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, w) -> {
+                    String uu = u.getText().toString().trim();
+                    if (!uu.matches("(?i)^https?://.+")) uu = "https://" + uu.replaceFirst("(?i)^https?://", "");
+                    if (uu.length() <= "https://".length()) { Toast.makeText(this, "请填写网址", Toast.LENGTH_SHORT).show(); return; }
+                    cb.done(n.getText().toString().trim(), uu);
+                }).show();
+    }
+
+    /** 书签 / 网站改动后：刷新星标；正在看主页的窗口重新显示主页 */
+    private void afterListChange() {
+        refreshBar();
+        for (Tab t : tabs) if (isHome(t.url) && t.pending == null) showHome(t);
+    }
 
     private void clearData() {
-        new AlertDialog.Builder(this).setMessage("清除浏览器的 Cookie（网站登录会退出）、缓存和历史记录？书签会保留。")
+        new AlertDialog.Builder(this).setMessage("清除浏览器的 Cookie（网站登录会退出）、缓存和历史记录？书签和常用网站会保留。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("清除", (d, w) -> {
                     CookieManager.getInstance().removeAllCookies(null);
-                    web.clearCache(true);
-                    web.clearHistory();
+                    for (Tab t : tabs) { t.web.clearCache(true); t.web.clearHistory(); }
                     saveList("history", new ArrayList<>());
                     Toast.makeText(this, "已清除", Toast.LENGTH_SHORT).show();
                 }).show();
     }
 
-    // ---------- 主页 ----------
-    private void showHome() {
+    // ================= 主页 =================
+    private void showHome(Tab t) {
         StringBuilder sb = new StringBuilder();
         sb.append("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
-          .append("<style>body{margin:0;font:15px system-ui,sans-serif;background:#f6f7fb;color:#222}h1{font-size:22px;text-align:center;margin:34px 0 4px;color:#2f6bff}")
-          .append("p.s{text-align:center;color:#888;font-size:12px;margin:0 0 20px}.g{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:0 16px}")
-          .append(".g a{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:#333;font-size:12px}.g a b{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;margin-bottom:6px}")
-          .append("h2{font-size:14px;color:#666;margin:24px 16px 8px}.l a{display:block;padding:10px 16px;background:#fff;border-bottom:1px solid #eee;color:#222;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}")
-          .append(".tip{margin:24px 16px;padding:12px;border-radius:10px;background:#eaf1ff;color:#345;font-size:13px;line-height:1.7}</style></head><body>")
-          .append("<h1>DM 浏览器</h1><p class='s'>点下载链接直接用 DM 下载 · 自动检测网页视频</p><div class='g'>");
-        String[][] sites = {
-                {"百度", "https://www.baidu.com", "#2f6bff"}, {"哔哩哔哩", "https://m.bilibili.com", "#fb7299"},
-                {"抖音", "https://www.douyin.com", "#111111"}, {"西瓜视频", "https://www.ixigua.com", "#f04142"},
-                {"腾讯视频", "https://m.v.qq.com", "#ff6a00"}, {"爱奇艺", "https://m.iqiyi.com", "#00be06"},
-                {"优酷", "https://www.youku.com", "#1f8dff"}, {"必应", "https://cn.bing.com", "#008373"}};
-        for (String[] s : sites) sb.append("<a href='").append(s[1]).append("'><b style='background:").append(s[2]).append("'>").append(s[0].charAt(0)).append("</b>").append(s[0]).append("</a>");
-        sb.append("</div>");
+          .append("<style>body{margin:0;font:15px system-ui,sans-serif;background:#f6f7fb;color:#222;-webkit-user-select:none;user-select:none}h1{font-size:22px;text-align:center;margin:30px 0 4px;color:#2f6bff}")
+          .append("p.s{text-align:center;color:#888;font-size:12px;margin:0 0 14px}.hd{display:flex;justify-content:space-between;align-items:center;margin:16px 16px 8px}.hd b{font-size:14px;color:#666}.hd a{font-size:13px;color:#2f6bff;text-decoration:none}")
+          .append(".g{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 8px;padding:0 12px}.g a{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:#333;font-size:12px;overflow:hidden}.g a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}")
+          .append(".g a b{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;margin-bottom:6px}.g a.add b{background:#fff;color:#2f6bff;border:1.5px dashed #9db6ff}")
+          .append(".l a{display:block;padding:11px 16px;background:#fff;border-bottom:1px solid #eee;color:#222;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}")
+          .append(".tip{margin:22px 16px;padding:12px;border-radius:10px;background:#eaf1ff;color:#345;font-size:13px;line-height:1.7}</style></head><body>")
+          .append("<h1>DM 浏览器</h1><p class='s'>点下载链接直接用 DM 下载 · 自动检测网页视频</p>")
+          .append("<div class='hd'><b>常用网站</b><a href='#' onclick='DM.editSites();return false'>编辑</a></div><div class='g'>");
+        List<Map<String, Object>> st = sites();
+        for (int i = 0; i < st.size(); i++) {
+            String n = String.valueOf(st.get(i).get("title"));
+            int color = SITE_COLORS[Math.abs(n.hashCode()) % SITE_COLORS.length];
+            for (int k = 0; k < DEFAULT_SITES.length; k++) if (DEFAULT_SITES[k][0].equals(n)) color = SITE_COLORS[k];
+            sb.append("<a href='").append(esc(String.valueOf(st.get(i).get("url")))).append("' oncontextmenu='DM.editSite(").append(i).append(");return false'><b style='background:#")
+              .append(String.format(Locale.ROOT, "%06X", color & 0xFFFFFF)).append("'>").append(esc(n.isEmpty() ? "?" : n.substring(0, 1))).append("</b><span>").append(esc(n)).append("</span></a>");
+        }
+        sb.append("<a href='#' class='add' onclick='DM.editSites();return false'><b>＋</b><span>添加</span></a></div>");
         List<Map<String, Object>> bm = loadList("bookmarks");
         if (!bm.isEmpty()) {
-            sb.append("<h2>书签</h2><div class='l'>");
+            sb.append("<div class='hd'><b>书签</b><a href='#' onclick='DM.editBookmarks();return false'>管理</a></div><div class='l'>");
             for (Map<String, Object> m : bm) sb.append("<a href='").append(esc(String.valueOf(m.get("url")))).append("'>").append(esc(String.valueOf(m.get("title")))).append("</a>");
             sb.append("</div>");
         }
-        sb.append("<div class='tip'>小技巧：<br>· 网页视频上<b>按住</b>可以倍速快进，<b>左右滑动</b>快进快退<br>· 底部<b>“视频”</b>按钮显示检测到的视频，可以下载或用 DM 播放器播放<br>· 右下角菜单里可以设置网页视频<b>倍速</b>、加书签</div></body></html>");
-        pageUrl = HOME;
-        address.setText("");
-        web.loadDataWithBaseURL(HOME, sb.toString(), "text/html", "utf-8", null);
-        synchronized (sniffed) { sniffed.clear(); }
-        updateVideoBtn();
+        sb.append("<div class='tip'>小技巧：<br>· <b>长按</b>常用网站可以修改或删除；地址栏里的 <b>☆</b> 点一下加入书签<br>· 网页视频上<b>按住</b>倍速快进，<b>左右滑动</b>快进快退<br>· 底部<b>“视频”</b>显示检测到的视频，可下载或用 DM 播放器播放<br>· 地址栏右边的<b>数字</b>是窗口数，点它切换窗口</div></body></html>");
+        t.url = HOME;
+        t.title = "主页";
+        synchronized (t.sniffed) { t.sniffed.clear(); }
+        t.web.loadDataWithBaseURL(HOME, sb.toString(), "text/html", "utf-8", null);
+        if (t == cur) refreshBar();
     }
 
     private static String esc(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;").replace("\"", "&quot;");
     }
 
-    // ---------- 其他 ----------
-    private void updateNav() {
-        back.setAlpha(web.canGoBack() ? 1f : 0.35f);
-        fwd.setAlpha(web.canGoForward() ? 1f : 0.35f);
-    }
-
+    // ================= 其他 =================
     private void exitFull() {
         if (fullView == null) return;
         fullBox.removeView(fullView);
@@ -568,26 +966,39 @@ public final class BrowserActivity extends Activity {
         InputMethodManager im = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (im != null) im.hideSoftInputFromWindow(address.getWindowToken(), 0);
         address.clearFocus();
-        web.requestFocus();
+        if (cur != null) cur.web.requestFocus();
     }
 
     @Override
     public void onBackPressed() {
         if (fullView != null) { exitFull(); return; }
-        if (web.canGoBack()) { web.goBack(); return; }
-        if (!HOME.equals(pageUrl)) { showHome(); return; }
+        if (switcher.getVisibility() == View.VISIBLE) { hideSwitcher(); return; }
+        if (cur.web.canGoBack()) { cur.web.goBack(); return; }
+        if (!isHome(cur.url)) { showHome(cur); return; }
         super.onBackPressed();
     }
 
-    @Override protected void onPause() { super.onPause(); web.onPause(); CookieManager.getInstance().flush(); }
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (cur != null) cur.web.onPause();
+        saveTabs();
+        CookieManager.getInstance().flush();
+    }
 
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (cur != null) { cur.web.onResume(); refreshBar(); }
+    }
 
     @Override
     protected void onDestroy() {
-        ViewGroup p = (ViewGroup) web.getParent();
-        if (p != null) p.removeView(web);
-        web.destroy();
+        for (Tab t : tabs) {
+            ViewGroup p = (ViewGroup) t.web.getParent();
+            if (p != null) p.removeView(t.web);
+            t.web.destroy();
+        }
         super.onDestroy();
     }
 }

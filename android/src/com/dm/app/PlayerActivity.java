@@ -54,7 +54,7 @@ public final class PlayerActivity extends Activity {
     private VideoView video;
     private MediaPlayer mp;
     private View controls, topBar, bottomBar;
-    private ImageButton playBtn, lockBtn, prevBtn, nextBtn;
+    private ImageButton playBtn, lockBtn, prevBtn, nextBtn, listBtn;
     private TextView title, timeCur, timeAll, hint, speedBtn, audioCover;
     private SeekBar seek;
     private boolean locked, prepared, userSeeking;
@@ -93,6 +93,8 @@ public final class PlayerActivity extends Activity {
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         speed = prefs.getFloat("speed", 1f);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // 默认竖屏；右上角旋转按钮切换横屏
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         immersive();
         build();
         Intent it = getIntent();
@@ -161,6 +163,8 @@ public final class PlayerActivity extends Activity {
         speedBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
         speedBtn.setOnClickListener(v -> chooseSpeed());
         top.addView(speedBtn);
+        listBtn = icon(R.drawable.ic_pl_list, v -> showPlaylist());
+        top.addView(listBtn, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         top.addView(icon(R.drawable.ic_pl_rotate, v -> rotate()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         topBar = top;
         ctl.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
@@ -219,9 +223,6 @@ public final class PlayerActivity extends Activity {
             prepared = true;
             int w = p.getVideoWidth(), hh = p.getVideoHeight();
             audioCover.setVisibility(w == 0 ? View.VISIBLE : View.GONE);
-            if (w > 0 && hh > 0 && getRequestedOrientation() == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-                setRequestedOrientation(w >= hh ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-            }
             timeAll.setText(fmt(video.getDuration()));
             int pos = curKey == null ? 0 : prefs.getInt("pos:" + curKey, 0);
             if (pos > 5000 && video.getDuration() > 0 && pos < video.getDuration() - 5000) {
@@ -269,6 +270,7 @@ public final class PlayerActivity extends Activity {
         title.setText(f.getName());
         audioCover.setText("♪\n\n" + f.getName());
         video.setVideoURI(Uri.fromFile(f));
+        listBtn.setVisibility(playlist.size() > 1 ? View.VISIBLE : View.GONE);
         prevBtn.setAlpha(index > 0 ? 1f : 0.35f);
         nextBtn.setAlpha(index >= 0 && index + 1 < playlist.size() ? 1f : 0.35f);
     }
@@ -281,6 +283,7 @@ public final class PlayerActivity extends Activity {
         audioCover.setText("♪\n\n" + title.getText());
         prevBtn.setVisibility(View.GONE);
         nextBtn.setVisibility(View.GONE);
+        listBtn.setVisibility(View.GONE);
         video.setVideoURI(Uri.parse(url), headers);
     }
 
@@ -290,6 +293,25 @@ public final class PlayerActivity extends Activity {
         index = i;
         video.stopPlayback();
         openFile(playlist.get(i));
+    }
+
+    /** 播放列表：列出同一列表里的所有视频 / 音频，当前播放的打勾，点哪个播哪个 */
+    private void showPlaylist() {
+        if (playlist.isEmpty()) return;
+        keepControls();
+        String[] names = new String[playlist.size()];
+        for (int i = 0; i < names.length; i++) {
+            String path = playlist.get(i);
+            int p = prefs.getInt("pos:" + path, 0);
+            names[i] = (i + 1) + ". " + new File(path).getName() + (p > 0 && i != index ? "（看到 " + fmt(p) + "）" : "");
+        }
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("播放列表（" + playlist.size() + " 个）")
+                .setSingleChoiceItems(names, index, (dd, w) -> { dd.dismiss(); if (w != index) playAt(w); })
+                .setNegativeButton("关闭", null)
+                .create();
+        d.setOnDismissListener(x -> { autoHide(); immersive(); });
+        d.show();
     }
 
     private void togglePlay() {
@@ -458,7 +480,8 @@ public final class PlayerActivity extends Activity {
 
     private void rotate() {
         boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
-        setRequestedOrientation(land ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        setRequestedOrientation(land ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        flash(land ? "竖屏" : "横屏");
     }
 
     @SuppressWarnings("deprecation")

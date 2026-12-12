@@ -159,10 +159,18 @@
             android:label="DM 播放器"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- 播放器主界面（视频库） -->
+        <activity
+            android:name="com.dm.app.LibraryActivity"
+            android:exported="false"
+            android:label="DM 播放器"
+            android:launchMode="singleTop"
+            android:theme="@style/AppTheme" />
         <!-- DM 浏览器 -->
         <activity
             android:name="com.dm.app.BrowserActivity"
             android:exported="false"
+            android:launchMode="singleTop"
             android:label="DM 浏览器"
             android:theme="@style/AppTheme"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"

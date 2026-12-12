@@ -116,6 +116,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         empty.setLineSpacing(0, 1.2f);
         listBox.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         page.addView(listBox, Ui.lp(-1, 0, 1));
+        page.addView(Ui.sectionBar(this, 0)); // 底部：下载 / 浏览器 / 播放器
 
         // 新建按钮
         ImageButton fab = new ImageButton(this);
@@ -124,7 +125,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         fab.setElevation(Ui.dp(this, 6));
         fab.setOnClickListener(v -> startActivity(new Intent(this, AddActivity.class)));
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.BOTTOM | Gravity.END);
-        flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, 24));
+        flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, 76));
         root.addView(fab, flp);
         setContentView(root);
     }

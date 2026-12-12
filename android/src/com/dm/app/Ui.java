@@ -40,6 +40,37 @@ public final class Ui {
         return t;
     }
 
+    /** 下载 / 浏览器 / 播放器 三个主界面底部的切换栏。current：0 下载，1 浏览器，2 播放器 */
+    public static LinearLayout sectionBar(Activity a, int current) {
+        LinearLayout bar = row(a);
+        bar.setBackgroundColor(0xFFFFFFFF);
+        bar.setElevation(dp(a, 8));
+        String[] names = {"下载", "浏览器", "播放器"};
+        int[] icons = {com.dm.downloader.R.drawable.ic_tab_dl, com.dm.downloader.R.drawable.ic_tab_web, com.dm.downloader.R.drawable.ic_tab_play};
+        Class<?>[] cls = {MainActivity.class, BrowserActivity.class, LibraryActivity.class};
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            LinearLayout item = col(a);
+            item.setGravity(android.view.Gravity.CENTER);
+            item.setPadding(0, dp(a, 6), 0, dp(a, 5));
+            item.setBackground(ripple(a));
+            android.widget.ImageView ic = new android.widget.ImageView(a);
+            ic.setImageResource(icons[i]);
+            ic.setColorFilter(i == current ? ACCENT : 0xFF8A94A6);
+            item.addView(ic, lp(dp(a, 24), dp(a, 24)));
+            TextView t = text(a, names[i], 11, i == current ? ACCENT : 0xFF8A94A6, i == current);
+            t.setGravity(android.view.Gravity.CENTER);
+            item.addView(t);
+            item.setOnClickListener(v -> {
+                if (k == current) return;
+                a.startActivity(new android.content.Intent(a, cls[k]).addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                a.overridePendingTransition(0, 0);
+            });
+            bar.addView(item, lp(0, -2, 1));
+        }
+        return bar;
+    }
+
     /** 白底 + 点按水波纹 */
     public static android.graphics.drawable.Drawable ripple(Context c) {
         return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),
