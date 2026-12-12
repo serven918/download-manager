@@ -153,6 +153,16 @@ public final class PlayerActivity extends Activity {
         // 手势层（覆盖整个画面）
         View touch = new View(this);
         root.addView(touch, new FrameLayout.LayoutParams(-1, -1));
+        // 全面屏手势：从屏幕左右边缘往里滑会被系统当成“返回”，把中间区域留给播放器的滑动快进
+        if (Build.VERSION.SDK_INT >= 29) {
+            touch.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int hgt = b - t, w = r - l, band = Math.min(hgt, Ui.dp(this, 200)), top = (hgt - band) / 2;
+                java.util.List<android.graphics.Rect> ex = new java.util.ArrayList<>();
+                ex.add(new android.graphics.Rect(0, top, Ui.dp(this, 48), top + band));
+                ex.add(new android.graphics.Rect(w - Ui.dp(this, 48), top, w, top + band));
+                v.setSystemGestureExclusionRects(ex);
+            });
+        }
         GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) { toggleControls(); return true; }
@@ -539,7 +549,16 @@ public final class PlayerActivity extends Activity {
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 int slop = Ui.dp(this, 18);
                 if (gesture == 0) {
-                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) { gesture = 1; seekBase = video.getCurrentPosition(); }
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) {
+                        gesture = 1;
+                        seekBase = video.getCurrentPosition();
+                        seekTarget = seekBase;
+                        lastX = e.getX();
+                        lastMoveAt = System.currentTimeMillis();
+                        userSeeking = true;          // 进度条跟着手指走，不被播放进度覆盖
+                        controls.setVisibility(View.VISIBLE);
+                        keepControls();
+                    }
                     else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
                         if (downX < w / 2f) {
                             if (!prefs.getBoolean("gestureBright", true)) break;
@@ -555,13 +574,30 @@ public final class PlayerActivity extends Activity {
                 }
                 if (gesture == 1) {
                     int dur = video.getDuration();
-                    // 滑满一屏 = 90 秒（短视频按时长比例，最少能滑完整个视频）
-                    int full = (int) (pf("seekRange", 90f) * 1000);
+                    // 滑满一屏快进多少：自动 = 按视频长短（短视频约 1 分钟，长剧集最多约 4 分钟）
+                    String rs = prefs.getString("seekRange", "auto");
+                    int full = "auto".equals(rs) || rs.isEmpty()
+                            ? (int) Math.max(60_000, Math.min(240_000, dur * 0.12))
+                            : (int) (pf("seekRange", 90f) * 1000);
                     int range = dur > 0 ? Math.min(Math.max(dur, 1), full) : full;
-                    seekTarget = Math.max(0, Math.min(dur > 0 ? dur : Integer.MAX_VALUE, seekBase + (int) (dx / w * range)));
+                    // 按每次移动累加：慢慢滑可以细调，滑得快走得多（最多 3 倍）
+                    long now = System.currentTimeMillis();
+                    float step = e.getX() - lastX;
+                    float dt = Math.max(1, now - lastMoveAt);
+                    float speedPx = Math.abs(step) / dt * 1000f;           // 每秒移动的像素
+                    float accel = Math.min(3f, Math.max(0.5f, speedPx / (w * 0.8f)));
+                    lastX = e.getX();
+                    lastMoveAt = now;
+                    seekTarget = Math.max(0, Math.min(dur > 0 ? dur : Integer.MAX_VALUE, seekTarget + (int) (step / w * range * accel)));
                     int diff = (seekTarget - seekBase) / 1000;
-                    hint.setText((diff >= 0 ? "▶▶ +" : "◀◀ ") + diff + " 秒\n" + fmt(seekTarget) + " / " + fmt(dur));
+                    hint.setText((diff >= 0 ? "▶▶  +" : "◀◀  -") + fmt(Math.abs(diff) * 1000L) + "\n" + fmt(seekTarget) + " / " + fmt(dur));
                     hint.setVisibility(View.VISIBLE);
+                    if (dur > 0) { seek.setProgress((int) ((long) seekTarget * 1000 / dur)); timeCur.setText(fmt(seekTarget)); }
+                    // 边滑边看：每 250 毫秒把画面跳到当前位置（快速定位到关键帧）
+                    if (now - lastLiveSeek > 250) {
+                        lastLiveSeek = now;
+                        quickSeek(seekTarget);
+                    }
                 } else if (gesture == 2) {
                     float v = Math.max(0.01f, Math.min(1f, brightBase - dy / hh));
                     WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -580,7 +616,7 @@ public final class PlayerActivity extends Activity {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (gesture == 1 && prepared) video.seekTo(seekTarget);
+                if (gesture == 1 && prepared) { preciseSeek(seekTarget); userSeeking = false; autoHide(); }
                 if (gesture != 0) hint.setVisibility(View.GONE);
                 gesture = 0;
                 stopHoldSpeed();
@@ -588,6 +624,25 @@ public final class PlayerActivity extends Activity {
             default:
                 break;
         }
+    }
+
+    private float lastX;
+    private long lastMoveAt, lastLiveSeek;
+
+    /** 滑动时的快速定位（跳到最近的关键帧，画面马上更新） */
+    private void quickSeek(int ms) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && mp != null) mp.seekTo(ms, MediaPlayer.SEEK_PREVIOUS_SYNC);
+            else video.seekTo(ms);
+        } catch (Exception ignored) { }
+    }
+
+    /** 松手后的精确定位 */
+    private void preciseSeek(int ms) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && mp != null) mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST);
+            else video.seekTo(ms);
+        } catch (Exception ignored) { video.seekTo(ms); }
     }
 
     private void flash(String text) {

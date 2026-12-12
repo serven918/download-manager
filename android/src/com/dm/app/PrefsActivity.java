@@ -142,8 +142,8 @@ public final class PrefsActivity extends Activity {
 
         c = card("手势");
         choice(c, "按住屏幕快进的速度", null, "holdSpeed", "2", new String[]{"1.5", "2", "2.5", "3"}, new String[]{"1.5 倍", "2 倍", "2.5 倍", "3 倍"});
-        choice(c, "左右滑动一屏快进", null, "seekRange", "90",
-                new String[]{"30", "60", "90", "180", "300"}, new String[]{"30 秒", "60 秒", "90 秒（默认）", "3 分钟", "5 分钟"});
+        choice(c, "左右滑动一屏快进", "滑得快会走得更多，慢慢滑可以细调", "seekRange", "auto",
+                new String[]{"auto", "30", "60", "90", "180", "300"}, new String[]{"自动（按视频长短，默认）", "30 秒", "60 秒", "90 秒", "3 分钟", "5 分钟"});
         choice(c, "双击", null, "doubleTap", "pause",
                 new String[]{"pause", "seek"}, new String[]{"暂停 / 播放", "左边后退 10 秒，右边前进 10 秒，中间暂停"});
         toggle(c, "左边上下滑调亮度", null, "gestureBright", true);
