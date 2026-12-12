@@ -9,8 +9,17 @@
         <item name="android:colorPrimary">@color/primary</item>
         <item name="android:colorPrimaryDark">@color/primary_dark</item>
         <item name="android:colorAccent">@color/accent</item>
-        <item name="android:statusBarColor">@color/primary_dark</item>
         <item name="android:windowBackground">@color/bg</item>
+        <item name="android:alertDialogTheme">@style/DmAlert</item>
+        <item name="android:statusBarColor">#3D7EFB</item>
+    </style>
+
+    <!-- 所有弹窗：大圆角、蓝色强调色 -->
+    <style name="DmAlert" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorPrimary">@color/primary</item>
+        <item name="android:textColorPrimary">#1D2129</item>
     </style>
 
     <style name="DialogTheme" parent="android:Theme.Material.Light.Dialog">
@@ -20,5 +29,7 @@
         <item name="android:windowMinWidthMajor">88%</item>
         <item name="android:windowMinWidthMinor">94%</item>
         <item name="android:windowCloseOnTouchOutside">false</item>
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:alertDialogTheme">@style/DmAlert</item>
     </style>
 </resources>

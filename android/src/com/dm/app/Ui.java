@@ -56,8 +56,10 @@ public final class Ui {
             item.setBackground(ripple(a));
             android.widget.ImageView ic = new android.widget.ImageView(a);
             ic.setImageResource(icons[i]);
-            ic.setColorFilter(i == current ? ACCENT : 0xFF8A94A6);
-            item.addView(ic, lp(dp(a, 24), dp(a, 24)));
+            ic.setColorFilter(i == current ? 0xFFFFFFFF : 0xFF8A94A6);
+            ic.setPadding(dp(a, 14), dp(a, 3), dp(a, 14), dp(a, 3));
+            if (i == current) ic.setBackground(gradient(GRAD_A, GRAD_B, dp(a, 100))); // 当前界面：图标在渐变胶囊里
+            item.addView(ic, lp(dp(a, 56), dp(a, 30)));
             TextView t = text(a, names[i], 11, i == current ? ACCENT : 0xFF8A94A6, i == current);
             t.setGravity(android.view.Gravity.CENTER);
             item.addView(t);
@@ -69,6 +71,74 @@ public final class Ui {
             bar.addView(item, lp(0, -2, 1));
         }
         return bar;
+    }
+
+    // ================= 美化用的公共样式 =================
+    public static final int GRAD_A = 0xFF3B82F6, GRAD_B = 0xFF6366F1; // 品牌渐变：蓝 → 靛
+
+    /** 渐变圆角背景 */
+    public static GradientDrawable gradient(int a, int b, float radius) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{a, b});
+        g.setCornerRadius(radius);
+        return g;
+    }
+
+    /** 圆角进度条：浅灰底 + 渐变进度（可选缓冲进度） */
+    public static android.graphics.drawable.Drawable progressDrawable(Context c, int a, int b, int track, int buffer) {
+        float r = dp(c, 8);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(track);
+        bg.setCornerRadius(r);
+        GradientDrawable buf = new GradientDrawable();
+        buf.setColor(buffer);
+        buf.setCornerRadius(r);
+        GradientDrawable fg = gradient(a, b, r);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                bg, new android.graphics.drawable.ClipDrawable(buf, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL),
+                new android.graphics.drawable.ClipDrawable(fg, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)});
+        ld.setId(0, android.R.id.background);
+        ld.setId(1, android.R.id.secondaryProgress);
+        ld.setId(2, android.R.id.progress);
+        return ld;
+    }
+
+    /** 任务列表等处的进度条：按状态换颜色 */
+    public static void styleProgress(android.widget.ProgressBar p, int state) {
+        Context c = p.getContext();
+        int a, b;
+        switch (state) {
+            case 1: a = 0xFF16A34A; b = 0xFF22C55E; break;  // 完成：绿
+            case 2: a = 0xFFDC2626; b = 0xFFF87171; break;  // 出错：红
+            case 3: a = 0xFFA0A8B5; b = 0xFFB8BFCA; break;  // 暂停：灰
+            default: a = GRAD_A; b = GRAD_B;                // 下载中：蓝紫渐变
+        }
+        Object tag = p.getTag();
+        if (tag instanceof Integer && (Integer) tag == state) return;
+        p.setTag(state);
+        p.setProgressTintList(null);
+        p.setProgressBackgroundTintList(null);
+        int prog = p.getProgress();
+        p.setProgressDrawable(progressDrawable(c, a, b, 0xFFEDF0F5, 0x00000000));
+        p.setProgress(prog);
+    }
+
+    /** 圆形拖动块：白色圆点 + 品牌色外圈 */
+    public static android.graphics.drawable.Drawable thumb(Context c, int sizeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0xFFFFFFFF);
+        g.setStroke(dp(c, 3), GRAD_A);
+        g.setSize(dp(c, sizeDp), dp(c, sizeDp));
+        return g;
+    }
+
+    /** 胶囊形标签（倍速、筛选等） */
+    public static GradientDrawable pill(int color, int stroke, Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(c, 100));
+        if (stroke != 0) g.setStroke(dp(c, 1), stroke);
+        return g;
     }
 
     /** 列表卡片：白色圆角 + 点按水波纹 + 轻微阴影 */
@@ -111,10 +181,14 @@ public final class Ui {
         b.setMinimumHeight(dp(c, 42));
         if (primary) {
             b.setTextColor(Color.WHITE);
-            b.setBackground(round(ACCENT, dp(c, 8)));
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadius(dp(c, 12));
+            b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), gradient(GRAD_A, GRAD_B, dp(c, 12)), mask));
+            b.setElevation(dp(c, 2));
         } else {
             b.setTextColor(TEXT);
-            b.setBackground(stroke(Color.WHITE, LINE, dp(c, 8), dp(c, 1)));
+            b.setBackground(stroke(Color.WHITE, LINE, dp(c, 12), dp(c, 1)));
         }
         return b;
     }
@@ -146,9 +220,19 @@ public final class Ui {
         String ext = Util.extOf(filename);
         TextView t = text(c, ext.isEmpty() ? "?" : ext.toUpperCase().substring(0, Math.min(4, ext.length())), 10, Color.WHITE, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(round(extColor(ext), dp(c, 6)));
+        int base = extColor(ext);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{lighten(base), base});
+        g.setCornerRadius(dp(c, 8));
+        t.setBackground(g);
         t.setSingleLine();
         return t;
+    }
+
+    /** 颜色调亮一点（渐变的起点） */
+    static int lighten(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        r = r + (255 - r) / 4; g = g + (255 - g) / 4; b = b + (255 - b) / 4;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     public static int extColor(String ext) {

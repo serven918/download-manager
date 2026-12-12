@@ -123,7 +123,9 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         // 新建按钮
         ImageButton fab = new ImageButton(this);
         fab.setImageResource(R.drawable.ic_add);
-        fab.setBackground(Ui.round(Ui.ACCENT, Ui.dp(this, 28)));
+        android.graphics.drawable.GradientDrawable fg = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{Ui.GRAD_A, Ui.GRAD_B});
+        fg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        fab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x40FFFFFF), fg, null));
         fab.setElevation(Ui.dp(this, 6));
         fab.setOnClickListener(v -> startActivity(new Intent(this, AddActivity.class)));
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.BOTTOM | Gravity.END);
@@ -248,8 +250,9 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         subtitle.setText(active > 0 ? active + " 个下载中 · ↓ " + Util.fmtBytes((long) speed) + "/s" : "Download Manager · " + all.size() + " 个任务");
         for (TextView t : tabs) {
             boolean on = t.getTag().equals(filter);
-            t.setTextColor(on ? Ui.ACCENT : Ui.TEXT);
-            t.setBackground(on ? Ui.round(0xFFE8F0FE, Ui.dp(this, 16)) : null);
+            // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
+            t.setTextColor(on ? Color.WHITE : 0xFF4E5969);
+            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(0xFFF1F3F7, 0, this));
         }
     }
 
@@ -275,7 +278,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
                 mid.addView(h.name);
                 h.bar = new ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
                 h.bar.setMax(1000);
-                mid.addView(h.bar, Ui.margins(Ui.lp(-1, Ui.dp(MainActivity.this, 6)), MainActivity.this, 0, 6, 0, 4));
+                mid.addView(h.bar, Ui.margins(Ui.lp(-1, Ui.dp(MainActivity.this, 7)), MainActivity.this, 0, 8, 0, 6));
                 h.info = Ui.text(MainActivity.this, "", 12, Ui.MUTED, false);
                 h.info.setSingleLine();
                 mid.addView(h.info);
@@ -304,7 +307,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             h.badgeBox.addView(Ui.extBadge(MainActivity.this, t.filename), new FrameLayout.LayoutParams(-1, -1));
             h.name.setText(t.filename);
             h.bar.setProgress((int) Math.round(t.progress() * 1000));
-            Ui.tintProgress(h.bar, Task.DONE.equals(t.state) ? Ui.OK : Task.ERROR.equals(t.state) ? Ui.ERR : Task.DOWNLOADING.equals(t.state) ? Ui.ACCENT : 0xFF9AA3B0);
+            Ui.styleProgress(h.bar, Task.DONE.equals(t.state) ? 1 : Task.ERROR.equals(t.state) ? 2 : Task.DOWNLOADING.equals(t.state) ? 0 : 3);
             h.info.setText(info(t));
             h.info.setTextColor(Task.ERROR.equals(t.state) ? Ui.ERR : Ui.MUTED);
             int icon = Task.DONE.equals(t.state) ? R.drawable.ic_open : Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state) ? R.drawable.ic_pause : Task.ERROR.equals(t.state) ? R.drawable.ic_retry : R.drawable.ic_play;

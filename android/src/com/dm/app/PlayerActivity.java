@@ -182,10 +182,12 @@ public final class PlayerActivity extends Activity {
         touch.setOnTouchListener((v, e) -> { gd.onTouchEvent(e); onTouch(e, v.getWidth(), v.getHeight()); return true; });
 
         // 中间提示（快进到哪、亮度、音量、倍速）
-        hint = Ui.text(this, "", 16, Color.WHITE, true);
+        hint = Ui.text(this, "", 17, Color.WHITE, true);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 10));
-        hint.setBackground(Ui.round(0x99000000, Ui.dp(this, 10)));
+        hint.setLineSpacing(Ui.dp(this, 3), 1f);
+        hint.setPadding(Ui.dp(this, 24), Ui.dp(this, 14), Ui.dp(this, 24), Ui.dp(this, 14));
+        hint.setBackground(Ui.round(0xB3101318, Ui.dp(this, 18)));
+        hint.setFontFeatureSettings("tnum");
         hint.setVisibility(View.GONE);
         root.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
@@ -195,16 +197,17 @@ public final class PlayerActivity extends Activity {
 
         LinearLayout top = Ui.row(this);
         top.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 18));
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xAA000000, 0x00000000}));
+        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCC000000, 0x66000000, 0x00000000}));
         top.addView(icon(R.drawable.ic_pl_back, v -> finish()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         title = Ui.text(this, "", 15, Color.WHITE, true);
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         top.addView(title, Ui.lp(0, -2, 1));
         speedBtn = Ui.text(this, "", 14, Color.WHITE, true);
-        speedBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        speedBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
+        speedBtn.setBackground(Ui.pill(0x26FFFFFF, 0x55FFFFFF, this));
         speedBtn.setOnClickListener(v -> chooseSpeed());
-        top.addView(speedBtn);
+        top.addView(speedBtn, Ui.margins(Ui.lp(-2, -2), this, 6, 0, 4, 0));
         if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             top.addView(icon(R.drawable.ic_pl_pip, v -> enterPip()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         }
@@ -216,19 +219,28 @@ public final class PlayerActivity extends Activity {
 
         LinearLayout bottom = Ui.col(this);
         bottom.setPadding(Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 8));
-        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xAA000000, 0x00000000}));
+        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xDD000000, 0x66000000, 0x00000000}));
+        bottom.setPadding(Ui.dp(this, 14), Ui.dp(this, 36), Ui.dp(this, 14), Ui.dp(this, 14));
         LinearLayout seekRow = Ui.row(this);
-        timeCur = Ui.text(this, "00:00", 12, Color.WHITE, false);
-        timeAll = Ui.text(this, "00:00", 12, Color.WHITE, false);
+        timeCur = Ui.text(this, "00:00", 12, Color.WHITE, true);
+        timeAll = Ui.text(this, "00:00", 12, 0xCCFFFFFF, false);
+        timeCur.setFontFeatureSettings("tnum");
+        timeAll.setFontFeatureSettings("tnum");
         seek = new SeekBar(this);
         seek.setMax(1000);
+        seek.setProgressDrawable(Ui.progressDrawable(this, Ui.GRAD_A, 0xFF8B5CF6, 0x40FFFFFF, 0x66FFFFFF));
+        seek.setThumb(Ui.thumb(this, 14));
+        seek.setSplitTrack(false);
+        seek.setMinimumHeight(Ui.dp(this, 4));
+        seek.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 if (fromUser && prepared) timeCur.setText(fmt((long) video.getDuration() * p / 1000));
             }
-            @Override public void onStartTrackingTouch(SeekBar s) { userSeeking = true; keepControls(); }
+            @Override public void onStartTrackingTouch(SeekBar s) { userSeeking = true; keepControls(); s.setThumb(Ui.thumb(PlayerActivity.this, 20)); }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 userSeeking = false;
+                s.setThumb(Ui.thumb(PlayerActivity.this, 14));
                 if (prepared) video.seekTo((int) ((long) video.getDuration() * s.getProgress() / 1000));
                 autoHide();
             }
@@ -242,9 +254,15 @@ public final class PlayerActivity extends Activity {
         prevBtn = icon(R.drawable.ic_pl_prev, v -> playAt(index - 1));
         playBtn = icon(R.drawable.ic_pl_pause, v -> togglePlay());
         nextBtn = icon(R.drawable.ic_pl_next, v -> playAt(index + 1));
-        btns.addView(prevBtn, Ui.lp(Ui.dp(this, 52), Ui.dp(this, 48)));
-        btns.addView(playBtn, Ui.margins(Ui.lp(Ui.dp(this, 60), Ui.dp(this, 52)), this, 18, 0, 18, 0));
-        btns.addView(nextBtn, Ui.lp(Ui.dp(this, 52), Ui.dp(this, 48)));
+        android.graphics.drawable.GradientDrawable pb = Ui.gradient(Ui.GRAD_A, 0xFF8B5CF6, Ui.dp(this, 100));
+        playBtn.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x40FFFFFF), pb, null));
+        playBtn.setElevation(Ui.dp(this, 4));
+        for (ImageButton x : new ImageButton[]{prevBtn, nextBtn}) {
+            x.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), null, Ui.pill(0xFFFFFFFF, 0, this)));
+        }
+        btns.addView(prevBtn, Ui.lp(Ui.dp(this, 48), Ui.dp(this, 48)));
+        btns.addView(playBtn, Ui.margins(Ui.lp(Ui.dp(this, 58), Ui.dp(this, 58)), this, 26, 2, 26, 2));
+        btns.addView(nextBtn, Ui.lp(Ui.dp(this, 48), Ui.dp(this, 48)));
         bottom.addView(btns);
         bottomBar = bottom;
         ctl.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
@@ -252,7 +270,7 @@ public final class PlayerActivity extends Activity {
 
         // 锁屏按钮（锁住后只显示它）
         lockBtn = icon(R.drawable.ic_pl_unlock, v -> setLocked(!locked));
-        lockBtn.setBackground(Ui.round(0x66000000, Ui.dp(this, 22)));
+        lockBtn.setBackground(Ui.pill(0x66101318, 0x40FFFFFF, this));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44), Gravity.START | Gravity.CENTER_VERTICAL);
         lp.leftMargin = Ui.dp(this, 16);
         root.addView(lockBtn, lp);
@@ -443,8 +461,7 @@ public final class PlayerActivity extends Activity {
             android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
             pb.setMax(1000);
             pb.setProgress((int) ((long) pos * 1000 / dur));
-            pb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF5B8CFF));
-            pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x33FFFFFF));
+            pb.setProgressDrawable(Ui.progressDrawable(this, Ui.GRAD_A, 0xFF8B5CF6, 0x33FFFFFF, 0));
             mid.addView(pb, Ui.margins(Ui.lp(-1, Ui.dp(this, 3)), this, 0, 6, 0, 0));
         }
         row.addView(mid, Ui.lp(0, -2, 1));

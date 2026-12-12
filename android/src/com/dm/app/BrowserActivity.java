@@ -179,7 +179,7 @@ public final class BrowserActivity extends Activity {
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
-        Ui.tintProgress(progress, Ui.ACCENT);
+        Ui.styleProgress(progress, 0); // 蓝紫渐变加载条
         progress.setVisibility(View.GONE);
         page.addView(progress, Ui.lp(-1, Ui.dp(this, 3)));
 

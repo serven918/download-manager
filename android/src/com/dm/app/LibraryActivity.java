@@ -287,8 +287,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         subtitle.setText(v + " 个视频 · " + a + " 个音频");
         for (TextView t : chips) {
             boolean on = t.getTag().equals(filter);
-            t.setTextColor(on ? Ui.ACCENT : Ui.TEXT);
-            t.setBackground(on ? Ui.round(0xFFE8F0FE, Ui.dp(this, 16)) : null);
+            // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
+            t.setTextColor(on ? Color.WHITE : 0xFF4E5969);
+            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(0xFFF1F3F7, 0, this));
         }
         empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(all.isEmpty()
