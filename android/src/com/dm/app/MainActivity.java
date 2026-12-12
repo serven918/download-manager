@@ -161,6 +161,8 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         m.addListener(this);
         DmApp.get().ensureService();
         render();
+        if (m.isBusy()) Background.askOnce(this); // 有下载时：第一次提示允许后台运行
+        UpdateGate.check(this); // 打开软件时检查更新，有新版本就强制更新
     }
 
     @Override

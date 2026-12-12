@@ -73,6 +73,7 @@ public final class BrowserActivity extends Activity {
         String pending;            // 恢复的窗口：切换到它时才加载
         Bitmap thumb;              // 窗口列表里的缩略图
         float speed = 1f;          // 网页视频倍速
+        volatile int blocked;      // 本页已拦截的广告数
         final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>(); // 嗅探到的音视频 → 来源网页
     }
 
@@ -266,7 +267,7 @@ public final class BrowserActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView v, String u, Bitmap icon) {
-                if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); } }
+                if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); } t.blocked = 0; }
                 t.url = u;
                 if (isHome(u)) t.title = "主页";
                 if (t == cur) {
@@ -281,6 +282,7 @@ public final class BrowserActivity extends Activity {
                 t.url = u;
                 if (!isHome(u)) {
                     v.evaluateJavascript(VIDEO_JS, null);
+                    if (adBlockOn(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); // 隐藏网页里的广告位
                     if (t.speed != 1f) applySpeed(t);
                     if (u.startsWith("http")) addHistory(v.getTitle(), u);
                 }
@@ -306,6 +308,11 @@ public final class BrowserActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String u = r.getUrl().toString();
+                // 广告拦截：广告、弹窗广告、跟踪统计的请求直接返回空内容
+                if (!r.isForMainFrame() && adBlockOn(t.url) && com.dm.core.AdBlock.isAd(u, hostOf(t.url))) {
+                    t.blocked++;
+                    return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                }
                 if (u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
                     synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, ref != null ? ref : t.url); }
@@ -618,6 +625,23 @@ public final class BrowserActivity extends Activity {
         public void editBookmarks() { h.post(() -> { if (t == cur && isHome(t.url)) manageBookmarks(); }); }
     }
 
+    // ================= 广告拦截 =================
+    private static String hostOf(String url) {
+        try { String h = Uri.parse(url).getHost(); return h == null ? "" : h.toLowerCase(Locale.ROOT); } catch (Exception e) { return ""; }
+    }
+
+    private boolean adAllowed(String host) {
+        if (host == null || host.isEmpty()) return false;
+        for (String s : prefs.getStringSet("adAllow", new java.util.HashSet<String>())) if (host.equals(s) || host.endsWith("." + s)) return true;
+        return false;
+    }
+
+    /** 这个网页要不要拦广告：总开关打开，并且没有把这个网站设为“不屏蔽” */
+    private boolean adBlockOn(String pageUrl) {
+        if (pageUrl == null || !pageUrl.startsWith("http")) return false;
+        return prefs.getBoolean("adblock", true) && !adAllowed(hostOf(pageUrl));
+    }
+
     // ================= 交给 DM =================
     private Map<String, String> headersFor(String url, String referer) {
         Map<String, String> m = new HashMap<>();
@@ -718,6 +742,25 @@ public final class BrowserActivity extends Activity {
         List<String> items = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         items.add("新窗口"); acts.add(() -> openInNewTab(null));
+        boolean ab = prefs.getBoolean("adblock", true);
+        items.add(ab ? "屏蔽广告：已开启" + (isPage && cur.blocked > 0 ? "（本页已拦截 " + cur.blocked + " 个）" : "") + " · 点击关闭" : "屏蔽广告：已关闭 · 点击开启");
+        acts.add(() -> {
+            prefs.edit().putBoolean("adblock", !ab).apply();
+            Toast.makeText(this, ab ? "已关闭广告拦截" : "已开启广告拦截：拦截广告、弹窗广告和跟踪统计", Toast.LENGTH_SHORT).show();
+            if (isPage) cur.web.reload();
+        });
+        if (isPage && ab) {
+            String host = hostOf(cur.url);
+            boolean allowed = adAllowed(host);
+            items.add(allowed ? "本网站恢复屏蔽广告" : "本网站不屏蔽广告（网页显示不正常时用）");
+            acts.add(() -> {
+                java.util.Set<String> s = new java.util.HashSet<>(prefs.getStringSet("adAllow", new java.util.HashSet<String>()));
+                if (allowed) s.remove(host); else s.add(host);
+                prefs.edit().putStringSet("adAllow", s).apply();
+                Toast.makeText(this, allowed ? "已对 " + host + " 恢复屏蔽广告" : host + " 不再屏蔽广告", Toast.LENGTH_SHORT).show();
+                cur.web.reload();
+            });
+        }
         items.add("网页视频倍速播放…"); acts.add(this::chooseWebSpeed);
         if (isPage) { items.add(isBookmarked(cur.url) ? "取消书签" : "加入书签"); acts.add(this::toggleBookmark); }
         items.add("书签（打开、改名、删除）"); acts.add(this::manageBookmarks);
@@ -950,7 +993,7 @@ public final class BrowserActivity extends Activity {
             for (Map<String, Object> m : bm) sb.append("<a href='").append(esc(String.valueOf(m.get("url")))).append("'>").append(esc(String.valueOf(m.get("title")))).append("</a>");
             sb.append("</div>");
         }
-        sb.append("<div class='tip'>小技巧：<br>· <b>长按</b>常用网站可以修改或删除；地址栏里的 <b>☆</b> 点一下加入书签<br>· 网页视频上<b>按住</b>倍速快进，<b>左右滑动</b>快进快退<br>· 底部<b>“视频”</b>显示检测到的视频，可下载或用 DM 播放器播放<br>· 地址栏右边的<b>数字</b>是窗口数，点它切换窗口</div></body></html>");
+        sb.append("<div class='tip'>小技巧：<br>· <b>长按</b>常用网站可以修改或删除；地址栏里的 <b>☆</b> 点一下加入书签<br>· 网页视频上<b>按住</b>倍速快进，<b>左右滑动</b>快进快退<br>· 底部<b>“视频”</b>显示检测到的视频，可下载或用 DM 播放器播放<br>· 地址栏右边的<b>数字</b>是窗口数，点它切换窗口<br>· 已开启<b>广告拦截</b>，右下角菜单里可以关闭，或设置某个网站不拦截</div></body></html>");
         t.url = HOME;
         t.title = "主页";
         synchronized (t.sniffed) { t.sniffed.clear(); }
@@ -981,6 +1024,17 @@ public final class BrowserActivity extends Activity {
         if (cur != null) cur.web.requestFocus();
     }
 
+    /** 全屏看网页视频时按 Home 键：变成小窗继续播放 */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (fullView != null && android.os.Build.VERSION.SDK_INT >= 26) {
+            try {
+                enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(16, 9)).build());
+            } catch (Exception ignored) { }
+        }
+    }
+
     @Override
     public void onBackPressed() {
         if (fullView != null) { exitFull(); return; }
@@ -993,7 +1047,8 @@ public final class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (cur != null) cur.web.onPause();
+        boolean pip = android.os.Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode();
+        if (cur != null && !pip) cur.web.onPause(); // 小窗播放时网页视频继续播
         saveTabs();
         CookieManager.getInstance().flush();
     }

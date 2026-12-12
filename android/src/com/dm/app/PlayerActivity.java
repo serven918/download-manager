@@ -12,6 +12,7 @@ import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -97,7 +98,23 @@ public final class PlayerActivity extends Activity {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         immersive();
         build();
-        Intent it = getIntent();
+        openFromIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        savePos();
+        video.stopPlayback();
+        playlist = new ArrayList<>();
+        index = -1;
+        prevBtn.setVisibility(View.VISIBLE);
+        nextBtn.setVisibility(View.VISIBLE);
+        openFromIntent(intent);
+    }
+
+    private void openFromIntent(Intent it) {
         ArrayList<String> pl = it.getStringArrayListExtra(EXTRA_PLAYLIST);
         if (pl != null) playlist = pl;
         String path = it.getStringExtra(EXTRA_PATH);
@@ -163,6 +180,9 @@ public final class PlayerActivity extends Activity {
         speedBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
         speedBtn.setOnClickListener(v -> chooseSpeed());
         top.addView(speedBtn);
+        if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            top.addView(icon(R.drawable.ic_pl_pip, v -> enterPip()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
+        }
         listBtn = icon(R.drawable.ic_pl_list, v -> showPlaylist());
         top.addView(listBtn, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         top.addView(icon(R.drawable.ic_pl_rotate, v -> rotate()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
@@ -316,6 +336,11 @@ public final class PlayerActivity extends Activity {
 
     private void togglePlay() {
         if (!prepared) return;
+        if (inPip()) {
+            if (video.isPlaying()) video.pause(); else { video.start(); applySpeed(speed); }
+            playBtn.setImageResource(video.isPlaying() ? R.drawable.ic_pl_pause : R.drawable.ic_pl_play);
+            return;
+        }
         if (video.isPlaying()) { video.pause(); playBtn.setImageResource(R.drawable.ic_pl_play); showControls(); }
         else { video.start(); applySpeed(speed); playBtn.setImageResource(R.drawable.ic_pl_pause); autoHide(); }
     }
@@ -441,6 +466,72 @@ public final class PlayerActivity extends Activity {
 
     private final Runnable hideHint = () -> { if (!longPressing && gesture == 0) hint.setVisibility(View.GONE); };
 
+    // ---------- 小窗播放（画中画） ----------
+    private static final String PIP_ACTION = "com.dm.downloader.PIP_PLAY_PAUSE";
+    private android.content.BroadcastReceiver pipReceiver;
+
+    private void enterPip() {
+        if (Build.VERSION.SDK_INT < 26 || !prepared) return;
+        try { enterPictureInPictureMode(pipParams()); }
+        catch (Exception e) { Toast.makeText(this, "这台手机不支持小窗播放，或在系统设置里关闭了 DM 的“画中画”权限", Toast.LENGTH_LONG).show(); }
+    }
+
+    @android.annotation.TargetApi(26)
+    private android.app.PictureInPictureParams pipParams() {
+        int w = mp != null ? mp.getVideoWidth() : 16, hh = mp != null ? mp.getVideoHeight() : 9;
+        if (w <= 0 || hh <= 0) { w = 16; hh = 9; }
+        float r = w / (float) hh;
+        if (r > 2.3f) { w = 23; hh = 10; } else if (r < 0.45f) { w = 9; hh = 20; } // 系统限制的宽高比范围
+        boolean playing = video.isPlaying();
+        android.content.Intent i = new android.content.Intent(PIP_ACTION).setPackage(getPackageName());
+        android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(this, 1, i, android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        android.app.RemoteAction act = new android.app.RemoteAction(
+                android.graphics.drawable.Icon.createWithResource(this, playing ? R.drawable.ic_pl_pause : R.drawable.ic_pl_play),
+                playing ? "暂停" : "播放", playing ? "暂停" : "播放", pi);
+        java.util.ArrayList<android.app.RemoteAction> acts = new java.util.ArrayList<>();
+        acts.add(act);
+        return new android.app.PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(w, hh)).setActions(acts).build();
+    }
+
+    /** 播放中按 Home 键：自动变成小窗继续播放 */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT >= 26 && prepared && video.isPlaying() && !locked) enterPip();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration cfg) {
+        super.onPictureInPictureModeChanged(inPip, cfg);
+        if (inPip) {
+            controls.setVisibility(View.GONE);
+            lockBtn.setVisibility(View.GONE);
+            hint.setVisibility(View.GONE);
+            pipReceiver = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, android.content.Intent i) {
+                    togglePlay();
+                    if (Build.VERSION.SDK_INT >= 26) setPictureInPictureParams(pipParams());
+                }
+            };
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, new android.content.IntentFilter(PIP_ACTION), Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(pipReceiver, new android.content.IntentFilter(PIP_ACTION));
+        } else {
+            if (pipReceiver != null) { try { unregisterReceiver(pipReceiver); } catch (Exception ignored) { } pipReceiver = null; }
+            showControls();
+            immersive();
+        }
+    }
+
+    private boolean inPip() { return Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode(); }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // 关掉小窗（划走）时停止播放
+        if (inPip() || (Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode())) return;
+        if (prepared && video.isPlaying()) { video.pause(); playBtn.setImageResource(R.drawable.ic_pl_play); }
+    }
+
     // ---------- 控制栏显示 / 隐藏、锁屏 ----------
     private final Runnable hideRun = this::hideControls;
 
@@ -537,12 +628,14 @@ public final class PlayerActivity extends Activity {
     protected void onPause() {
         super.onPause();
         savePos();
+        if (inPip()) return; // 小窗播放时继续播
         if (prepared && video.isPlaying()) { video.pause(); playBtn.setImageResource(R.drawable.ic_pl_play); }
     }
 
     @Override
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        if (pipReceiver != null) { try { unregisterReceiver(pipReceiver); } catch (Exception ignored) { } }
         video.stopPlayback();
         super.onDestroy();
     }

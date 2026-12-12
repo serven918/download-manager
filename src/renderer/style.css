@@ -177,6 +177,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 /* 完成后关机（打开时按钮变红） */
 .tb.on { background: rgba(229, 72, 77, .12); color: #e5484d; }
 .tb.on svg { stroke: #e5484d; }
+/* 更新窗口里的下载进度 */
+.upd-prog { margin: 12px 0 0; }
+.upd-prog .bar { height: 6px; border-radius: 3px; background: #e5e8ef; overflow: hidden; margin-bottom: 6px; }
+.upd-prog .bar i { display: block; height: 100%; width: 0; background: var(--accent, #2f6bff); transition: width .3s; }
 /* 设置 → 关于 DM */
 .grow-1 { flex: 1; }
 .upd-status { margin: -4px 0 10px; min-height: 1em; }

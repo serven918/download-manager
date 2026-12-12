@@ -640,7 +640,7 @@ function renderStatus() {
 }
 
 // ---------- 启动 ----------
-api.onUpdate((list) => { tasks = list; render(); });
+api.onUpdate((list) => { tasks = list; render(); updProgress(list); });
 window.addEventListener('resize', renderDetail);
 (async () => {
   const ver = await api.version();
@@ -774,15 +774,78 @@ document.getElementById('btnCheckUpdate').onclick = async () => {
     box.append(h, ul);
   }
   document.getElementById('settingsDialog').close();
-  document.getElementById('updateDialog').showModal();
+  showUpdate(r, false);
 };
+
+// 显示更新窗口。forced = true：打开软件时发现新版本，必须更新（不能关闭）
+let updForced = false, updTaskId = null;
+function showUpdate(r, forced) {
+  updInfo = r;
+  updForced = forced;
+  document.getElementById('updTitle').textContent = forced ? `需要更新到新版本 v${r.latest}` : `发现新版本 v${r.latest}`;
+  document.getElementById('updSub').textContent = forced
+    ? `当前版本 v${r.current} 已不是最新，请更新后继续使用。新版本的更新内容：`
+    : `当前版本 v${r.current}，下面是新版本的更新内容：`;
+  const box = document.getElementById('updNotes');
+  box.innerHTML = '';
+  for (const e of r.notes && r.notes.length ? r.notes : [{ version: r.latest, date: '', items: ['（没有找到更新说明）'] }]) {
+    const h = document.createElement('h3');
+    h.textContent = `v${e.version}${e.date ? '（' + e.date + '）' : ''}`;
+    const ul = document.createElement('ul');
+    for (const it of e.items) { const li = document.createElement('li'); li.textContent = it; ul.appendChild(li); }
+    box.append(h, ul);
+  }
+  document.getElementById('updLater').hidden = forced;
+  document.getElementById('updGet').textContent = '立即更新';
+  document.getElementById('updGet').disabled = false;
+  document.getElementById('updProgBox').hidden = true;
+  for (const d of document.querySelectorAll('dialog[open]')) if (d.id !== 'updateDialog') d.close();
+  const dlg = document.getElementById('updateDialog');
+  if (!dlg.open) dlg.showModal();
+}
+document.getElementById('updateDialog').addEventListener('cancel', (e) => { if (updForced || updTaskId) e.preventDefault(); });
+api.onForceUpdate((r) => showUpdate(r, true));
 document.getElementById('updLater').onclick = () => document.getElementById('updateDialog').close();
 document.getElementById('updPage').onclick = () => updInfo && api.openUpdatePage(updInfo.page);
-document.getElementById('updateForm').onsubmit = (e) => {
+document.getElementById('updateForm').onsubmit = async (e) => {
   e.preventDefault();
-  document.getElementById('updateDialog').close();
-  if (updInfo) api.downloadUpdate(updInfo);
+  if (!updInfo) return;
+  // 新版安装包在 DM 里直接下载，下完自动打开安装程序
+  const r = await api.installUpdate();
+  if (!r.ok) { document.getElementById('updMsg').textContent = r.error; return; }
+  updTaskId = r.id;
+  document.getElementById('updLater').hidden = true;
+  document.getElementById('updGet').disabled = true;
+  document.getElementById('updGet').textContent = '正在下载…';
+  document.getElementById('updProgBox').hidden = false;
+  document.getElementById('updMsg').textContent = '正在下载新版安装包…';
 };
+function updProgress(list) {
+  if (!updTaskId) return;
+  const t = list.find((x) => x.id === updTaskId);
+  if (!t) return;
+  const pct = t.size > 0 ? Math.floor((t.downloaded / t.size) * 100) : 0;
+  document.getElementById('updProg').style.width = pct + '%';
+  if (t.state === 'error') {
+    document.getElementById('updMsg').textContent = '下载失败：' + (t.error || '') + '。可以点“重试”，或点“在 GitHub 查看”手动下载。';
+    document.getElementById('updGet').disabled = false;
+    document.getElementById('updGet').textContent = '重试';
+    updTaskId = null;
+  } else if (t.state !== 'done') {
+    document.getElementById('updMsg').textContent = `正在下载新版安装包… ${pct}%${t.speed ? '（' + (t.speed / 1048576).toFixed(1) + ' MB/s）' : ''}`;
+  }
+}
+api.onUpdateReady(() => {
+  document.getElementById('updProg').style.width = '100%';
+  document.getElementById('updMsg').textContent = '下载完成，正在打开安装程序…安装时 DM 会自动关闭，装好后再打开就是新版本。';
+  document.getElementById('updGet').textContent = '正在安装…';
+});
+api.onUpdateFailed((m) => {
+  document.getElementById('updMsg').textContent = m + '。可以点“在 GitHub 查看”手动下载安装。';
+  document.getElementById('updGet').disabled = false;
+  document.getElementById('updGet').textContent = '重试';
+  updTaskId = null;
+});
 
 // 不打断操作的提示条（几秒后自动消失）
 function toast(text) {

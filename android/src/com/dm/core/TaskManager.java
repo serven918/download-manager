@@ -27,8 +27,9 @@ public final class TaskManager {
     private final File tasksFile;
     private final File settingsFile;
     public final Map<String, Object> settings = new LinkedHashMap<>();
-    private final List<Task> tasks = new ArrayList<>(); // 新的在前
-    private final Map<String, Engine> active = new HashMap<>();
+    // 界面线程读列表时不加锁（CopyOnWriteArrayList），避免后台拿着锁时界面卡住出现“应用无响应”
+    private final List<Task> tasks = new java.util.concurrent.CopyOnWriteArrayList<>(); // 新的在前
+    private final Map<String, Engine> active = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, long[]> samples = new HashMap<>(); // id -> {bytes, time}
     private final Throttle limiter = new Throttle(0);
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
@@ -102,9 +103,9 @@ public final class TaskManager {
     }
 
     // ---------- 任务 ----------
-    public synchronized List<Task> list() { return new ArrayList<>(tasks); }
+    public List<Task> list() { return new ArrayList<>(tasks); }
 
-    public synchronized Task find(String id) {
+    public Task find(String id) {
         for (Task t : tasks) if (t.id.equals(id)) return t;
         return null;
     }
@@ -189,32 +190,39 @@ public final class TaskManager {
 
     public void remove(List<String> ids, boolean deleteFiles) {
         pause(ids);
+        List<Task> gone = new ArrayList<>();
         synchronized (this) {
             for (String id : ids) {
                 Task t = find(id);
                 if (t == null) continue;
-                new File(t.dir, t.filename + ".dm").delete();
-                HlsDownloader.deleteDir(new File(t.dir, t.filename + ".dm.parts"));
-                if (deleteFiles && Task.DONE.equals(t.state)) new File(t.dir, t.filename).delete();
                 tasks.remove(t);
+                gone.add(t);
             }
             dirty = true;
-            save();
         }
         fire();
+        save();
+        // 删除临时文件、分片文件夹（可能有上千个分片）和下载好的文件：不占着锁
+        for (Task t : gone) {
+            new File(t.dir, t.filename + ".dm").delete();
+            HlsDownloader.deleteDir(new File(t.dir, t.filename + ".dm.parts"));
+            if (deleteFiles && Task.DONE.equals(t.state)) new File(t.dir, t.filename).delete();
+        }
     }
 
     public synchronized void clearCompleted() { clearCompleted(false); }
 
     /** 清除已完成；deleteFiles = true 时同时删除磁盘上的文件 */
-    public synchronized void clearCompleted(boolean deleteFiles) {
-        if (deleteFiles) {
-            for (Task t : tasks) if (Task.DONE.equals(t.state)) new File(t.dir, t.filename).delete();
+    public void clearCompleted(boolean deleteFiles) {
+        List<Task> done = new ArrayList<>();
+        synchronized (this) {
+            for (Task t : tasks) if (Task.DONE.equals(t.state)) done.add(t);
+            tasks.removeAll(done);
+            dirty = true;
         }
-        tasks.removeIf(t -> Task.DONE.equals(t.state));
-        dirty = true;
-        save();
         fire();
+        save();
+        if (deleteFiles) for (Task t : done) new File(t.dir, t.filename).delete();
     }
 
     /** 重命名：已完成的改磁盘上的文件；没完成的连临时文件一起改 */
@@ -349,13 +357,15 @@ public final class TaskManager {
                 t.activeConnections = 0;
                 active.remove(t.id);
                 dirty = true;
-                save();
                 pump();
             }
-            for (Listener l : listeners) {
-                if (completed) l.onCompleted(t);
-                if (failedNow) l.onFailed(t);
-            }
+            save(); // 写文件不占着锁
+            final boolean c = completed, f = failedNow;
+            if (c || f) events.execute(() -> {
+                for (Listener l : listeners) {
+                    try { if (c) l.onCompleted(t); else l.onFailed(t); } catch (Throwable ignored) { }
+                }
+            });
             fire();
         }, "dm-task");
         th.start();
@@ -365,7 +375,7 @@ public final class TaskManager {
         long lastSave = 0;
         while (true) {
             Util.sleep(500);
-            boolean anyActive;
+            boolean anyActive, doSave = false;
             synchronized (this) {
                 long now = System.currentTimeMillis();
                 for (String id : active.keySet()) {
@@ -384,21 +394,22 @@ public final class TaskManager {
                 }
                 anyActive = !active.isEmpty();
                 if ((anyActive || dirty) && now - lastSave > 2000) {
-                    save();
+                    doSave = true;
                     lastSave = now;
                 }
             }
+            if (doSave) save(); // 写文件不占着锁
             if (anyActive) fire();
         }
     }
 
-    public synchronized boolean isBusy() {
+    public boolean isBusy() {
         if (!active.isEmpty()) return true;
         for (Task t : tasks) if (Task.QUEUED.equals(t.state)) return true;
         return false;
     }
 
-    public synchronized double totalSpeed() {
+    public double totalSpeed() {
         double s = 0;
         for (String id : active.keySet()) { Task t = find(id); if (t != null) s += t.speed; }
         return s;
@@ -407,13 +418,35 @@ public final class TaskManager {
     public void addListener(Listener l) { listeners.add(l); }
     public void removeListener(Listener l) { listeners.remove(l); }
 
-    private void fire() { for (Listener l : listeners) l.onUpdate(); }
+    /** 通知界面刷新：交给单独的线程，不在锁里调用界面代码；连续多次只通知一次 */
+    private final java.util.concurrent.ExecutorService events = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread th = new Thread(r, "dm-events");
+        th.setDaemon(true);
+        return th;
+    });
+    private final java.util.concurrent.atomic.AtomicBoolean firePending = new java.util.concurrent.atomic.AtomicBoolean();
 
-    public synchronized void save() {
-        dirty = false;
-        List<Object> out = new ArrayList<>();
-        for (Task t : tasks) out.add(t.toMap());
-        writeFile(tasksFile, Json.write(out));
+    private void fire() {
+        if (!firePending.compareAndSet(false, true)) return;
+        events.execute(() -> {
+            firePending.set(false);
+            for (Listener l : listeners) {
+                try { l.onUpdate(); } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    private final Object writeLock = new Object();
+
+    public void save() {
+        String json;
+        synchronized (this) {
+            dirty = false;
+            List<Object> out = new ArrayList<>();
+            for (Task t : tasks) out.add(t.toMap());
+            json = Json.write(out);
+        }
+        synchronized (writeLock) { writeFile(tasksFile, json); }
     }
 
     /** 退出前：暂停正在下载的任务，下次打开自动继续 */

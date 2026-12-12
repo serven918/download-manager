@@ -21,6 +21,7 @@ import java.util.Map;
 
 /** 设置：线程数、同时下载数、限速、剪贴板检测、扩展名锁定、完成通知。 */
 public final class SettingsActivity extends Activity {
+    private TextView bgState;
     private TaskManager m;
     private Spinner threads, concurrent;
     private EditText limit;
@@ -67,6 +68,16 @@ public final class SettingsActivity extends Activity {
         section(box, "保存位置");
         box.addView(Ui.text(this, "手机存储 / Download / DM\n用文件管理器打开“下载”或“Download”文件夹就能看到。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
 
+        section(box, "后台运行");
+        bgState = Ui.text(this, "", 13, Ui.MUTED, false);
+        box.addView(bgState, Ui.margins(Ui.lp(-1, -2), this, 4, 0, 4, 6));
+        Button bgBtn = Ui.button(this, "允许 DM 在后台运行（关闭电池优化）", false);
+        bgBtn.setOnClickListener(v -> Background.request(this));
+        box.addView(bgBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 4, 0, 0));
+        Button appBtn = Ui.button(this, "打开应用详情（省电策略、自启动）", false);
+        appBtn.setOnClickListener(v -> Background.appSettings(this));
+        box.addView(appBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 8, 0, 0));
+        box.addView(Ui.text(this, Background.brandTip(), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 6, 4, 0));
         section(box, "关于 DM");
         box.addView(Ui.text(this, "Download Manager（DM）安卓版\n当前版本 v" + BuildInfo.VERSION + " · 开发者 serven918", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 6));
         LinearLayout up = Ui.row(this);
@@ -152,4 +163,14 @@ public final class SettingsActivity extends Activity {
     }
 
     static void unused(ImageButton b) { }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (bgState != null) {
+            boolean ok = Background.allowed(this);
+            bgState.setText(ok ? "✓ 已允许后台运行：锁屏或切到别的 App 时会一直下载。" : "未允许：锁屏后有些手机会把下载停掉。建议点下面的按钮允许。");
+            bgState.setTextColor(ok ? Ui.OK : Ui.ERR);
+        }
+    }
 }

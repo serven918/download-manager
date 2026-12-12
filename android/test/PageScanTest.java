@@ -18,6 +18,16 @@ public class PageScanTest {
     ok(Updater.cmp("1.10.0", "1.9.9") > 0 && Updater.cmp("1.9.0", "1.9.0") == 0 && Updater.cmp("1.8.6", "1.9.0") < 0, "版本号比较（1.10.0 比 1.9.9 新）");
     java.util.List<Updater.Entry> cl = Updater.parseChangelog("# 更新\n\n## 1.10.0（2026-12-13）\n\n- 新功能A\n- 新功能B\n\n## 1.9.0（2026-12-12）\n\n- 旧功能\n");
     ok(cl.size() == 2 && cl.get(0).version.equals("1.10.0") && cl.get(0).items.size() == 2 && cl.get(1).items.get(0).equals("旧功能"), "解析更新记录");
+    ok(AdBlock.isAd("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "www.example.com"), "拦截 Google 广告");
+    ok(AdBlock.isAd("https://pos.baidu.com/s?hei=250", "news.example.cn") && AdBlock.isAd("https://hm.baidu.com/hm.js?abc", "www.example.cn"), "拦截百度联盟广告和统计");
+    ok(AdBlock.isAd("https://ads.someshop.com/x.js", "www.blog.cn") && AdBlock.isAd("https://cdn.adnet.io/ads/banner.js", "www.blog.cn"), "拦截广告子域名、第三方广告路径");
+    ok(!AdBlock.isAd("https://www.baidu.com/s?wd=test", "www.baidu.com") && !AdBlock.isAd("https://www.baidu.com/img/logo.png", "www.baidu.com"), "不拦正常网页和图片（百度搜索）");
+    ok(!AdBlock.isAd("https://cdn.example.com/ads/video.m3u8", "www.example.com") && !AdBlock.isAd("https://v.example.com/ad/1.mp4", "www.x.com"), "视频地址一律不拦");
+    ok(!AdBlock.isAd("https://www.example.com/static/ads.js", "www.example.com"), "同一网站自己的文件不按路径拦（防误拦）");
+    ok(!AdBlock.isAd("https://hm.baidu.com/hm.js", "hm.baidu.com"), "正在打开的网站本身不拦");
+    ok(!AdBlock.isAd("https://www.bilibili.com/video/BV1xx", "www.bilibili.com") && !AdBlock.isAd("https://upos-sz-mirror.bilivideo.com/x.m4s", "www.bilibili.com"), "哔哩哔哩网页和视频分片不拦");
+    ok(!AdBlock.isAd("https://www.read.com/shadow/load.js", "www.news.com") && !AdBlock.isAd("https://cdn.x.com/header.css", "www.y.com"), "名字里带 ad 的普通文件不误拦（shadow、load、header）");
+    ok(AdBlock.JS.contains("adsbygoogle") && AdBlock.JS.startsWith("(function(){"), "隐藏广告位的样式脚本");
     byte[] ts = new byte[400]; ts[0]=0x47; ts[188]=0x47; File f=new File(d,"ts"); try(FileOutputStream o=new FileOutputStream(f)){o.write(ts);} ok(Util.extFromMagic(f).equals("ts"), "按内容识别 .ts");
   }
 }

@@ -200,12 +200,50 @@ async function checkUpdate() {
     }
     return {
       ok: true, current, latest, newer, notes,
-      exe: `${UPDATE_PAGE}/raw/main/release/DM-Setup-${latest}.exe`,
+      exe: `${process.env.IDW_UPDATE_DL || UPDATE_PAGE + '/raw/main/release'}/DM-Setup-${latest}.exe`,
       page: `${UPDATE_PAGE}/tree/main/release`,
     };
   } catch (e) {
     return { ok: false, current, error: /找不到更新|HTTP/.test(e.message) ? e.message : '连接 GitHub 失败：' + friendlyError(e) };
   }
+}
+
+// ---------- 打开软件时检查更新：有新版本就强制更新 ----------
+// 只有确认 GitHub 上有更新的版本时才会拦住；网络不通、仓库读不到时不影响使用。
+let forcedUpdate = null;      // 检查到的新版本信息
+let updateTaskId = null;      // 正在下载的新版安装包任务
+async function startupUpdateCheck(force) {
+  if (!app.isPackaged && !force) return; // 开发、测试时不自动检查（测试里手动调用）
+  const r = await checkUpdate();
+  if (!r.ok || !r.newer) return;
+  forcedUpdate = r;
+  showWindow();
+  const send = () => { if (win && !win.isDestroyed()) win.webContents.send('update:force', r); };
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send); else send();
+}
+function installUpdate() {
+  const info = forcedUpdate;
+  if (!info) return { ok: false, error: '没有需要安装的更新' };
+  const existing = updateTaskId && manager.find(updateTaskId);
+  if (existing && existing.state !== 'error') return { ok: true, id: updateTaskId };
+  if (existing) manager.remove([existing.id], true);
+  const t = manager.add({ url: info.exe, filename: `DM-Setup-${info.latest}.exe`, dir: path.join(app.getPath('temp'), 'DM-update'), threads: 8 });
+  updateTaskId = t.id;
+  return { ok: true, id: t.id };
+}
+function onUpdateDownloaded(t) {
+  if (!updateTaskId || t.id !== updateTaskId) return false;
+  const file = path.join(t.dir, t.filename);
+  if (win && !win.isDestroyed()) win.webContents.send('update:ready', { file });
+  if (process.env.IDW_TEST) { global.__installerOpened = file; return true; }
+  // 运行新版安装程序（安装程序会自动关闭正在运行的 DM），然后退出
+  setTimeout(() => {
+    shell.openPath(file).then((err) => {
+      if (err) { if (win && !win.isDestroyed()) win.webContents.send('update:failed', '无法运行安装程序：' + err); return; }
+      setTimeout(() => { quitting = true; app.quit(); }, 1500);
+    });
+  }, 800);
+  return true;
 }
 
 // ---------- 关于 DM：用户协议、隐私政策、侵权投诉指引、客服中心 ----------
@@ -813,7 +851,13 @@ function registerIpc() {
   });
   ipcMain.handle('app:help', (_e, section) => openHelp(section));
   ipcMain.handle('app:legal', (_e, section) => openLegal(section));
-  ipcMain.handle('app:checkUpdate', () => checkUpdate());
+  ipcMain.handle('app:checkUpdate', async () => {
+    const r = await checkUpdate();
+    if (r.ok && r.newer) forcedUpdate = r;
+    return r;
+  });
+  ipcMain.handle('update:install', () => installUpdate());
+  ipcMain.handle('update:state', () => ({ info: forcedUpdate, id: updateTaskId }));
   ipcMain.handle('app:downloadUpdate', (_e, info) => {
     // 新版安装包交给 DM 自己下载（弹出新建任务窗口）
     if (info && /^https:\/\/github\.com\/serven918\/download-manager\//.test(info.exe)) promptAdd({ urls: [info.exe], filename: `DM-Setup-${info.latest}.exe`, source: 'update' });
@@ -907,6 +951,7 @@ app.whenReady().then(() => {
     else if (s.floatMode === 'onClose' && win && win.isVisible()) hideFloat();
   });
   manager.on('completed', (t) => {
+    if (onUpdateDownloaded(t)) return;
     if (manager.settings.notifyOnComplete) notify('下载完成', `${t.filename}\n点击这里打开文件或文件夹`, () => askOpenCompleted({ dir: t.dir, filename: t.filename }));
   });
   manager.on('schedule', (what) => notify('定时任务', what === 'start' ? '已开始全部下载' : '已暂停全部下载'));
@@ -917,6 +962,8 @@ app.whenReady().then(() => {
   startClipboardWatch();
   startExtensionServer();
   if (process.argv.includes('--install-extension')) openExtensionGuide(true);
+  setTimeout(() => startupUpdateCheck().catch(() => {}), 4000);
+  if (process.env.IDW_TEST) global.__startupUpdateCheck = () => startupUpdateCheck(true);
 });
 
 app.on('second-instance', (_e, argv) => {

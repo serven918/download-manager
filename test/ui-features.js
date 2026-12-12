@@ -47,6 +47,7 @@ http.createServer((req, res) => {
 
 process.env.IDW_TEST = '1';
 process.env.IDW_UPDATE_RAW = 'http://127.0.0.1:18998/upd'; // 假的 GitHub 更新信息
+process.env.IDW_UPDATE_DL = 'http://127.0.0.1:18998/files/upd-tiny'; // 假的新版安装包
 process.on('uncaughtException', (e) => console.log('主进程异常:', e && e.stack));
 process.on('unhandledRejection', (e) => console.log('主进程未处理的 Promise 错误:', e && (e.stack || e)));
 require(path.join(__dirname, '..', 'src', 'main.js'));
@@ -318,12 +319,25 @@ app.whenReady().then(async () => {
   const ud2 = await js(`({ open: document.getElementById('updateDialog').open, title: document.getElementById('updTitle').textContent, vers: [...document.querySelectorAll('#updNotes h3')].map((x) => x.textContent), items: document.querySelectorAll('#updNotes li').length })`);
   check(ud2.open && ud2.title === '发现新版本 v99.1.0' && ud2.vers.length === 2 && ud2.items === 3, `检查更新：发现新版本，列出比当前新的 ${ud2.vers.length} 个版本的更新内容（${ud2.vers.join('、')}）`);
   await shot(win, 'ui-update.png');
+  await js(`document.getElementById('updateDialog').close()`);
+  await sleep(300);
+
+  // 4c1e2. 打开软件时发现新版本：强制更新（不能关闭），下载新版安装包后自动打开安装程序
+  await global.__startupUpdateCheck();
+  await sleep(800);
+  const fu = await js(`({ open: document.getElementById('updateDialog').open, title: document.getElementById('updTitle').textContent, later: document.getElementById('updLater').hidden })`);
+  await js(`document.getElementById('updateDialog').dispatchEvent(new Event('cancel', { cancelable: true }))`);
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+  await sleep(300);
+  const stillOpen = await js(`document.getElementById('updateDialog').open`);
+  check(fu.open && /需要更新到新版本 v99\.1\.0/.test(fu.title) && fu.later && stillOpen, `打开软件时发现新版本：弹出“${fu.title}”，没有“以后再说”，按 Esc 也关不掉`);
+  await shot(win, 'ui-force-update.png');
   await js(`document.getElementById('updGet').click()`);
-  await sleep(1500);
-  const upAdd = await addState();
-  check(upAdd.open && /release\/DM-Setup-99\.1\.0\.exe$/.test(upAdd.urls), '点“下载新版”：新版安装包在 DM 里弹出新建任务窗口');
-  if (addWin()) addWin().close();
-  await sleep(400);
+  for (let i = 0; i < 40 && !global.__installerOpened; i++) await sleep(250);
+  const um = await js(`document.getElementById('updMsg').textContent`);
+  check(/DM-update[\\/]DM-Setup-99\.1\.0\.exe$/.test(global.__installerOpened || '') && /正在打开安装程序/.test(um), `点“立即更新”：在 DM 里下载新版安装包，下完自动打开安装程序（“${um.slice(0, 16)}…”）`);
+  await js(`document.getElementById('updateDialog').close()`).catch(() => {});
 
   // 4c1f. 完成后关机
   const sNone = await js(`window.idw.shutdownSet(true)`);

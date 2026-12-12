@@ -26,6 +26,7 @@ public final class DownloadService extends Service implements TaskManager.Listen
     private final Handler main = new Handler(Looper.getMainLooper());
     private long lastUpdate;
     private PowerManager.WakeLock wake;
+    private android.net.wifi.WifiManager.WifiLock wifi;
     private TaskManager m;
 
     @Override
@@ -40,6 +41,15 @@ public final class DownloadService extends Service implements TaskManager.Listen
         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DM:download");
         wake.setReferenceCounted(false);
         wake.acquire(6 * 60 * 60 * 1000L);
+        // 下载时 Wi-Fi 不进入省电休眠（锁屏后下载不掉速、不断线）
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                wifi = wm.createWifiLock(Build.VERSION.SDK_INT >= 29 ? android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF : android.net.wifi.WifiManager.WIFI_MODE_FULL, "DM:download");
+                wifi.setReferenceCounted(false);
+                wifi.acquire();
+            }
+        } catch (Exception ignored) { }
         m.addListener(this);
     }
 
@@ -151,6 +161,7 @@ public final class DownloadService extends Service implements TaskManager.Listen
         running = false;
         m.removeListener(this);
         if (wake != null && wake.isHeld()) wake.release();
+        if (wifi != null && wifi.isHeld()) wifi.release();
         super.onDestroy();
     }
 }
