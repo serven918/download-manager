@@ -93,6 +93,35 @@ function openHelp(section) {
   helpWin.on('closed', () => { helpWin = null; });
 }
 
+// ---------- 关于 DM：用户协议、隐私政策、侵权投诉指引、客服中心 ----------
+let legalWin = null;
+function openLegal(section) {
+  const hash = section ? String(section).replace(/[^a-z]/g, '') : '';
+  if (legalWin && !legalWin.isDestroyed()) {
+    if (hash) legalWin.webContents.executeJavaScript(`location.hash = '#${hash}'`);
+    bringToFront(legalWin);
+    return;
+  }
+  // 把版本号填进页面后放到用户目录再打开（安装目录可能不可写）
+  let file = path.join(__dirname, 'renderer', 'legal.html');
+  try {
+    const html = fs.readFileSync(file, 'utf8').replace(/\{\{VERSION\}\}/g, app.getVersion());
+    const out = path.join(app.getPath('userData'), 'legal.html');
+    fs.writeFileSync(out, html);
+    file = out;
+  } catch (_) { /* 用原文件 */ }
+  legalWin = new BrowserWindow({
+    width: 860, height: 720, minWidth: 520, minHeight: 420,
+    title: '关于 Download Manager（DM）', icon: ICON, autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  legalWin.setMenuBarVisibility(false);
+  legalWin.loadFile(file, hash ? { hash } : undefined);
+  legalWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  legalWin.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) e.preventDefault(); });
+  legalWin.on('closed', () => { legalWin = null; });
+}
+
 // ---------- 浏览器扩展安装向导 ----------
 let guideWin = null;
 let extStatus = { at: 0, version: '' };
@@ -667,6 +696,7 @@ function registerIpc() {
     return out;
   });
   ipcMain.handle('app:help', (_e, section) => openHelp(section));
+  ipcMain.handle('app:legal', (_e, section) => openLegal(section));
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('app:uninstallInfo', () => {
     const done = manager.tasks.filter((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));

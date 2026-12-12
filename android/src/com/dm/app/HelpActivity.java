@@ -11,12 +11,14 @@ public final class HelpActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         LinearLayout page = Ui.col(this);
-        page.addView(Ui.topBar(this, "DM 使用说明"));
+        String title = getIntent().getStringExtra("title");
+        page.addView(Ui.topBar(this, title != null ? title : "DM 使用说明"));
         WebView w = new WebView(this);
         w.getSettings().setJavaScriptEnabled(false);
         w.getSettings().setAllowFileAccess(true);
         String section = getIntent().getStringExtra("section");
-        w.loadUrl("file:///android_asset/help.html" + (section != null ? "#" + section : ""));
+        String file = "legal.html".equals(getIntent().getStringExtra("page")) ? "legal.html" : "help.html";
+        w.loadUrl("file:///android_asset/" + file + (section != null ? "#" + section : ""));
         page.addView(w, Ui.lp(-1, 0, 1));
         setContentView(page);
     }

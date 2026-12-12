@@ -291,6 +291,22 @@ app.whenReady().then(async () => {
   if (addWin()) addWin().close();
   await sleep(400);
 
+  // 4c1d. 设置 → 关于 DM
+  await js(`document.getElementById('btnSettings').click()`);
+  await sleep(300);
+  await js(`document.querySelector('#settingsDialog .tab[data-tab=about]').click()`);
+  await sleep(300);
+  const ab = await js(`({ ver: document.getElementById('aboutVer').textContent, items: [...document.querySelectorAll('[data-about]')].map((b) => b.textContent.replace('›', '').trim()) })`);
+  check(/^v\d/.test(ab.ver) && ab.items.join('、') === '版本更新内容、用户协议、隐私政策、侵权投诉指引、客服中心', `设置里有“关于 DM”：当前版本 ${ab.ver}，${ab.items.join('、')}`);
+  await shot(win, 'ui-about.png');
+  await js(`document.querySelector('[data-about=privacy]').click()`);
+  await sleep(1500);
+  const lw = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('legal.html'));
+  const lt = lw ? await lw.webContents.executeJavaScript(`({ h: [...document.querySelectorAll('h1')].map((x) => x.textContent), hash: location.hash, ver: document.body.innerText.includes('{{VERSION}}') })`) : null;
+  check(lt && lt.h.join('、') === '用户协议、隐私政策、侵权投诉指引、客服中心' && lt.hash === '#privacy' && !lt.ver, '点“隐私政策”打开说明页并跳到对应章节，版本号已填好');
+  if (lw) { await shot(lw, 'ui-legal.png'); lw.close(); }
+  await js(`document.getElementById('settingsDialog').close()`);
+
   // 4c1c. 卸载 DM：设置里的“卸载 DM…”
   const pingExt = () => new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/ping?v=1.8.0', headers: { Origin: 'chrome-extension://abc', 'User-Agent': 'Mozilla/5.0 Chrome/158' } }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => resolve(JSON.parse(b))); }); rq.end(); });
   const p0 = await pingExt();

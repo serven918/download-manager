@@ -67,8 +67,13 @@ public final class SettingsActivity extends Activity {
         section(box, "保存位置");
         box.addView(Ui.text(this, "手机存储 / Download / DM\n用文件管理器打开“下载”或“Download”文件夹就能看到。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
 
-        section(box, "关于");
-        box.addView(Ui.text(this, "DM（Download Manager）安卓版 v" + BuildInfo.VERSION, 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
+        section(box, "关于 DM");
+        box.addView(Ui.text(this, "Download Manager（DM）安卓版\n当前版本 v" + BuildInfo.VERSION + " · 开发者 serven918", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 6));
+        aboutRow(box, "版本更新内容", "help.html", "changelog");
+        aboutRow(box, "用户协议", "legal.html", "agreement");
+        aboutRow(box, "隐私政策", "legal.html", "privacy");
+        aboutRow(box, "侵权投诉指引", "legal.html", "complaint");
+        aboutRow(box, "客服中心", "legal.html", "service");
         section(box, "卸载");
         box.addView(Ui.text(this, "把 DM 从手机上移除，任务记录和设置会一起删除；可选择是否同时删除已下载的文件。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
         Button un = Ui.button(this, "卸载 DM…", false);
@@ -107,6 +112,18 @@ public final class SettingsActivity extends Activity {
         Switch s = new Switch(this);
         s.setChecked(on);
         return s;
+    }
+
+    /** “关于 DM”里的一行：点开对应的说明页 */
+    private void aboutRow(LinearLayout box, String title, String page, String section) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
+        row.setBackground(Ui.ripple(this));
+        row.addView(Ui.text(this, title, 15, Ui.TEXT, false), Ui.lp(0, -2, 1));
+        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
+        row.setOnClickListener(v -> startActivity(new android.content.Intent(this, HelpActivity.class)
+                .putExtra("page", page).putExtra("section", section).putExtra("title", title)));
+        box.addView(row, Ui.lp(-1, -2));
     }
 
     private void section(LinearLayout box, String title) {

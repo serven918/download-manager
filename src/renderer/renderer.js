@@ -723,3 +723,9 @@ $('#uninstallForm').onsubmit = async (e) => {
   }
   window.__uninstallResult = r;
 };
+
+// —— 设置 → 关于 DM ——
+api.version().then((v) => { const el = document.getElementById('aboutVer'); if (el) el.textContent = 'v' + v; });
+document.querySelectorAll('[data-about]').forEach((b) => {
+  b.onclick = () => (b.dataset.about === 'changelog' ? api.help('changelog') : api.legal(b.dataset.about));
+});

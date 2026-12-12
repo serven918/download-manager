@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('idw', {
   newTask: invoke('app:newTask'),
   fitWindow: (h) => ipcRenderer.send('win:fit', h),
   help: invoke('app:help'),
+  legal: invoke('app:legal'),
   changelog: invoke('app:changelog'),
   openExtensionFolder: invoke('app:openExtensionFolder'),
   extGuide: invoke('ext:guide'),

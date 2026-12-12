@@ -53,6 +53,9 @@ def main():
     os.makedirs(os.path.join(HERE, 'assets'), exist_ok=True)
     tpl = open(os.path.join(HERE, 'help_template.html'), encoding='utf-8').read()
     open(os.path.join(HERE, 'assets', 'help.html'), 'w', encoding='utf-8').write(tpl.replace('{{CHANGELOG}}', cl_html))
+    # 关于 DM：用户协议、隐私政策、侵权投诉指引、客服中心（和电脑版共用一份）
+    legal = open(os.path.join(ROOT, 'src', 'renderer', 'legal.html'), encoding='utf-8').read()
+    open(os.path.join(HERE, 'assets', 'legal.html'), 'w', encoding='utf-8').write(legal.replace('{{VERSION}}', version))
 
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(OUT)

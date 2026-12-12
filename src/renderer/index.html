@@ -112,6 +112,7 @@
       <button type="button" class="tab" data-tab="capture">捕获</button>
       <button type="button" class="tab" data-tab="schedule">定时</button>
       <button type="button" class="tab" data-tab="browser">浏览器</button>
+      <button type="button" class="tab" data-tab="about">关于 DM</button>
       <button type="button" class="tab" data-tab="uninstall">卸载</button>
     </div>
     <section class="pane active" data-pane="general">
@@ -158,6 +159,20 @@
       <div class="row"><button type="button" class="btn primary" id="sExtGuide">安装到 Chrome / Edge…</button><button type="button" class="btn" id="sOpenExt">打开扩展文件夹</button><button type="button" class="btn" id="sExtHelp">查看详细说明</button></div>
       <p class="muted" id="sExtState"></p>
       <p class="muted">通信端口：<span id="sPort"></span>（仅本机，只接受浏览器扩展的请求）</p>
+    </section>
+    <section class="pane" data-pane="about">
+      <div class="about-head">
+        <img src="../assets/icon.png" alt="">
+        <div><b>Download Manager（DM）</b><span class="muted">当前版本 <span id="aboutVer"></span> · 开发者 serven918</span></div>
+      </div>
+      <div class="about-list">
+        <button type="button" data-about="changelog">版本更新内容<span>›</span></button>
+        <button type="button" data-about="agreement">用户协议<span>›</span></button>
+        <button type="button" data-about="privacy">隐私政策<span>›</span></button>
+        <button type="button" data-about="complaint">侵权投诉指引<span>›</span></button>
+        <button type="button" data-about="service">客服中心<span>›</span></button>
+      </div>
+      <p class="muted">DM 不收集、不上传你的任何个人信息，下载记录和设置只保存在这台电脑上。</p>
     </section>
     <section class="pane" data-pane="uninstall">
       <p>把 Download Manager（DM）从这台电脑上移除，同时删除桌面和开始菜单里的图标。</p>

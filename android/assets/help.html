@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DM 使用说明</title>
+<style>
+  body { margin: 0; padding: 4px 16px 40px; font: 15px/1.75 sans-serif; color: #1d2129; background: #fff; }
+  nav { margin: 10px 0 4px; padding: 10px 12px; background: #f5f6f8; border-radius: 10px; font-size: 14px; }
+  nav a { display: inline-block; margin: 2px 10px 2px 0; color: #1a6ef5; text-decoration: none; }
+  h1 { font-size: 19px; margin: 26px 0 6px; padding-top: 10px; border-top: 1px solid #eceef1; }
+  h1:first-of-type { border-top: 0; }
+  h3 { font-size: 15px; margin: 14px 0 4px; }
+  ul, ol { padding-left: 22px; margin: 6px 0; }
+  li { margin: 4px 0; }
+  .ui { color: #1a6ef5; font-weight: 600; }
+  code { background: #f1f3f6; border-radius: 4px; padding: 0 4px; font-size: 13px; }
+  .tip { margin: 10px 0; padding: 8px 12px; border-left: 4px solid #15a35b; background: #eaf6ef; border-radius: 6px; font-size: 14px; }
+  .warn { margin: 10px 0; padding: 8px 12px; border-left: 4px solid #d98b00; background: #fff6e5; border-radius: 6px; font-size: 14px; }
+  dt { font-weight: 700; margin-top: 12px; }
+  dd { margin: 2px 0 0; padding-left: 12px; border-left: 2px solid #e3e5e9; }
+  .ver { margin: 16px 0 2px; font-size: 15px; font-weight: 700; }
+  .ver small { color: #7a808a; font-weight: 400; margin-left: 6px; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="#start">快速开始</a><a href="#add">新建任务</a><a href="#share">从浏览器下载</a><a href="#list">任务列表</a>
+  <a href="#video">视频</a><a href="#files">文件在哪</a><a href="#settings">设置</a><a href="#faq">常见问题</a><a href="#changelog">更新内容</a>
+</nav>
+
+<h1 id="start">快速开始</h1>
+<p>DM（Download Manager）是多线程下载工具：把一个文件分成多段同时下载，速度更快；暂停、断网、退出后都能接着下。</p>
+<ol>
+  <li>复制一个下载地址，打开 DM，会提示<span class="ui">检测到下载地址</span>，点<span class="ui">新建任务</span>。</li>
+  <li>确认文件名后点<span class="ui">开始下载</span>。</li>
+  <li>通知栏会显示速度和进度，切到别的 App 也会继续下载。</li>
+  <li>下载完成后点通知就能打开文件。</li>
+</ol>
+
+<h1 id="add">新建下载任务</h1>
+<ul>
+  <li><b>＋ 按钮</b>：主界面右下角，粘贴下载地址。每行一个可以一次添加多个。</li>
+  <li><b>剪贴板</b>：复制了下载地址后打开 DM，会自动提示新建（可在设置里关掉）。安卓系统不允许 App 在后台读剪贴板，所以是在打开 DM 的时候检查。</li>
+  <li><b>分享</b>：见下一节。</li>
+</ul>
+<p>新建窗口会自动识别文件名、大小，以及能不能多线程下载。文件名右边灰色的扩展名（如 <code>.mp4</code>）默认不能改，防止改坏文件；可在设置里允许修改。</p>
+<p><b>线程数</b>：同时使用的连接数。服务器对单个连接限速时，线程越多越快，一般 8 就够了。</p>
+
+<h1 id="share">从浏览器下载</h1>
+<ol>
+  <li>在浏览器里<b>长按</b>下载链接，选<span class="ui">分享链接</span>（或“分享”）。</li>
+  <li>在分享列表里选<span class="ui">用 DM 下载</span>。</li>
+  <li>DM 弹出新建窗口，确认即可。下载在后台进行，不用离开浏览器。</li>
+</ol>
+<p>有些浏览器点下载时会问“用什么打开”，选 DM 也可以。</p>
+<div class="tip">第一次分享时 DM 可能排在列表后面，可以长按 DM 图标把它“固定”到前面。</div>
+
+<h1 id="list">任务列表</h1>
+<ul>
+  <li><b>点一下任务</b>：已完成 → 打开文件；下载中 → 暂停；已暂停 → 继续。右边的按钮作用一样。</li>
+  <li><b>长按任务</b>：打开、分享文件、暂停 / 开始、重命名、复制下载链接、重新下载、属性、删除。</li>
+  <li><b>属性</b>：保存位置、大小、类型、线程数、添加与完成时间、出错原因、来源页面。链接过期时可以<b>换成新的下载地址</b>继续下载。</li>
+  <li><b>删除</b>：默认只删任务记录；勾选“同时删除已下载完成的文件”才会删掉文件，这个勾选会被记住。</li>
+  <li>顶部的“全部 / 下载中 / 未完成 / 已完成”可以筛选；右上角 ⋮ 菜单里有全部开始、全部暂停、清除已完成（会询问是否同时删除文件）、设置、使用说明。</li>
+  <li>卸载：设置 → 卸载 → 卸载 DM…，可选择是否同时删除已下载的文件。</li>
+</ul>
+
+<h1 id="video">视频下载</h1>
+<ul>
+  <li>普通视频文件（mp4、mkv、flv 等）、音频（mp3、flac 等）直接多线程下载。</li>
+  <li><b>m3u8 视频流</b>：DM 会下载全部视频分片，自动解密（AES-128），合并成一个 <code>.ts</code> 或 <code>.mp4</code> 文件，并支持按分片续传。</li>
+  <li><code>.ts</code> 文件可以用 VLC、MX Player 等播放器直接播放。</li>
+</ul>
+<div class="warn">直播、有 DRM 版权保护的视频（会员影视剧等）无法下载。哔哩哔哩这类“画面和声音分开”的视频，目前请用电脑版 DM 下载（会自动合并）。请只下载你有权保存的内容。</div>
+
+<h1 id="files">文件保存在哪里</h1>
+<p>手机存储的 <code>Download/DM</code> 文件夹。用系统自带的“文件管理”打开“下载”或“Download”文件夹就能看到；图片、视频也会出现在相册里。</p>
+<p>下载中的文件名后面带 <code>.dm</code>，视频流的分片在 <code>文件名.dm.parts</code> 文件夹里，这些是临时文件，<b>不要删除</b>，下完会自动清理。</p>
+
+<h1 id="settings">设置</h1>
+<ul>
+  <li><b>每个任务线程数</b>（默认 8）、<b>同时下载任务数</b>（默认 3）、<b>全局限速</b>（KB/s，0 为不限）。</li>
+  <li><b>检测剪贴板</b>：打开 DM 时提示新建复制的下载地址。</li>
+  <li><b>允许修改文件扩展名</b>：默认关闭（锁定）。</li>
+  <li><b>下载完成时通知</b>。</li>
+</ul>
+
+<h1 id="faq">常见问题</h1>
+<dl>
+  <dt>切到后台后下载停了？</dt>
+  <dd>部分手机会限制后台运行。请在系统设置 → 应用 → DM 里，把“电池”设为“不限制 / 允许后台运行”，并允许 DM 发送通知。</dd>
+  <dt>出错“HTTP 403 / 410”？</dt>
+  <dd>下载链接过期或需要登录。回网页重新获取下载地址，长按任务 →“属性”里换成新地址后继续下载。</dd>
+  <dt>速度没有比浏览器快？</dt>
+  <dd>多线程只能突破服务器对单个连接的限速，突破不了你的网速上限和网盘对账号的限速。可以试试调高线程数。</dd>
+  <dt>安装时提示“未知来源”？</dt>
+  <dd>DM 没有上架应用商店，第一次安装需要允许从浏览器或文件管理器安装应用，这是正常的。</dd>
+</dl>
+
+<h1 id="changelog">版本更新内容</h1>
+<div class="ver">v1.8.5<small>2026-12-13</small></div><ul><li>安卓版：点任务整行就能打开下载好的文件（之前行里的按钮抢了点击，点了没反应）</li><li>安卓版：找不到能打开这种类型的 App 时，按大类或任意类型让你选择用哪个 App 打开</li></ul><div class="ver">v1.8.4<small>2026-12-13</small></div><ul><li>电脑版：在浏览器里点下载（包括 GitHub 的“查看原始数据”等普通文件）一律弹出新建任务窗口，不再直接开始</li><li>去掉设置里“直接开始、不弹窗”的选项（升级后自动关闭）</li></ul><div class="ver">v1.8.3<small>2026-12-13</small></div><ul><li>卸载在设置里单独列为“卸载”一栏（设置 → 卸载 → 卸载 DM…）</li><li>每次打开设置都从“常规”开始</li></ul><div class="ver">v1.8.2<small>2026-12-13</small></div><ul><li>电脑版：复制下载地址时弹出的新建任务窗口始终在桌面最前面（不会被其他置顶窗口、桌面悬浮窗或全屏视频挡住</li><li>无法抢到焦点时任务栏按钮闪烁提醒），设置里的选项改名为“自动弹出新建任务窗口，始终在桌面最前面”</li></ul><div class="ver">v1.8.1<small>2026-12-13</small></div><ul><li>安卓版：下载的文件会自动补上扩展名（按服务器类型或文件内容识别</li><li>以前下载的没有扩展名的文件，打开 DM 时自动补上）</li><li>安卓版：复制的是视频网页地址时，自动在网页里找视频地址并按网页标题和集数命名</li><li>安卓版：任务列表每一行增加删除按钮，右上角菜单增加“删除任务…”可勾选批量删除</li><li>电脑版：网页类型的下载补上 .html 扩展名</li></ul><div class="ver">v1.8.0<small>2026-12-13</small></div><ul><li>DM 没运行时，点扩展的下载按钮、右键菜单或在网页上点下载，会自动启动 DM 并继续下载</li><li>DM 没运行时复制下载地址，浏览器扩展会自动启动 DM 并弹出新建任务</li><li>网页上下载图片会弹出新建任务窗口，不再直接下载</li><li>清除已完成时询问是否同时删除文件（电脑版和安卓版）</li><li>新增卸载功能：设置 → 卸载 DM…，可同时移除浏览器扩展、删除任务记录或已下载的文件</li><li>扩展弹窗里可以直接卸载扩展</li><li>选中任务按 D 键也能删除</li><li>主界面左上角和桌面、开始菜单的图标名称改为缩写 DM</li></ul><div class="ver">v1.7.0<small>2026-12-13</small></div><ul><li>软件改名为 Download Manager（简称 DM，原名 IDW）：从 IDW 升级时自动搬移任务列表、设置和没下完的文件，装到原来的文件夹，浏览器扩展不用重装</li><li>全新设计的图标</li><li>新增安卓版（DM-版本号.apk）：多线程下载、断点续传、m3u8 视频流、浏览器“分享”链接给 DM 下载、剪贴板检测、通知栏显示进度</li><li>支持哔哩哔哩等音视频分离的视频（DASH）：自动挑最清晰的画质和音频，分别多线程下载后自动合并为 MP4</li><li>视频、音频优先按网页“正在播放”的标题命名（抖音、B 站切换视频时名字跟着变）</li><li>浏览器右键“下载选中区域的所有链接”一律弹出新建任务窗口</li><li>新建任务窗口按内容自适应高度，不再被截断</li><li>设置里的数字框、下拉框可以用鼠标滚轮调整</li></ul><div class="ver">v1.6.0<small>2026-12-13</small></div><ul><li>新建任务改为独立的小窗口：始终在桌面最前面、弹在鼠标所在屏幕中间，复制链接、点「下载此视频」、浏览器接管等所有新建任务都不用先打开主界面就能直接操作</li><li>文件扩展名默认锁定（新建任务、重命名时只改文件名部分），可在设置里允许修改</li><li>服务器没给扩展名时按文件类型自动补上（修复下载后没有扩展名的问题）</li><li>任务列表支持鼠标框选（从空白处拖出选框），选中后一次删除</li><li>浏览器里的视频、音频改为按窗口标题命名，播放器上方标题包含窗口标题且带集数时用带集数的标题</li><li>修复浏览器右键「使用 IDW 下载选中区域的所有链接」没反应：扩展更新后旧网页自动补上扩展脚本，选中的纯文字网址也能识别</li><li>修复扩展偶尔漏抓网页视频</li></ul><div class="ver">v1.5.0<small>2026-12-13</small></div><ul><li>任务右键新增「重命名」（F2）：已完成的任务会同时改掉磁盘上的文件名</li><li>任务右键新增「属性」（Alt+Enter）：查看保存位置、大小、类型、线程数、添加与完成时间、出错原因、下载地址、实际地址、来源页面等</li><li>属性里可以修改下载地址（链接过期时换新地址继续下载），并可「重新下载」</li><li>重新下载会询问是否删除旧文件</li><li>下载视频、音频时一定弹出新建任务窗口确认（包括浏览器接管的 mp4、mp3 链接）</li></ul><div class="ver">v1.4.0<small>2026-12-13</small></div><ul><li>修复「无法获取文件信息：fetch failed」：下载改用和 Chrome 相同的网络连接方式，自动使用 Windows 系统代理和证书，浏览器能打开的网址都能下载</li><li>多线程分到多个连接池，32 线程不受浏览器单站 6 个连接的限制</li><li>网络出错时提示具体原因</li><li>下载网页视频时一定弹出新建窗口确认</li><li>视频、音频按主题命名：视频用播放器上方的标题（含集数），音频用链接文字（歌名），自动去掉网站名后缀</li><li>复制可下载地址（含视频、音频）时默认自动弹出新建任务窗口</li><li>任务列表支持按住鼠标拖动多选，一次删除</li><li>打开软件时桌面悬浮窗同时显示（可在设置里改为仅关闭主窗口时显示或不显示）</li><li>网页上悬停下载按钮改为和「下载此视频」相同的样式，并显示文件类型</li><li>点击「下载完成」通知可选择打开文件或所在文件夹</li></ul><div class="ver">v1.3.1<small>2026-12-13</small></div><ul><li>修复：浏览器扩展无法连接 IDW 的问题（安装向导一直显示「等待安装」、点下载不被接管、悬停与视频下载按钮提示 IDW 未运行）</li><li>新增真实 IDW + 真实 Chrome 的端到端测试</li></ul><div class="ver">v1.3.0<small>2026-12-13</small></div><ul><li>复制能下载的地址（包括视频、音频、m3u8 视频流）时自动新建任务并开始下载，可在设置里改为弹窗确认</li><li>没有扩展名的下载地址也能智能识别</li><li>新增 rmvb、3gp、mpg、wma、ape、opus 等音视频格式</li><li>关闭主窗口时显示桌面悬浮窗：实时速度与进度、拖入链接下载、双击打开主界面、右键菜单、位置记忆</li><li>安装时可一键安装 Chrome / Edge 扩展：自动打开扩展页面和扩展文件夹，安装向导实时显示是否装好</li><li>浏览器里鼠标移到文件链接、图片、音频上浮出「使用 IDW 下载」按钮</li><li>删除任务时记住「同时删除已下载完成的文件」的选择</li><li>软件内可查看版本更新内容，升级后首次打开自动显示</li></ul><div class="ver">v1.2.0<small>2026-12-13</small></div><ul><li>浏览器扩展全面升级：自动嗅探网页视频和音频，视频上方浮出「下载此视频」按钮，可选画质</li><li>新增 HLS（m3u8）视频流下载，支持多线程、AES-128 自动解密、按分片断点续传，合并为 ts / mp4</li><li>右键菜单新增下载视频、图片、选中区域链接、本页所有文件链接</li><li>按住 Alt 点击链接跳过接管，Alt+Shift+D 开关接管</li><li>扩展弹窗显示本页检测到的视频并可选画质下载</li><li>使用说明新增「网页视频下载」章节</li><li>修复工具栏文字换行</li></ul><div class="ver">v1.1.0<small>2026-12-13</small></div><ul><li>新增软件内详细使用说明书（工具栏「帮助」按钮、F1、托盘菜单均可打开，支持搜索）</li><li>主界面、设置窗口、浏览器扩展显示版本号</li><li>新增发布脚本，每次更新自动递增版本号</li></ul><div class="ver">v1.0.0<small>2026-12-12</small></div><ul><li>首个版本：多线程分段下载、断点续传、下载队列、全局限速、定时下载、剪贴板监听、浏览器扩展、Windows 安装程序</li></ul>
+</body>
+</html>
