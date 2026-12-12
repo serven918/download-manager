@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('idw', {
   checkUpdate: invoke('app:checkUpdate'),
   installUpdate: invoke('update:install'),
   updateState: invoke('update:state'),
+  onUpdateChecked: (fn) => ipcRenderer.on('update:checked', (_e, r) => fn(r)),
   onForceUpdate: (fn) => ipcRenderer.on('update:force', (_e, r) => fn(r)),
   onUpdateReady: (fn) => ipcRenderer.on('update:ready', (_e, r) => fn(r)),
   onUpdateFailed: (fn) => ipcRenderer.on('update:failed', (_e, m) => fn(m)),

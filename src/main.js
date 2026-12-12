@@ -215,6 +215,9 @@ let updateTaskId = null;      // 正在下载的新版安装包任务
 async function startupUpdateCheck(force) {
   if (!app.isPackaged && !force) return; // 开发、测试时不自动检查（测试里手动调用）
   const r = await checkUpdate();
+  // 告诉主界面检测结果（底部状态栏显示几秒）
+  const tell = () => { if (win && !win.isDestroyed()) win.webContents.send('update:checked', { ok: r.ok, newer: r.newer, current: r.current, latest: r.latest }); };
+  if (win && !win.isDestroyed()) { if (win.webContents.isLoading()) win.webContents.once('did-finish-load', tell); else tell(); }
   if (!r.ok || !r.newer) return;
   forcedUpdate = r;
   showWindow();
@@ -965,7 +968,8 @@ app.whenReady().then(() => {
   startClipboardWatch();
   startExtensionServer();
   if (process.argv.includes('--install-extension')) openExtensionGuide(true);
-  setTimeout(() => startupUpdateCheck().catch(() => {}), 4000);
+  setTimeout(() => startupUpdateCheck().catch(() => {}), 4000); // 打开软件就检测版本
+  setInterval(() => { if (!forcedUpdate) startupUpdateCheck().catch(() => {}); }, 12 * 3600 * 1000); // 常驻托盘时每 12 小时再查一次
   if (process.env.IDW_TEST) global.__startupUpdateCheck = () => startupUpdateCheck(true);
 });
 

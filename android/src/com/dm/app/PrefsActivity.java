@@ -128,8 +128,9 @@ public final class PrefsActivity extends Activity {
     // ================= 播放器 =================
     private void player() {
         LinearLayout c = card("播放");
-        choice(c, "打开视频时的屏幕方向", null, "orientation", "portrait",
-                new String[]{"portrait", "landscape", "auto"}, new String[]{"竖屏（默认）", "横屏", "跟随视频（横视频横屏、竖视频竖屏）"});
+        choice(c, "屏幕方向", "右上角的旋转按钮可以随时切换", "orientation", "sensor",
+                new String[]{"sensor", "portrait", "landscape", "auto"},
+                new String[]{"跟着手机自动旋转（默认）", "固定竖屏", "固定横屏", "跟随视频（横视频横屏、竖视频竖屏）"});
         choice(c, "默认播放速度", "在播放器里改倍速也会记住", "speed", "1",
                 new String[]{"0.5", "0.75", "1", "1.25", "1.5", "2", "3"}, new String[]{"0.5 倍", "0.75 倍", "1 倍（正常）", "1.25 倍", "1.5 倍", "2 倍", "3 倍"});
         toggle(c, "记住播放位置", "下次打开同一个视频，从上次看到的地方继续", "resume", true);

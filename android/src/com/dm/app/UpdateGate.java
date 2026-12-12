@@ -29,6 +29,7 @@ final class UpdateGate {
             try {
                 Updater.Info r = Updater.check(BuildInfo.VERSION);
                 if (r.newer) { found = r; a.runOnUiThread(() -> show(a)); }
+                else a.runOnUiThread(() -> android.widget.Toast.makeText(a, "已是最新版本 v" + r.current, android.widget.Toast.LENGTH_SHORT).show());
             } catch (Exception ignored) { /* 检查不到就不拦 */ }
         }, "dm-update").start();
     }

@@ -1112,6 +1112,7 @@ public final class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        UpdateGate.check(this); // 打开软件就检测版本（不管先打开哪个界面）
         for (Tab t : tabs) applyPrefs(t);
         if (cur != null) { cur.web.onResume(); refreshBar(); }
     }

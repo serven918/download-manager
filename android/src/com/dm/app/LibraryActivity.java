@@ -143,6 +143,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     @Override
     protected void onResume() {
         super.onResume();
+        UpdateGate.check(this); // 打开软件就检测版本（不管先打开哪个界面）
         DmApp.get().manager().addListener(this);
         reload();
     }

@@ -95,10 +95,12 @@ public final class PlayerActivity extends Activity {
         PrefsActivity.migrateSpeed(prefs);
         speed = pf("speed", 1f);
         if (prefs.getBoolean("keepOn", true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // 屏幕方向（播放器设置）：默认竖屏；右上角旋转按钮随时切换
-        String ori = prefs.getString("orientation", "portrait");
+        // 屏幕方向（播放器设置）：默认跟着手机自动旋转（横过来横屏、竖起来竖屏）
+        String ori = prefs.getString("orientation", "sensor");
         if ("landscape".equals(ori)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         else if ("portrait".equals(ori)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        else if ("sensor".equals(ori)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+        startOrientationWatch();
         immersive();
         build();
         openFromIntent(getIntent());
@@ -694,16 +696,41 @@ public final class PlayerActivity extends Activity {
 
     private void setLocked(boolean on) {
         locked = on;
+        if (on) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LOCKED); // 锁住时屏幕方向也不转
+        else if (autoRotate() && forced == 0) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
         lockBtn.setImageResource(on ? R.drawable.ic_pl_lock : R.drawable.ic_pl_unlock);
         controls.setVisibility(on ? View.GONE : View.VISIBLE);
         flash(on ? "已锁定，点锁图标解锁" : "已解锁");
         autoHide();
     }
 
+    /** 旋转按钮：先固定到另一个方向；等手机真的转到这个方向后，恢复自动旋转 */
+    private int forced = 0; // 0 没有手动固定，1 固定竖屏，2 固定横屏
+    private android.view.OrientationEventListener orientWatch;
+
     private void rotate() {
         boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        forced = land ? 1 : 2;
         setRequestedOrientation(land ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         flash(land ? "竖屏" : "横屏");
+    }
+
+    private boolean autoRotate() { return "sensor".equals(prefs.getString("orientation", "sensor")); }
+
+    private void startOrientationWatch() {
+        orientWatch = new android.view.OrientationEventListener(this) {
+            @Override public void onOrientationChanged(int deg) {
+                if (deg < 0 || forced == 0 || locked || !autoRotate()) return;
+                boolean devPortrait = deg < 30 || deg > 330 || (deg > 150 && deg < 210);
+                boolean devLand = (deg > 60 && deg < 120) || (deg > 240 && deg < 300);
+                // 手机已经转到按钮选的方向：交还给自动旋转
+                if ((forced == 1 && devPortrait) || (forced == 2 && devLand)) {
+                    forced = 0;
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                }
+            }
+        };
+        if (orientWatch.canDetectOrientation()) orientWatch.enable();
     }
 
     @SuppressWarnings("deprecation")
@@ -767,6 +794,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         h.removeCallbacksAndMessages(null);
+        if (orientWatch != null) orientWatch.disable();
         if (pipReceiver != null) { try { unregisterReceiver(pipReceiver); } catch (Exception ignored) { } }
         video.stopPlayback();
         super.onDestroy();

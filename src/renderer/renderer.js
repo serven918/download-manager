@@ -856,3 +856,13 @@ function toast(text) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.remove('show'), 4000);
 }
+
+// 打开软件时自动检测版本的结果：底部状态栏显示几秒
+api.onUpdateChecked((r) => {
+  const el = document.getElementById('sbVersion');
+  if (!el || !r) return;
+  const old = el.textContent;
+  el.textContent = !r.ok ? '无法检查更新（连不上 GitHub）' : r.newer ? `发现新版本 v${r.latest}` : `已是最新版本 v${r.current}`;
+  el.style.color = r.ok && !r.newer ? 'var(--ok)' : '';
+  setTimeout(() => { el.textContent = old; el.style.color = ''; }, 8000);
+});
