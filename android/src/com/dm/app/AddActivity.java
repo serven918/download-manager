@@ -157,7 +157,7 @@ public final class AddActivity extends Activity {
                 nameTouched = true;
             }
         }
-        source.setText("share".equals(src) ? "来自分享" : "clipboard".equals(src) ? "来自剪贴板" : "open".equals(src) ? "来自其他 App" : "");
+        source.setText("update".equals(src) ? "DM 新版本安装包，下载完成后点它安装" : "share".equals(src) ? "来自分享" : "clipboard".equals(src) ? "来自剪贴板" : "open".equals(src) ? "来自其他 App" : "");
         if (list.isEmpty()) urls.requestFocus();
         onUrlsChanged();
     }

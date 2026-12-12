@@ -21,6 +21,7 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
   <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0"/></symbol>
   <symbol id="i-sweep" viewBox="0 0 24 24"><path d="M4 20l7-7M9 11l4 4M13 7l4 4-6 6-4-4z"/></symbol>
 </svg>
 
@@ -35,6 +36,7 @@
   <button class="tb" id="btnStartAll" title="全部开始"><svg><use href="#i-playall"/></svg><span>全部开始</span></button>
   <button class="tb" id="btnPauseAll" title="全部暂停"><svg><use href="#i-stop"/></svg><span>全部暂停</span></button>
   <button class="tb" id="btnClear" title="清除已完成"><svg><use href="#i-sweep"/></svg><span>清除已完成</span></button>
+  <button class="tb" id="btnShutdown" title="正在下载的任务全部完成后自动关机（关机前有 60 秒可以取消）"><svg><use href="#i-power"/></svg><span>完成后关机</span></button>
   <div class="grow"></div>
   <input id="search" type="search" placeholder="搜索文件名">
   <button class="tb" id="btnSettings" title="设置"><svg><use href="#i-gear"/></svg><span>设置</span></button>
@@ -163,8 +165,10 @@
     <section class="pane" data-pane="about">
       <div class="about-head">
         <img src="../assets/icon.png" alt="">
-        <div><b>Download Manager（DM）</b><span class="muted">当前版本 <span id="aboutVer"></span> · 开发者 serven918</span></div>
+        <div class="grow-1"><b>Download Manager（DM）</b><span class="muted">当前版本 <span id="aboutVer"></span> · 开发者 serven918</span></div>
+        <button type="button" class="btn" id="btnCheckUpdate">检查更新</button>
       </div>
+      <p class="muted upd-status" id="updStatus"></p>
       <div class="about-list">
         <button type="button" data-about="changelog">版本更新内容<span>›</span></button>
         <button type="button" data-about="agreement">用户协议<span>›</span></button>
@@ -269,6 +273,19 @@
     <div class="actions">
       <button type="button" class="btn" id="redCancel">取消</button>
       <button type="submit" class="btn primary">重新下载</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="updateDialog">
+  <form id="updateForm">
+    <h2 id="updTitle">发现新版本</h2>
+    <p class="muted" id="updSub"></p>
+    <div class="news" id="updNotes"></div>
+    <div class="actions">
+      <button type="button" class="btn" id="updLater">以后再说</button>
+      <button type="button" class="btn" id="updPage">在 GitHub 查看</button>
+      <button type="submit" class="btn primary" id="updGet">下载新版</button>
     </div>
   </form>
 </dialog>

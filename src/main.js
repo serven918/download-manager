@@ -9,7 +9,7 @@ const { Manager } = require('./engine/manager');
 const { probeUrl } = require('./engine/downloader');
 const { probeHls } = require('./engine/hls');
 const { classifyUrl } = require('./engine/linkdetect');
-const { friendlyError } = require('./engine/net');
+const { friendlyError, netFetch } = require('./engine/net');
 const { installElectronNet } = require('./engine/electron-net');
 
 // 浏览器扩展通过 dmdl:// 链接唤起 DM（DM 没运行时）
@@ -91,6 +91,113 @@ function openHelp(section) {
   helpWin.loadFile(path.join(__dirname, 'renderer', 'help.html'), hash ? { hash } : undefined);
   helpWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   helpWin.on('closed', () => { helpWin = null; });
+}
+
+// ---------- 下载完成后关机 ----------
+// 打开后：正在下载 / 排队的任务全部下完（或出错）时，弹出 60 秒倒计时，可取消；到时间自动关机。
+// 只生效一次，关机前或取消后自动关闭；手动暂停了任务则不关机。
+const powerOff = { armed: false, watching: new Set(), win: null, timer: null };
+const isActive = (t) => t.state === 'downloading' || t.state === 'queued';
+function broadcastShutdown() {
+  const st = { armed: powerOff.armed, counting: !!powerOff.win };
+  for (const w of [win, floatWin]) if (w && !w.isDestroyed()) w.webContents.send('shutdown:state', st);
+  updateTrayMenu();
+}
+function setShutdown(on) {
+  if (!on) {
+    powerOff.armed = false;
+    powerOff.watching.clear();
+    broadcastShutdown();
+    return { ok: true, armed: false };
+  }
+  const active = manager.tasks.filter(isActive);
+  if (!active.length) return { ok: false, armed: false, error: '现在没有正在下载或排队的任务。先开始下载，再打开“完成后关机”。' };
+  powerOff.armed = true;
+  powerOff.watching = new Set(active.map((t) => t.id));
+  broadcastShutdown();
+  notify('下载完成后关机', `已打开：${active.length} 个任务全部下完后，电脑将自动关机（关机前有 60 秒可以取消）`);
+  return { ok: true, armed: true };
+}
+function checkShutdown() {
+  if (!powerOff.armed || powerOff.win) return;
+  // 中途新开始的任务也一起等
+  for (const t of manager.tasks) if (isActive(t)) powerOff.watching.add(t.id);
+  if (manager.tasks.some(isActive)) return;
+  const watched = manager.tasks.filter((t) => powerOff.watching.has(t.id));
+  if (watched.some((t) => t.state === 'paused')) {
+    setShutdown(false);
+    notify('已取消完成后关机', '有任务被暂停了，所以不会自动关机。');
+    return;
+  }
+  startShutdownCountdown(watched.filter((t) => t.state === 'error').length);
+}
+function startShutdownCountdown(failed) {
+  powerOff.win = new BrowserWindow({
+    width: 420, height: 230, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: false, title: '即将关机', icon: ICON, autoHideMenuBar: true, show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  powerOff.win.setMenuBarVisibility(false);
+  powerOff.win.setAlwaysOnTop(true, 'screen-saver');
+  powerOff.win.loadFile(path.join(__dirname, 'renderer', 'shutdown.html'), { query: { failed: String(failed || 0), seconds: process.env.IDW_TEST ? '3' : '60' } });
+  powerOff.win.once('ready-to-show', () => bringToFront(powerOff.win));
+  powerOff.win.on('closed', () => {
+    powerOff.win = null;
+    if (powerOff.armed) setShutdown(false); // 关掉倒计时窗口 = 取消
+  });
+  broadcastShutdown();
+}
+function doShutdown() {
+  powerOff.armed = false;
+  try { manager.save(true); } catch (_) { /* ignore */ }
+  if (process.env.IDW_TEST) { global.__shutdownCalled = true; }
+  else if (process.platform === 'win32') require('child_process').execFile('shutdown', ['/s', '/t', '0', '/c', 'DM：下载已全部完成，自动关机'], () => {});
+  else require('child_process').execFile('shutdown', ['-h', 'now'], () => {});
+  if (powerOff.win && !powerOff.win.isDestroyed()) powerOff.win.destroy();
+  broadcastShutdown();
+}
+
+// ---------- 检查更新（从 GitHub 仓库读取最新版本号和更新内容） ----------
+const UPDATE_REPO = 'serven918/download-manager';
+const UPDATE_RAW = process.env.IDW_UPDATE_RAW || `https://raw.githubusercontent.com/${UPDATE_REPO}/main`; // 测试时可指向本地服务器
+const UPDATE_PAGE = `https://github.com/${UPDATE_REPO}`;
+function cmpVer(a, b) {
+  const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+}
+function parseChangelog(text) {
+  const out = [];
+  for (const block of String(text).split(/^## /m).slice(1)) {
+    const [head, ...lines] = block.split(/\r?\n/);
+    const m = /^(\d+\.\d+\.\d+)\s*[（(]([^）)]*)[）)]/.exec(head.trim());
+    if (m) out.push({ version: m[1], date: m[2], items: lines.filter((l) => /^\s*-\s+/.test(l)).map((l) => l.replace(/^\s*-\s+/, '').trim()) });
+  }
+  return out;
+}
+async function checkUpdate() {
+  const current = app.getVersion();
+  const get = async (p) => {
+    const r = await netFetch(`${UPDATE_RAW}/${p}?t=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' } });
+    if (r.status === 404) throw new Error('GitHub 上找不到更新信息（仓库可能还是私有的，需要设为公开）');
+    if (!r.ok) throw new Error('GitHub 返回 HTTP ' + r.status);
+    return r.text();
+  };
+  try {
+    const latest = JSON.parse(await get('package.json')).version;
+    const newer = cmpVer(latest, current) > 0;
+    let notes = [];
+    if (newer) {
+      try { notes = parseChangelog(await get('CHANGELOG.md')).filter((e) => cmpVer(e.version, current) > 0); } catch (_) { /* 只显示版本号 */ }
+    }
+    return {
+      ok: true, current, latest, newer, notes,
+      exe: `${UPDATE_PAGE}/raw/main/release/DM-Setup-${latest}.exe`,
+      page: `${UPDATE_PAGE}/tree/main/release`,
+    };
+  } catch (e) {
+    return { ok: false, current, error: /找不到更新|HTTP/.test(e.message) ? e.message : '连接 GitHub 失败：' + friendlyError(e) };
+  }
 }
 
 // ---------- 关于 DM：用户协议、隐私政策、侵权投诉指引、客服中心 ----------
@@ -362,6 +469,7 @@ function updateTrayMenu() {
       { label: '全部开始', click: () => manager.startAll() },
       { label: '全部暂停', click: () => manager.pauseAll() },
       { label: floatVisible() ? '隐藏桌面悬浮窗' : '显示桌面悬浮窗', click: () => (floatVisible() ? hideFloat() : showFloat()) },
+      { label: '下载完成后关机', type: 'checkbox', checked: powerOff.armed, click: (it) => { const r = setShutdown(it.checked); if (!r.ok) { notify('下载完成后关机', r.error); updateTrayMenu(); } } },
       { label: '安装浏览器扩展…', click: () => openExtensionGuide(false) },
       { label: '使用说明', click: () => openHelp() },
       { label: '卸载 DM…', click: askUninstall },
@@ -697,6 +805,16 @@ function registerIpc() {
   });
   ipcMain.handle('app:help', (_e, section) => openHelp(section));
   ipcMain.handle('app:legal', (_e, section) => openLegal(section));
+  ipcMain.handle('app:checkUpdate', () => checkUpdate());
+  ipcMain.handle('app:downloadUpdate', (_e, info) => {
+    // 新版安装包交给 DM 自己下载（弹出新建任务窗口）
+    if (info && /^https:\/\/github\.com\/serven918\/download-manager\//.test(info.exe)) promptAdd({ urls: [info.exe], filename: `DM-Setup-${info.latest}.exe`, source: 'update' });
+  });
+  ipcMain.handle('app:openUpdatePage', (_e, url) => { if (/^https:\/\/github\.com\/serven918\/download-manager/.test(url)) shell.openExternal(url); });
+  ipcMain.handle('shutdown:set', (_e, on) => setShutdown(!!on));
+  ipcMain.handle('shutdown:get', () => ({ armed: powerOff.armed, counting: !!powerOff.win }));
+  ipcMain.handle('shutdown:now', () => doShutdown());
+  ipcMain.handle('shutdown:cancel', () => { setShutdown(false); if (powerOff.win && !powerOff.win.isDestroyed()) powerOff.win.close(); });
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('app:uninstallInfo', () => {
     const done = manager.tasks.filter((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));
@@ -763,6 +881,7 @@ app.whenReady().then(() => {
   installElectronNet(); // 下载走 Chromium 网络栈：系统代理、系统证书
   manager = new Manager(path.join(app.getPath('userData'), 'data'), path.join(app.getPath('downloads'), 'DM'));
   manager.on('update', (list) => {
+    checkShutdown();
     if (win && !win.isDestroyed()) win.webContents.send('tasks:update', list);
     if (floatVisible()) floatWin.webContents.send('tasks:update', list);
   });

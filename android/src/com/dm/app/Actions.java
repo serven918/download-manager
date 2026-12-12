@@ -171,6 +171,48 @@ public final class Actions {
                 .show();
     }
 
+    // ---------- 检查更新（从 GitHub 仓库获取） ----------
+    public static void checkUpdate(Activity a, TextView state) {
+        state.setText("正在检查…");
+        new Thread(() -> {
+            com.dm.core.Updater.Info info = null;
+            String err = null;
+            try { info = com.dm.core.Updater.check(BuildInfo.VERSION); }
+            catch (Exception e) { err = e.getMessage() != null && e.getMessage().contains("GitHub") ? e.getMessage() : "连接 GitHub 失败：" + com.dm.core.Http.friendly(e); }
+            final com.dm.core.Updater.Info fi = info;
+            final String fe = err;
+            a.runOnUiThread(() -> {
+                if (a.isFinishing()) return;
+                if (fi == null) {
+                    state.setText("检查失败  ›");
+                    new AlertDialog.Builder(a).setTitle("检查更新失败").setMessage(fe).setPositiveButton("知道了", null).show();
+                    return;
+                }
+                if (!fi.newer) {
+                    state.setText("已是最新 v" + fi.current + "  ›");
+                    Toast.makeText(a, "已经是最新版本（v" + fi.current + "）", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                state.setText("发现新版本 v" + fi.latest + "  ›");
+                StringBuilder sb = new StringBuilder("当前版本 v" + fi.current + "\n");
+                for (com.dm.core.Updater.Entry e : fi.notes) {
+                    sb.append("\nv").append(e.version).append("（").append(e.date).append("）\n");
+                    for (String it : e.items) sb.append("• ").append(it).append("\n");
+                }
+                new AlertDialog.Builder(a)
+                        .setTitle("发现新版本 v" + fi.latest)
+                        .setMessage(sb.toString().trim())
+                        .setNegativeButton("以后再说", null)
+                        .setNeutralButton("在 GitHub 查看", (d, w) -> {
+                            try { a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fi.page))); } catch (Exception ignored) { }
+                        })
+                        .setPositiveButton("下载新版", (d, w) -> a.startActivity(new Intent(a, AddActivity.class)
+                                .putExtra(Intent.EXTRA_TEXT, fi.apk).putExtra("source", "update")))
+                        .show();
+            });
+        }).start();
+    }
+
     // ---------- 批量删除：勾选要删除的任务 ----------
     public static void deletePick(Activity a, List<Task> from) {
         final List<Task> list = new ArrayList<>(from);

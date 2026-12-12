@@ -15,6 +15,9 @@ public class PageScanTest {
     byte[][] samples = { {0,0,0,0x18,'f','t','y','p','i','s','o','m'}, {(byte)0x89,'P','N','G',13,10,26,10}, {(byte)0xFF,(byte)0xD8,(byte)0xFF,(byte)0xE0}, "<!DOCTYPE html><html>".getBytes(), {'P','K',3,4,0,0}, "#EXTM3U\n#EXT".getBytes(), {'I','D','3',4,0}};
     String[] exp = {"mp4","png","jpg","html","zip","m3u8","mp3"};
     for (int i=0;i<samples.length;i++){ File f=new File(d,"s"+i); try(FileOutputStream o=new FileOutputStream(f)){o.write(samples[i]); o.write(new byte[300]);} ok(Util.extFromMagic(f).equals(exp[i]), "按内容识别 ."+exp[i]+"（得到 "+Util.extFromMagic(f)+"）"); }
+    ok(Updater.cmp("1.10.0", "1.9.9") > 0 && Updater.cmp("1.9.0", "1.9.0") == 0 && Updater.cmp("1.8.6", "1.9.0") < 0, "版本号比较（1.10.0 比 1.9.9 新）");
+    java.util.List<Updater.Entry> cl = Updater.parseChangelog("# 更新\n\n## 1.10.0（2026-12-13）\n\n- 新功能A\n- 新功能B\n\n## 1.9.0（2026-12-12）\n\n- 旧功能\n");
+    ok(cl.size() == 2 && cl.get(0).version.equals("1.10.0") && cl.get(0).items.size() == 2 && cl.get(1).items.get(0).equals("旧功能"), "解析更新记录");
     byte[] ts = new byte[400]; ts[0]=0x47; ts[188]=0x47; File f=new File(d,"ts"); try(FileOutputStream o=new FileOutputStream(f)){o.write(ts);} ok(Util.extFromMagic(f).equals("ts"), "按内容识别 .ts");
   }
 }

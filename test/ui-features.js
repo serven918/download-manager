@@ -29,8 +29,10 @@ const shot = async (w, name) => fs.writeFileSync(path.join(out, name), (await w.
 const SIZE = 60 * 1024 * 1024;
 const chunk = Buffer.alloc(64 * 1024, 3);
 http.createServer((req, res) => {
+  if (req.url.startsWith('/upd/package.json')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"name":"dm","version":"99.1.0"}'); }
+  if (req.url.startsWith('/upd/CHANGELOG.md')) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('# 更新日志\n\n## 99.1.0（2027-01-02）\n\n- 新功能甲\n- 新功能乙\n\n## 99.0.0（2027-01-01）\n\n- 新功能丙\n\n## 1.0.0（2026-01-01）\n\n- 很旧的\n'); }
   const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
-  const total = req.url.includes('big') ? SIZE * 10 : req.url.includes('tiny') ? 128 * 1024 : SIZE;
+  const total = req.url.includes('big') ? SIZE * 10 : req.url.includes('tiny') ? 128 * 1024 : req.url.includes('night') ? 3 * 1024 * 1024 : SIZE;
   const start = m ? +m[1] : 0;
   const end = m && m[2] ? +m[2] : total - 1;
   const named = req.url.startsWith('/download') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('季度报告.pdf')}` } : {};
@@ -44,6 +46,7 @@ http.createServer((req, res) => {
 }).listen(18998, '127.0.0.1');
 
 process.env.IDW_TEST = '1';
+process.env.IDW_UPDATE_RAW = 'http://127.0.0.1:18998/upd'; // 假的 GitHub 更新信息
 process.on('uncaughtException', (e) => console.log('主进程异常:', e && e.stack));
 process.on('unhandledRejection', (e) => console.log('主进程未处理的 Promise 错误:', e && (e.stack || e)));
 require(path.join(__dirname, '..', 'src', 'main.js'));
@@ -306,6 +309,51 @@ app.whenReady().then(async () => {
   check(lt && lt.h.join('、') === '用户协议、隐私政策、侵权投诉指引、客服中心' && lt.hash === '#privacy' && !lt.ver, '点“隐私政策”打开说明页并跳到对应章节，版本号已填好');
   if (lw) { await shot(lw, 'ui-legal.png'); lw.close(); }
   await js(`document.getElementById('settingsDialog').close()`);
+
+  // 4c1e. 关于 DM → 检查更新（从 GitHub 读取）
+  await js(`document.getElementById('btnSettings').click()`);
+  await sleep(300);
+  await js(`document.querySelector('#settingsDialog .tab[data-tab=about]').click(); document.getElementById('btnCheckUpdate').click()`);
+  await sleep(2500);
+  const ud2 = await js(`({ open: document.getElementById('updateDialog').open, title: document.getElementById('updTitle').textContent, vers: [...document.querySelectorAll('#updNotes h3')].map((x) => x.textContent), items: document.querySelectorAll('#updNotes li').length })`);
+  check(ud2.open && ud2.title === '发现新版本 v99.1.0' && ud2.vers.length === 2 && ud2.items === 3, `检查更新：发现新版本，列出比当前新的 ${ud2.vers.length} 个版本的更新内容（${ud2.vers.join('、')}）`);
+  await shot(win, 'ui-update.png');
+  await js(`document.getElementById('updGet').click()`);
+  await sleep(1500);
+  const upAdd = await addState();
+  check(upAdd.open && /release\/DM-Setup-99\.1\.0\.exe$/.test(upAdd.urls), '点“下载新版”：新版安装包在 DM 里弹出新建任务窗口');
+  if (addWin()) addWin().close();
+  await sleep(400);
+
+  // 4c1f. 完成后关机
+  const sNone = await js(`window.idw.shutdownSet(true)`);
+  await js(`document.getElementById('btnShutdown').click()`);
+  await sleep(300);
+  const tst = await js(`(document.getElementById('toast') || {}).textContent || ''`);
+  check(!sNone.ok && /没有正在下载/.test(sNone.error) && /没有正在下载/.test(tst), '没有正在下载的任务时不能打开“完成后关机”（底部提示，不会卡住界面）');
+  await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/night-1.bin' }, { url: 'http://127.0.0.1:18998/files/night-2.bin' }])`);
+  await sleep(150);
+  await js(`document.getElementById('btnShutdown').click()`);
+  await sleep(300);
+  const sOn = await js(`({ on: document.getElementById('btnShutdown').classList.contains('on'), t: document.getElementById('btnShutdown').textContent.trim() })`);
+  check(sOn.on && /开/.test(sOn.t), `工具栏点“完成后关机”：按钮变红显示“${sOn.t}”`);
+  let cw = null;
+  for (let i = 0; i < 40 && !cw; i++) { await sleep(250); cw = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('shutdown.html')); }
+  check(!!cw && cw.isAlwaysOnTop(), '任务全部下完后弹出关机倒计时窗口（在最前面）');
+  if (cw) await shot(cw, 'ui-shutdown.png');
+  for (let i = 0; i < 20 && !global.__shutdownCalled; i++) await sleep(250);
+  check(global.__shutdownCalled === true, '倒计时结束自动关机');
+  global.__shutdownCalled = false;
+  // 暂停任务时不关机
+  await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/big-pause.mkv' }])`);
+  await sleep(600);
+  await js(`window.idw.shutdownSet(true)`);
+  const bigId = (await js(`window.idw.list()`)).find((t) => t.url.endsWith('big-pause.mkv')).id;
+  await js(`window.idw.pause(['${bigId}'])`);
+  await sleep(1200);
+  const sAfter = await js(`window.idw.shutdownGet()`);
+  check(!sAfter.armed && !global.__shutdownCalled && !BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().includes('shutdown.html')), '手动暂停了任务：不关机，“完成后关机”自动关闭');
+  await js(`window.idw.remove(['${bigId}'], true)`);
 
   // 4c1c. 卸载 DM：设置里的“卸载 DM…”
   const pingExt = () => new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/ping?v=1.8.0', headers: { Origin: 'chrome-extension://abc', 'User-Agent': 'Mozilla/5.0 Chrome/158' } }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => resolve(JSON.parse(b))); }); rq.end(); });

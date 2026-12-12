@@ -69,6 +69,14 @@ public final class SettingsActivity extends Activity {
 
         section(box, "关于 DM");
         box.addView(Ui.text(this, "Download Manager（DM）安卓版\n当前版本 v" + BuildInfo.VERSION + " · 开发者 serven918", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 6));
+        LinearLayout up = Ui.row(this);
+        up.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
+        up.setBackground(Ui.ripple(this));
+        up.addView(Ui.text(this, "检查更新", 15, Ui.TEXT, false), Ui.lp(0, -2, 1));
+        TextView upState = Ui.text(this, "当前 v" + BuildInfo.VERSION + "  ›", 13, Ui.MUTED, false);
+        up.addView(upState);
+        up.setOnClickListener(v -> Actions.checkUpdate(this, upState));
+        box.addView(up, Ui.lp(-1, -2));
         aboutRow(box, "版本更新内容", "help.html", "changelog");
         aboutRow(box, "用户协议", "legal.html", "agreement");
         aboutRow(box, "隐私政策", "legal.html", "privacy");

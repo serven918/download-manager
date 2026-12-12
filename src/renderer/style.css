@@ -174,7 +174,14 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 }
 .btn:hover { background: var(--row-hover); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* 完成后关机（打开时按钮变红） */
+.tb.on { background: rgba(229, 72, 77, .12); color: #e5484d; }
+.tb.on svg { stroke: #e5484d; }
 /* 设置 → 关于 DM */
+.grow-1 { flex: 1; }
+.upd-status { margin: -4px 0 10px; min-height: 1em; }
+.upd-status.ok { color: #15a35b; }
+.upd-status.err { color: #e5484d; }
 .about-head { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; }
 .about-head img { width: 48px; height: 48px; }
 .about-head b { display: block; font-size: 15px; }
@@ -259,3 +266,6 @@ body.addwin { display: block; overflow: auto; background: var(--panel); user-sel
 /* 框选 */
 .marquee { position: absolute; display: none; z-index: 2; pointer-events: none; border: 1px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 2px; }
+
+#toast { position: fixed; left: 50%; bottom: 46px; transform: translate(-50%, 20px); max-width: 70%; padding: 10px 16px; border-radius: 8px; background: rgba(30, 34, 44, .92); color: #fff; font-size: 13px; opacity: 0; pointer-events: none; transition: .2s; z-index: 1000; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }

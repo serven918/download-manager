@@ -729,3 +729,65 @@ api.version().then((v) => { const el = document.getElementById('aboutVer'); if (
 document.querySelectorAll('[data-about]').forEach((b) => {
   b.onclick = () => (b.dataset.about === 'changelog' ? api.help('changelog') : api.legal(b.dataset.about));
 });
+
+// —— 下载完成后关机 ——
+function renderShutdown(st) {
+  const b = document.getElementById('btnShutdown');
+  b.classList.toggle('on', !!(st && st.armed));
+  b.querySelector('span').textContent = st && st.armed ? '完成后关机：开' : '完成后关机';
+}
+document.getElementById('btnShutdown').onclick = async () => {
+  const on = !document.getElementById('btnShutdown').classList.contains('on');
+  const r = await api.shutdownSet(on);
+  if (!r.ok) toast(r.error);
+  renderShutdown(r);
+};
+api.onShutdownState(renderShutdown);
+api.shutdownGet().then(renderShutdown);
+
+// —— 检查更新 ——
+let updInfo = null;
+document.getElementById('btnCheckUpdate').onclick = async () => {
+  const st = document.getElementById('updStatus');
+  const btn = document.getElementById('btnCheckUpdate');
+  st.className = 'muted upd-status';
+  st.textContent = '正在从 GitHub 检查更新…';
+  btn.disabled = true;
+  const r = await api.checkUpdate();
+  btn.disabled = false;
+  if (!r.ok) { st.className = 'upd-status err'; st.textContent = '检查失败：' + r.error; return; }
+  if (!r.newer) { st.className = 'upd-status ok'; st.textContent = `已经是最新版本（v${r.current}）`; return; }
+  st.className = 'upd-status ok';
+  st.textContent = `发现新版本 v${r.latest}`;
+  updInfo = r;
+  document.getElementById('updTitle').textContent = `发现新版本 v${r.latest}`;
+  document.getElementById('updSub').textContent = `当前版本 v${r.current}，下面是新版本的更新内容：`;
+  const box = document.getElementById('updNotes');
+  box.innerHTML = '';
+  for (const e of r.notes.length ? r.notes : [{ version: r.latest, date: '', items: ['（没有找到更新说明）'] }]) {
+    const h = document.createElement('h3');
+    h.textContent = `v${e.version}${e.date ? '（' + e.date + '）' : ''}`;
+    const ul = document.createElement('ul');
+    for (const it of e.items) { const li = document.createElement('li'); li.textContent = it; ul.appendChild(li); }
+    box.append(h, ul);
+  }
+  document.getElementById('settingsDialog').close();
+  document.getElementById('updateDialog').showModal();
+};
+document.getElementById('updLater').onclick = () => document.getElementById('updateDialog').close();
+document.getElementById('updPage').onclick = () => updInfo && api.openUpdatePage(updInfo.page);
+document.getElementById('updateForm').onsubmit = (e) => {
+  e.preventDefault();
+  document.getElementById('updateDialog').close();
+  if (updInfo) api.downloadUpdate(updInfo);
+};
+
+// 不打断操作的提示条（几秒后自动消失）
+function toast(text) {
+  let el = document.getElementById('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove('show'), 4000);
+}

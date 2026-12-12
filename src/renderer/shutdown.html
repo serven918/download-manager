@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>即将关机</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { margin: 0; padding: 22px 24px; font: 14px/1.6 "Microsoft YaHei UI", system-ui, sans-serif; user-select: none; }
+  h2 { margin: 0 0 6px; font-size: 17px; }
+  .count { font-size: 34px; font-weight: 700; color: var(--err, #e5484d); margin: 4px 0; }
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+</style>
+</head>
+<body>
+  <h2>下载已全部完成</h2>
+  <div id="msg">电脑将在 <span class="count" id="sec">60</span> 秒后自动关机。</div>
+  <div class="muted" id="fail" hidden></div>
+  <div class="actions">
+    <button class="btn" id="cancel" autofocus>取消关机</button>
+    <button class="btn danger" id="now">立即关机</button>
+  </div>
+  <script src="shutdown.js"></script>
+</body>
+</html>
