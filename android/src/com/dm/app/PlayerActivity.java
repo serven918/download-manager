@@ -332,23 +332,128 @@ public final class PlayerActivity extends Activity {
         openFile(playlist.get(i));
     }
 
-    /** 播放列表：列出同一列表里的所有视频 / 音频，当前播放的打勾，点哪个播哪个 */
+    // ---------- 播放列表面板：横屏从右边滑出，竖屏从底部弹出 ----------
+    private FrameLayout plRoot;
+    private android.widget.ScrollView plScroll;
+    private LinearLayout plList;
+    private LinearLayout plPanel;
+    private TextView plTitle;
+
     private void showPlaylist() {
         if (playlist.isEmpty()) return;
         keepControls();
-        String[] names = new String[playlist.size()];
-        for (int i = 0; i < names.length; i++) {
-            String path = playlist.get(i);
-            int p = prefs.getInt("pos:" + path, 0);
-            names[i] = (i + 1) + ". " + new File(path).getName() + (p > 0 && i != index ? "（看到 " + fmt(p) + "）" : "");
+        FrameLayout root = (FrameLayout) video.getParent();
+        if (plRoot == null) {
+            plRoot = new FrameLayout(this);
+            plRoot.setBackgroundColor(0x55000000);
+            plRoot.setOnClickListener(v -> hidePlaylist()); // 点面板外面关闭
+            plPanel = Ui.col(this);
+            plPanel.setClickable(true);
+            LinearLayout head = Ui.row(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 8));
+            plTitle = Ui.text(this, "", 16, Color.WHITE, true);
+            head.addView(plTitle, Ui.lp(0, -2, 1));
+            TextView close = Ui.text(this, "✕", 18, 0xCCFFFFFF, false);
+            close.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+            close.setOnClickListener(v -> hidePlaylist());
+            head.addView(close);
+            plPanel.addView(head);
+            plScroll = new android.widget.ScrollView(this);
+            plList = Ui.col(this);
+            plList.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), Ui.dp(this, 14));
+            plScroll.addView(plList);
+            plPanel.addView(plScroll, Ui.lp(-1, 0, 1));
+            plRoot.addView(plPanel);
+            root.addView(plRoot, new FrameLayout.LayoutParams(-1, -1));
         }
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("播放列表（" + playlist.size() + " 个）")
-                .setSingleChoiceItems(names, index, (dd, w) -> { dd.dismiss(); if (w != index) playAt(w); })
-                .setNegativeButton("关闭", null)
-                .create();
-        d.setOnDismissListener(x -> { autoHide(); immersive(); });
-        d.show();
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF0181B22);
+        float r = Ui.dp(this, 18);
+        bg.setCornerRadii(land ? new float[]{r, r, 0, 0, 0, 0, r, r} : new float[]{r, r, r, r, 0, 0, 0, 0});
+        plPanel.setBackground(bg);
+        FrameLayout.LayoutParams lp = land
+                ? new FrameLayout.LayoutParams(Ui.dp(this, 360), -1, Gravity.END)
+                : new FrameLayout.LayoutParams(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.62f), Gravity.BOTTOM);
+        plPanel.setLayoutParams(lp);
+        plTitle.setText("播放列表 · " + playlist.size() + " 个");
+        plList.removeAllViews();
+        View curRow = null;
+        for (int i = 0; i < playlist.size(); i++) {
+            View row = playlistRow(i);
+            if (i == index) curRow = row;
+            plList.addView(row);
+        }
+        plRoot.setVisibility(View.VISIBLE);
+        controls.setVisibility(View.GONE);
+        lockBtn.setVisibility(View.GONE);
+        // 滑入动画
+        plRoot.setAlpha(0f);
+        plRoot.animate().alpha(1f).setDuration(160).start();
+        if (land) { plPanel.setTranslationX(Ui.dp(this, 360)); plPanel.animate().translationX(0).setDuration(220).start(); }
+        else { plPanel.setTranslationY(lp.height); plPanel.animate().translationY(0).setDuration(220).start(); }
+        final View target = curRow;
+        if (target != null) plScroll.post(() -> plScroll.scrollTo(0, Math.max(0, target.getTop() - Ui.dp(this, 80))));
+    }
+
+    /** 播放列表里的一行：序号 / 播放中标记、文件名、大小、看到哪里 + 进度条 */
+    private View playlistRow(int i) {
+        String path = playlist.get(i);
+        File f = new File(path);
+        boolean playing = i == index;
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(playing ? 0x332F6BFF : 0x00000000);
+        g.setCornerRadius(Ui.dp(this, 12));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(Ui.dp(this, 12));
+        row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), g, mask));
+
+        TextView num = Ui.text(this, playing ? "▶" : String.valueOf(i + 1), playing ? 16 : 14, playing ? 0xFF5B8CFF : 0x99FFFFFF, true);
+        num.setGravity(Gravity.CENTER);
+        row.addView(num, Ui.lp(Ui.dp(this, 34), -2));
+
+        LinearLayout mid = Ui.col(this);
+        TextView name = Ui.text(this, f.getName(), 14, playing ? 0xFF8FB0FF : Color.WHITE, playing);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        mid.addView(name);
+        int pos = prefs.getInt("pos:" + path, 0), dur = prefs.getInt("dur:" + path, 0);
+        String sub = com.dm.core.Util.fmtBytes(f.length());
+        if (playing) sub += " · 正在播放";
+        else if (pos > 0) sub += " · 看到 " + fmt(pos) + (dur > 0 ? " / " + fmt(dur) : "");
+        mid.addView(Ui.text(this, sub, 12, playing ? 0xCC8FB0FF : 0x88FFFFFF, false), Ui.margins(Ui.lp(-2, -2), this, 0, 3, 0, 0));
+        if (!playing && pos > 0 && dur > 0) {
+            android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            pb.setMax(1000);
+            pb.setProgress((int) ((long) pos * 1000 / dur));
+            pb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF5B8CFF));
+            pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x33FFFFFF));
+            mid.addView(pb, Ui.margins(Ui.lp(-1, Ui.dp(this, 3)), this, 0, 6, 0, 0));
+        }
+        row.addView(mid, Ui.lp(0, -2, 1));
+        row.setOnClickListener(v -> { hidePlaylist(); if (i != index) playAt(i); });
+        LinearLayout wrap = Ui.col(this);
+        wrap.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+        wrap.addView(row);
+        return wrap;
+    }
+
+    private void hidePlaylist() {
+        if (plRoot == null || plRoot.getVisibility() != View.VISIBLE) return;
+        plRoot.animate().alpha(0f).setDuration(150).withEndAction(() -> { plRoot.setVisibility(View.GONE); plRoot.setAlpha(1f); }).start();
+        showControls();
+        immersive();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (plRoot != null && plRoot.getVisibility() == View.VISIBLE) { hidePlaylist(); return; }
+        super.onBackPressed();
     }
 
     private void togglePlay() {
@@ -637,6 +742,7 @@ public final class PlayerActivity extends Activity {
     private void savePos() {
         if (curKey != null && prepared && prefs.getBoolean("resume", true)) {
             int pos = video.getCurrentPosition(), dur = video.getDuration();
+            if (dur > 0) prefs.edit().putInt("dur:" + curKey, dur).apply();
             if (pos > 5000 && dur > 0 && pos < dur - 5000) prefs.edit().putInt("pos:" + curKey, pos).apply();
         }
     }
