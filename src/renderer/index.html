@@ -127,6 +127,8 @@
         <label class="field small">全局限速 KB/s<input id="sLimit" type="number" min="0" placeholder="0 = 不限"></label>
       </div>
       <label class="check"><input type="checkbox" id="sNotify"> 下载完成时弹出通知</label>
+      <label class="check"><input type="checkbox" id="sShutdownAlways"> 下载全部完成后自动关闭电脑（每次都生效；关机前有 60 秒倒计时，可以取消）</label>
+      <p class="muted small-note">只想这一次下载完关机？点主界面工具栏上的“完成后关机”即可。</p>
       <label class="check"><input type="checkbox" id="sAllowExt"> 允许修改文件扩展名（新建任务、重命名时；默认锁定，防止改坏文件）</label>
       <label class="field">桌面悬浮窗（显示速度，可把链接拖进去下载）
         <select id="sFloatMode">

@@ -96,7 +96,7 @@ function openHelp(section) {
 // ---------- 下载完成后关机 ----------
 // 打开后：正在下载 / 排队的任务全部下完（或出错）时，弹出 60 秒倒计时，可取消；到时间自动关机。
 // 只生效一次，关机前或取消后自动关闭；手动暂停了任务则不关机。
-const powerOff = { armed: false, watching: new Set(), win: null, timer: null };
+const powerOff = { armed: false, watching: new Set(), win: null, timer: null, suppress: false };
 const isActive = (t) => t.state === 'downloading' || t.state === 'queued';
 function broadcastShutdown() {
   const st = { armed: powerOff.armed, counting: !!powerOff.win };
@@ -119,6 +119,14 @@ function setShutdown(on) {
   return { ok: true, armed: true };
 }
 function checkShutdown() {
+  // 设置里勾了“下载全部完成后自动关闭电脑”：有任务在下载时自动打开（不弹提示）
+  if (powerOff.suppress && !manager.tasks.some(isActive)) powerOff.suppress = false; // 这一批下完了，下一批照常自动关机
+  if (!powerOff.armed && !powerOff.win && !powerOff.suppress && manager.settings.shutdownAlways && manager.tasks.some(isActive)) {
+    powerOff.armed = true;
+    powerOff.watching = new Set(manager.tasks.filter(isActive).map((t) => t.id));
+    broadcastShutdown();
+    return;
+  }
   if (!powerOff.armed || powerOff.win) return;
   // 中途新开始的任务也一起等
   for (const t of manager.tasks) if (isActive(t)) powerOff.watching.add(t.id);
@@ -126,7 +134,7 @@ function checkShutdown() {
   const watched = manager.tasks.filter((t) => powerOff.watching.has(t.id));
   if (watched.some((t) => t.state === 'paused')) {
     setShutdown(false);
-    notify('已取消完成后关机', '有任务被暂停了，所以不会自动关机。');
+    if (!manager.settings.shutdownAlways) notify('已取消完成后关机', '有任务被暂停了，所以不会自动关机。');
     return;
   }
   startShutdownCountdown(watched.filter((t) => t.state === 'error').length);
@@ -811,10 +819,15 @@ function registerIpc() {
     if (info && /^https:\/\/github\.com\/serven918\/download-manager\//.test(info.exe)) promptAdd({ urls: [info.exe], filename: `DM-Setup-${info.latest}.exe`, source: 'update' });
   });
   ipcMain.handle('app:openUpdatePage', (_e, url) => { if (/^https:\/\/github\.com\/serven918\/download-manager/.test(url)) shell.openExternal(url); });
-  ipcMain.handle('shutdown:set', (_e, on) => setShutdown(!!on));
+  ipcMain.handle('shutdown:set', (_e, on) => {
+    // 设置里开着“每次自动关机”时，手动关掉只对这一批下载有效
+    if (!on && manager.settings.shutdownAlways) powerOff.suppress = true;
+    if (on) powerOff.suppress = false;
+    return setShutdown(!!on);
+  });
   ipcMain.handle('shutdown:get', () => ({ armed: powerOff.armed, counting: !!powerOff.win }));
   ipcMain.handle('shutdown:now', () => doShutdown());
-  ipcMain.handle('shutdown:cancel', () => { setShutdown(false); if (powerOff.win && !powerOff.win.isDestroyed()) powerOff.win.close(); });
+  ipcMain.handle('shutdown:cancel', () => { if (manager.settings.shutdownAlways) powerOff.suppress = true; setShutdown(false); if (powerOff.win && !powerOff.win.isDestroyed()) powerOff.win.close(); });
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('app:uninstallInfo', () => {
     const done = manager.tasks.filter((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));

@@ -585,6 +585,7 @@ function openSettings() {
   $('#sConcurrent').value = s.maxConcurrent;
   $('#sLimit').value = s.speedLimitKB || '';
   $('#sNotify').checked = s.notifyOnComplete;
+  $('#sShutdownAlways').checked = !!s.shutdownAlways;
   $('#sAllowExt').checked = !!s.allowExtChange;
   $('#sFloatMode').value = s.floatMode || 'always';
   $('#sClip').checked = s.clipboardMonitor;
@@ -620,6 +621,7 @@ $('#settingsForm').addEventListener('submit', async () => {
     maxConcurrent: Number($('#sConcurrent').value),
     speedLimitKB: Number($('#sLimit').value) || 0,
     notifyOnComplete: $('#sNotify').checked,
+    shutdownAlways: $('#sShutdownAlways').checked,
     allowExtChange: $('#sAllowExt').checked,
     floatMode: $('#sFloatMode').value,
     clipboardMonitor: $('#sClip').checked,

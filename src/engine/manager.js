@@ -21,6 +21,7 @@ const DEFAULT_SETTINGS = {
   clipboardSmart: true,
   silentBrowserAdd: false,
   notifyOnComplete: true,
+  shutdownAlways: false, // 每次下载全部完成后自动关机
   deleteFilesDefault: false,
   allowExtChange: false,
   floatMode: 'always',

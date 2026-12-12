@@ -354,6 +354,18 @@ app.whenReady().then(async () => {
   const sAfter = await js(`window.idw.shutdownGet()`);
   check(!sAfter.armed && !global.__shutdownCalled && !BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().includes('shutdown.html')), '手动暂停了任务：不关机，“完成后关机”自动关闭');
   await js(`window.idw.remove(['${bigId}'], true)`);
+  // 设置里勾选“下载全部完成后自动关闭电脑”：不用点按钮，有下载就自动打开，下完自动关机
+  await js(`document.getElementById('btnSettings').click()`);
+  await sleep(300);
+  await js(`document.getElementById('sShutdownAlways').click(); document.querySelector('#settingsForm button[type=submit]').click()`);
+  await sleep(500);
+  global.__shutdownCalled = false;
+  await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/night-3.bin' }])`);
+  await sleep(500);
+  const autoOn = await js(`document.getElementById('btnShutdown').classList.contains('on')`);
+  for (let i = 0; i < 40 && !global.__shutdownCalled; i++) await sleep(250);
+  check(autoOn && global.__shutdownCalled === true, '设置里勾选“下载全部完成后自动关闭电脑”：开始下载时自动打开，下完倒计时后关机');
+  await js(`window.idw.setSettings({ shutdownAlways: false })`);
 
   // 4c1c. 卸载 DM：设置里的“卸载 DM…”
   const pingExt = () => new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/ping?v=1.8.0', headers: { Origin: 'chrome-extension://abc', 'User-Agent': 'Mozilla/5.0 Chrome/158' } }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => resolve(JSON.parse(b))); }); rq.end(); });
