@@ -1,0 +1,416 @@
+'use strict';
+// DM-player（DM 播放器）：全能视频播放器 + 仿 Chrome 的浏览器。和 DM 下载器是两个独立的软件。
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, session, webContents, clipboard, nativeImage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const { pathToFileURL, fileURLToPath } = require('url');
+const adblock = require('./adblock');
+
+const ICON = path.join(__dirname, 'renderer', 'assets', 'icon.png');
+const PARTITION = 'persist:browser';
+const MEDIA_EXT = /\.(mp4|m4v|mkv|webm|mov|avi|wmv|flv|ts|m2ts|mts|3gp|mpg|mpeg|ogv|m3u8|mp3|m4a|aac|flac|wav|ogg|oga|opus|wma|ape|amr)$/i;
+const SUB_EXT = /\.(srt|vtt|ass|ssa)$/i;
+
+app.setName('DM-player');
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+
+// 本地文件用 dmfile:// 打开：支持拖动进度条（按范围读取），flv / ts / m3u8 播放库也能读
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'dmfile', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, bypassCSP: true } },
+]);
+
+let win = null;
+let settings = { adblock: true, sendToDM: true, adAllow: [] };
+const pendingFiles = [];
+const playHeaders = new Map(); // 在播放器里播放网页视频时需要带的请求头（来源页、Cookie）
+
+function filesFromArgs(argv) {
+  return argv.slice(1).filter((a) => !a.startsWith('-') && fs.existsSync(a) && (MEDIA_EXT.test(a) || SUB_EXT.test(a) || fs.statSync(a).isDirectory()));
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 720,
+    minHeight: 480,
+    title: 'DM-player',
+    icon: ICON,
+    backgroundColor: '#dee1e6',
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#dee1e6', symbolColor: '#3c4043', height: 40 },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      webviewTag: true,
+      autoplayPolicy: 'no-user-gesture-required',
+      // 播放器窗口只加载 DM-player 自己的界面：关掉跨域限制，网络视频（m3u8 等）才能正常加载、截图。
+      // 浏览器标签页里的网页（webview）不受影响，安全限制照常
+      webSecurity: false,
+    },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  if (process.env.DMP_TEST) global.__dmpWin = win;
+  win.webContents.on('did-finish-load', () => {
+    const files = pendingFiles.splice(0);
+    if (files.length) win.webContents.send('open-files', files);
+  });
+  win.on('enter-full-screen', () => win.webContents.send('fullscreen', true));
+  win.on('leave-full-screen', () => win.webContents.send('fullscreen', false));
+  // 外面的链接不要在主窗口里打开
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) win.webContents.send('open-tab', url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+}
+
+// ---------- 本地文件协议（按范围读取，进度条可以随便拖） ----------
+const MIME = {
+  mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm', mov: 'video/quicktime', ogv: 'video/ogg',
+  ts: 'video/mp2t', m2ts: 'video/mp2t', mts: 'video/mp2t', flv: 'video/x-flv', m3u8: 'application/vnd.apple.mpegurl',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg',
+  srt: 'text/plain; charset=utf-8', vtt: 'text/vtt; charset=utf-8', ass: 'text/plain; charset=utf-8', ssa: 'text/plain; charset=utf-8',
+};
+function registerFileProtocol() {
+  protocol.handle('dmfile', async (req) => {
+    let file;
+    try {
+      const u = new URL(req.url);
+      file = decodeURIComponent(u.pathname);
+      if (process.platform === 'win32') file = (u.host ? u.host + ':' : '') + file.replace(/\//g, '\\');
+      else if (u.host) file = '/' + u.host + file;
+    } catch (_) { return new Response('bad url', { status: 400 }); }
+    let st;
+    try { st = fs.statSync(file); } catch (_) { return new Response('not found', { status: 404 }); }
+    const type = MIME[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream';
+    const range = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') || '');
+    const toWeb = (s) => new ReadableStream({
+      start(c) {
+        s.on('data', (d) => c.enqueue(new Uint8Array(d)));
+        s.on('end', () => c.close());
+        s.on('error', (e) => c.error(e));
+      },
+      cancel() { s.destroy(); },
+    });
+    const head = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+    if (range && (range[1] || range[2])) {
+      let start = range[1] ? Number(range[1]) : Math.max(0, st.size - Number(range[2]));
+      let end = range[1] && range[2] ? Number(range[2]) : st.size - 1;
+      end = Math.min(end, st.size - 1);
+      if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${st.size}` } });
+      return new Response(toWeb(fs.createReadStream(file, { start, end })), {
+        status: 206, headers: { ...head, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': String(end - start + 1) },
+      });
+    }
+    return new Response(toWeb(fs.createReadStream(file)), { status: 200, headers: { ...head, 'Content-Length': String(st.size) } });
+  });
+}
+function toDmUrl(file) {
+  const u = pathToFileURL(file).href; // file:///C:/a/b.mp4
+  return 'dmfile://' + u.slice('file:///'.length).replace(/^([A-Za-z]):/, '$1');
+}
+
+// ---------- 浏览器：广告拦截、视频检测、下载交给 DM、右键菜单 ----------
+function pageHostOf(details) {
+  try {
+    const wc = details.webContentsId != null ? webContents.fromId(details.webContentsId) : null;
+    return wc ? new URL(wc.getURL()).hostname : '';
+  } catch (_) { return ''; }
+}
+function adAllowed(host) {
+  return (settings.adAllow || []).some((h) => host === h || host.endsWith('.' + h));
+}
+const blockedCount = new Map(); // webContentsId -> 本页拦截数
+
+function setupBrowserSession() {
+  const ses = session.fromPartition(PARTITION);
+  ses.setPermissionRequestHandler((wc, perm, cb) => cb(['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(perm)));
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, cb) => {
+    if (details.resourceType !== 'mainFrame' && settings.adblock) {
+      const host = pageHostOf(details);
+      if (!adAllowed(host) && adblock.isAd(details.url, host)) {
+        blockedCount.set(details.webContentsId, (blockedCount.get(details.webContentsId) || 0) + 1);
+        return cb({ cancel: true });
+      }
+    }
+    cb({});
+  });
+  // 视频检测：按地址扩展名或返回的类型
+  ses.webRequest.onResponseStarted({ urls: ['http://*/*', 'https://*/*'] }, (d) => {
+    if (d.resourceType === 'mainFrame' || !win) return;
+    const ct = String((d.responseHeaders && (d.responseHeaders['content-type'] || d.responseHeaders['Content-Type']) || [''])[0]).toLowerCase();
+    const pathOnly = d.url.split(/[?#]/)[0];
+    const isSeg = /\.(ts|m4s|key)$/i.test(pathOnly) || /mp2t/.test(ct);
+    const isMedia = !isSeg && (/\.(m3u8|mp4|m4v|webm|flv|mkv|mov|mp3|m4a|aac|flac|ogg)$/i.test(pathOnly) || /mpegurl|^video\/(?!mp2t)|^audio\//.test(ct));
+    if (!isMedia) return;
+    const len = Number((d.responseHeaders && (d.responseHeaders['content-length'] || d.responseHeaders['Content-Length']) || ['0'])[0]);
+    if (!/mpegurl|m3u8/.test(ct + pathOnly) && len > 0 && len < 300 * 1024) return; // 太小的多半是广告或预览
+    let referer = '';
+    try { referer = webContents.fromId(d.webContentsId).getURL(); } catch (_) { /* ignore */ }
+    win.webContents.send('sniffed', { wcId: d.webContentsId, url: d.url, type: ct, size: len, referer });
+  });
+  // 下载：交给 DM（DM 没开会自动唤起）；不想用 DM 或 DM 不在时用自己保存
+  ses.on('will-download', (e, item, wc) => {
+    const url = item.getURL();
+    if (!settings.sendToDM || selfDownload.has(url)) {
+      selfDownload.delete(url);
+      item.setSaveDialogOptions({ title: '保存文件', defaultPath: path.join(app.getPath('downloads'), item.getFilename()) });
+      return;
+    }
+    e.preventDefault();
+    const referer = wc ? wc.getURL() : '';
+    sendToDM({ url, filename: item.getFilename(), referer, ses }).then((ok) => {
+      if (win) win.webContents.send('toast', ok ? `已交给 DM 下载：${item.getFilename()}` : 'DM 没有打开，改用 DM-player 自己下载');
+      if (!ok && wc) { selfDownload.add(url); wc.downloadURL(url); }
+    });
+  });
+}
+const selfDownload = new Set();
+
+// 交给 DM 下载：POST 到 DM 的本机端口（DM 只接受本机、带 X-IDW 标记的请求）
+function postToDM(body) {
+  return new Promise((resolve) => {
+    const data = Buffer.from(JSON.stringify(body));
+    const req = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', timeout: 2500, headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, 'X-IDW': '1' } }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.end(data);
+  });
+}
+async function sendToDM({ url, filename, referer, ses, kind }) {
+  let cookies = '';
+  try { cookies = (await (ses || session.fromPartition(PARTITION)).cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
+  const body = { urls: [url], filename: filename || '', referrer: referer || '', cookies, userAgent: session.fromPartition(PARTITION).getUserAgent(), kind: kind || '', source: kind ? 'video' : 'browser' };
+  if (await postToDM(body)) return true;
+  // DM 没在运行：用 dmdl:// 唤起，最多等 15 秒
+  try { await shell.openExternal('dmdl://launch'); } catch (_) { return false; }
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    if (await postToDM(body)) return true;
+  }
+  return false;
+}
+
+// 网页里的右键菜单、快捷键、新窗口
+app.on('web-contents-created', (_e, wc) => {
+  if (wc.getType() !== 'webview') return;
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (win && /^https?:/.test(url)) win.webContents.send('open-tab', url, disposition !== 'foreground-tab' && disposition !== 'new-window' ? 'background' : 'foreground');
+    return { action: 'deny' };
+  });
+  wc.on('did-start-navigation', (_ev, _u, inPage, isMain) => { if (isMain && !inPage) blockedCount.set(wc.id, 0); });
+  wc.on('dom-ready', () => {
+    const host = (() => { try { return new URL(wc.getURL()).hostname; } catch (_) { return ''; } })();
+    if (settings.adblock && !adAllowed(host)) wc.insertCSS(adblock.CSS).catch(() => {});
+  });
+  // 网页里按的快捷键（Ctrl+T、Ctrl+W、F5、F12…）交给浏览器外壳处理
+  wc.on('before-input-event', (ev, input) => {
+    if (input.type !== 'keyDown' || !win) return;
+    const k = input.key.toLowerCase();
+    const ctrl = input.control || input.meta;
+    const combo = (ctrl ? 'ctrl+' : '') + (input.shift ? 'shift+' : '') + (input.alt ? 'alt+' : '') + k;
+    const handled = ['ctrl+t', 'ctrl+w', 'ctrl+shift+t', 'ctrl+l', 'ctrl+f', 'ctrl+r', 'f5', 'ctrl+f5', 'f12', 'ctrl+tab', 'ctrl+shift+tab', 'alt+arrowleft', 'alt+arrowright',
+      'ctrl+h', 'ctrl+d', 'ctrl+=', 'ctrl++', 'ctrl+shift++', 'ctrl+-', 'ctrl+0', 'f11', 'ctrl+j', 'ctrl+n', 'escape', 'ctrl+o', 'ctrl+shift+b', 'f6', 'alt+home'];
+    if (handled.includes(combo) || (ctrl && /^[1-9]$/.test(k))) {
+      if (combo === 'escape') { win.webContents.send('shortcut', combo); return; } // Esc 也给网页（退出全屏等）
+      ev.preventDefault();
+      win.webContents.send('shortcut', combo);
+    }
+  });
+  wc.on('context-menu', (_ev, p) => {
+    const t = [];
+    const send = (...a) => win && win.webContents.send(...a);
+    if (p.linkURL) {
+      t.push({ label: '在新标签页中打开链接', click: () => send('open-tab', p.linkURL, 'background') });
+      t.push({ label: '复制链接地址', click: () => clipboard.writeText(p.linkURL) });
+      t.push({ label: '用 DM 下载链接', click: () => sendToDM({ url: p.linkURL, referer: wc.getURL() }).then((ok) => send('toast', ok ? '已交给 DM 下载' : '没能连上 DM')) });
+      if (MEDIA_EXT.test(p.linkURL.split(/[?#]/)[0])) t.push({ label: '用 DM-player 播放', click: () => send('play-url', { url: p.linkURL, referer: wc.getURL(), title: p.linkText }) });
+      t.push({ type: 'separator' });
+    }
+    if (p.mediaType === 'video' || p.mediaType === 'audio') {
+      if (/^https?:/.test(p.srcURL)) {
+        t.push({ label: '用 DM-player 播放此视频', click: () => send('play-url', { url: p.srcURL, referer: wc.getURL(), title: wc.getTitle() }) });
+        t.push({ label: '用 DM 下载此视频', click: () => sendToDM({ url: p.srcURL, referer: wc.getURL(), filename: wc.getTitle() + '.mp4', kind: 'file' }).then((ok) => send('toast', ok ? '已交给 DM 下载' : '没能连上 DM')) });
+      }
+      t.push({ label: '画中画', click: () => wc.executeJavaScript('(document.elementFromPoint(' + p.x + ',' + p.y + ')||{}).closest&&document.elementFromPoint(' + p.x + ',' + p.y + ').closest("video")?.requestPictureInPicture()', true).catch(() => {}) });
+      t.push({ type: 'separator' });
+    }
+    if (p.mediaType === 'image' && p.srcURL) {
+      t.push({ label: '在新标签页中打开图片', click: () => send('open-tab', p.srcURL, 'background') });
+      t.push({ label: '复制图片', click: () => wc.copyImageAt(p.x, p.y) });
+      t.push({ label: '复制图片地址', click: () => clipboard.writeText(p.srcURL) });
+      t.push({ label: '用 DM 下载图片', click: () => sendToDM({ url: p.srcURL, referer: wc.getURL() }).then((ok) => send('toast', ok ? '已交给 DM 下载' : '没能连上 DM')) });
+      t.push({ type: 'separator' });
+    }
+    if (p.selectionText) {
+      const s = p.selectionText.trim().slice(0, 60);
+      t.push({ label: '复制', role: 'copy' });
+      t.push({ label: `搜索“${s.length > 18 ? s.slice(0, 18) + '…' : s}”`, click: () => send('search', p.selectionText.trim()) });
+      t.push({ type: 'separator' });
+    }
+    if (p.isEditable) {
+      t.push({ label: '撤销', role: 'undo' }, { label: '剪切', role: 'cut' }, { label: '复制', role: 'copy' }, { label: '粘贴', role: 'paste' }, { label: '全选', role: 'selectAll' }, { type: 'separator' });
+    }
+    t.push({ label: '后退', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
+    t.push({ label: '前进', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
+    t.push({ label: '重新加载', click: () => wc.reload() });
+    t.push({ type: 'separator' });
+    t.push({ label: '打印…', click: () => wc.print() });
+    t.push({ label: '查看网页源代码', click: () => send('open-tab', 'view-source:' + wc.getURL(), 'foreground') });
+    t.push({ label: '检查', click: () => { wc.inspectElement(p.x, p.y); } });
+    Menu.buildFromTemplate(t).popup({ window: win });
+  });
+});
+
+// ---------- 给渲染进程用的接口 ----------
+function scanFolder(dir) {
+  const out = [];
+  const walk = (d, depth) => {
+    let list;
+    try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+    for (const f of list) {
+      const p = path.join(d, f.name);
+      if (f.isDirectory() && depth < 2) walk(p, depth + 1);
+      else if (f.isFile() && MEDIA_EXT.test(f.name)) out.push(p);
+    }
+  };
+  walk(dir, 0);
+  return out.sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+}
+function mediaInfo(file) {
+  let size = 0;
+  try { size = fs.statSync(file).size; } catch (_) { /* ignore */ }
+  return { path: file, url: toDmUrl(file), name: path.basename(file), size };
+}
+
+ipcMain.handle('open-dialog', async (_e, kind) => {
+  if (kind === 'folder') {
+    const r = await dialog.showOpenDialog(win, { title: '打开文件夹', properties: ['openDirectory'] });
+    return r.canceled ? [] : scanFolder(r.filePaths[0]).map(mediaInfo);
+  }
+  if (kind === 'subtitle') {
+    const r = await dialog.showOpenDialog(win, { title: '加载字幕', properties: ['openFile'], filters: [{ name: '字幕', extensions: ['srt', 'vtt', 'ass', 'ssa'] }] });
+    return r.canceled ? null : r.filePaths[0];
+  }
+  const r = await dialog.showOpenDialog(win, {
+    title: '打开视频 / 音频',
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: '视频和音频', extensions: ['mp4', 'm4v', 'mkv', 'webm', 'mov', 'ts', 'm2ts', 'flv', 'm3u8', 'avi', 'wmv', '3gp', 'mpg', 'mpeg', 'ogv', 'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus'] },
+      { name: '所有文件', extensions: ['*'] },
+    ],
+  });
+  return r.canceled ? [] : r.filePaths.map(mediaInfo);
+});
+// 打开一个文件时，把同一个文件夹里的其他视频也放进播放列表
+ipcMain.handle('expand-files', (_e, files) => {
+  const out = [];
+  for (const f of files) {
+    try {
+      if (fs.statSync(f).isDirectory()) { out.push(...scanFolder(f).map(mediaInfo)); continue; }
+    } catch (_) { continue; }
+    if (MEDIA_EXT.test(f)) out.push(mediaInfo(f));
+  }
+  return out;
+});
+ipcMain.handle('siblings', (_e, file) => {
+  try { return scanFolder(path.dirname(file)).filter((p) => path.dirname(p) === path.dirname(file)).map(mediaInfo); } catch (_) { return []; }
+});
+ipcMain.handle('read-subtitle', (_e, file) => {
+  try {
+    const buf = fs.readFileSync(file);
+    let text = buf.toString('utf8');
+    if (text.includes('\uFFFD')) { try { text = new TextDecoder('gbk').decode(buf); } catch (_) { /* 保持 utf8 */ } }
+    return { name: path.basename(file), text };
+  } catch (_) { return null; }
+});
+// 自动找同名字幕：a.mp4 → a.srt / a.zh.srt / a.chs.ass …
+ipcMain.handle('find-subtitle', (_e, file) => {
+  try {
+    const dir = path.dirname(file), base = path.basename(file, path.extname(file)).toLowerCase();
+    const cand = fs.readdirSync(dir).filter((f) => SUB_EXT.test(f) && f.toLowerCase().startsWith(base));
+    cand.sort((a, b) => (/(zh|chs|chi|cn|简)/i.test(b) ? 1 : 0) - (/(zh|chs|chi|cn|简)/i.test(a) ? 1 : 0));
+    return cand.length ? path.join(dir, cand[0]) : null;
+  } catch (_) { return null; }
+});
+ipcMain.handle('save-screenshot', (_e, dataUrl, name) => {
+  const dir = path.join(app.getPath('pictures'), 'DM-player');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${(name || 'screenshot').replace(/[<>:"/\\|?*]+/g, '_').slice(0, 80)}_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`);
+  fs.writeFileSync(file, Buffer.from(dataUrl.split(',')[1], 'base64'));
+  return file;
+});
+ipcMain.handle('show-item', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('open-external', (_e, url) => { if (/^(https?|dmdl):/.test(url)) shell.openExternal(url); });
+ipcMain.handle('settings', (_e, s) => { settings = { ...settings, ...s }; });
+ipcMain.handle('blocked-count', (_e, wcId) => blockedCount.get(wcId) || 0);
+ipcMain.handle('send-to-dm', (_e, o) => sendToDM(o || {}));
+ipcMain.handle('set-play-headers', (_e, url, headers) => { playHeaders.set(url, headers || {}); });
+ipcMain.handle('always-on-top', (_e, on) => { win.setAlwaysOnTop(!!on, 'floating'); return win.isAlwaysOnTop(); });
+ipcMain.handle('toggle-fullscreen', (_e, on) => { win.setFullScreen(on == null ? !win.isFullScreen() : !!on); return win.isFullScreen(); });
+ipcMain.handle('version', () => app.getVersion());
+ipcMain.handle('clear-browser-data', async (_e, what) => {
+  const ses = session.fromPartition(PARTITION);
+  if (what === 'cache') await ses.clearCache();
+  else await ses.clearStorageData();
+});
+ipcMain.handle('webview-zoom-menu', () => {});
+ipcMain.handle('popup-menu', (_e, items) => new Promise((resolve) => {
+  // 渲染进程传来的菜单（播放器右键菜单等）
+  const build = (list) => list.map((it) => it.type === 'separator' ? { type: 'separator' } : {
+    label: it.label, type: it.checked != null ? 'checkbox' : 'normal', checked: !!it.checked, enabled: it.enabled !== false,
+    submenu: it.submenu ? build(it.submenu) : undefined,
+    click: it.submenu ? undefined : () => resolve(it.id),
+  });
+  Menu.buildFromTemplate(build(items)).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
+}));
+
+// 播放网页视频：给播放器的请求带上来源页、Cookie（很多视频网站要求）
+function setupPlayHeaders() {
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => {
+    let h = null;
+    for (const [u, hd] of playHeaders) { if (d.url === u || d.url.startsWith(u.split('?')[0].replace(/[^/]*$/, ''))) { h = hd; break; } }
+    if (h) {
+      const rh = { ...d.requestHeaders };
+      if (h.referer) rh.Referer = h.referer;
+      if (h.cookie) rh.Cookie = h.cookie;
+      if (h.ua) rh['User-Agent'] = h.ua;
+      return cb({ requestHeaders: rh });
+    }
+    cb({});
+  });
+}
+ipcMain.handle('headers-for', async (_e, url, referer) => {
+  const ses = session.fromPartition(PARTITION);
+  let cookie = '';
+  try { cookie = (await ses.cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
+  return { referer, cookie, ua: ses.getUserAgent() };
+});
+
+app.on('second-instance', (_e, argv) => {
+  const files = filesFromArgs(argv);
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (files.length) win.webContents.send('open-files', files);
+  }
+});
+app.on('open-file', (e, f) => { e.preventDefault(); if (win) win.webContents.send('open-files', [f]); else pendingFiles.push(f); });
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  pendingFiles.push(...filesFromArgs(process.argv));
+  registerFileProtocol();
+  setupBrowserSession();
+  setupPlayHeaders();
+  createWindow();
+});
+app.on('window-all-closed', () => app.quit());
+
+module.exports = { toDmUrl, scanFolder };
+void nativeImage; void fileURLToPath;

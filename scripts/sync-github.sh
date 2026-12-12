@@ -11,11 +11,13 @@ git pull -q --depth 1 origin main || true
 mkdir -p release
 rm -f release/*.exe release/*.apk
 cp "$SRC/dist/DM-Setup-$VER.exe" "$SRC/dist/DM-$VER.apk" release/
+[ -f "$SRC/dist/DM-player-Setup-$VER.exe" ] && cp "$SRC/dist/DM-player-Setup-$VER.exe" release/
 cat > release/说明.md <<EOT
 # DM 安装包（$VER）
 
 - \`DM-Setup-$VER.exe\`：Windows 电脑版安装程序（含 Chrome / Edge 扩展）
 - \`DM-$VER.apk\`：安卓版（Android 7.0 及以上）
+- \`DM-player-Setup-$VER.exe\`：DM-player（DM 播放器），全能视频播放器 + 仿 Chrome 浏览器，单独安装
 
 点文件名进去，再点右上角的下载按钮（↓）即可下载。
 EOT

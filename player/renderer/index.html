@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' dmfile: blob: data:; img-src * data: blob: dmfile:; media-src * blob: data: dmfile:; connect-src * blob: data: dmfile:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:">
+<title>DM-player</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- 顶部：标签页（像 Chrome） -->
+<div id="titlebar">
+  <div id="tabs"></div>
+  <button id="newTab" class="newtab" title="新建标签页 (Ctrl+T)">+</button>
+  <div class="drag"></div>
+</div>
+
+<!-- 工具栏：后退 前进 刷新 主页 | 地址栏 ☆ | 视频 | 菜单 -->
+<div id="toolbar">
+  <button class="ib" id="btnBack" title="后退 (Alt+←)"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg></button>
+  <button class="ib" id="btnFwd" title="前进 (Alt+→)"><svg viewBox="0 0 24 24"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+  <button class="ib" id="btnReload" title="重新加载 (F5)"><svg viewBox="0 0 24 24"><path id="reloadPath" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z"/></svg></button>
+  <button class="ib" id="btnHome" title="主页 (Alt+Home)"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></button>
+  <div id="omnibox">
+    <span id="secure" title="连接信息"></span>
+    <input id="address" spellcheck="false" autocomplete="off" placeholder="在百度中搜索，或输入网址">
+    <span id="zoomBadge" hidden></span>
+    <button class="ib small" id="btnStar" title="为此标签页添加书签 (Ctrl+D)"><svg viewBox="0 0 24 24"><path id="starPath" d="M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z"/></svg></button>
+    <div id="suggest" hidden></div>
+  </div>
+  <button class="pillbtn" id="btnSniff" title="本页检测到的视频：用 DM-player 播放，或交给 DM 下载"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z"/></svg><span id="sniffCount"></span></button>
+  <button class="ib" id="btnShield" title="广告拦截"><svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5z"/></svg><span id="shieldCount"></span></button>
+  <button class="ib" id="btnMenu" title="自定义及控制 DM-player"><svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
+</div>
+<div id="bookmarksBar"></div>
+<div id="findBar" hidden>
+  <input id="findInput" placeholder="在网页中查找">
+  <span id="findCount"></span>
+  <button class="ib small" id="findPrev" title="上一个">▲</button>
+  <button class="ib small" id="findNext" title="下一个">▼</button>
+  <button class="ib small" id="findClose" title="关闭 (Esc)">✕</button>
+</div>
+
+<!-- 内容：播放器 / 网页 / 新标签页 / 历史 / 书签 / 设置 -->
+<div id="content">
+  <!-- 播放器 -->
+  <section id="playerPage" class="page">
+    <div id="stage">
+      <video id="video" preload="auto"></video>
+      <canvas id="viz" hidden></canvas>
+      <div id="audioCover" hidden><img src="assets/icon.png" alt=""><div id="audioTitle"></div></div>
+      <div id="subtitle"></div>
+      <div id="osd" hidden></div>
+      <div id="bigPlay" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+      <div id="spinner" hidden></div>
+      <!-- 没有视频时 -->
+      <div id="welcome">
+        <img src="assets/icon.png" alt="" class="logo">
+        <h1>DM-player</h1>
+        <p class="muted">把视频、音频或文件夹拖到这里，或者</p>
+        <div class="welcome-btns">
+          <button class="btn primary" id="wOpen">打开文件</button>
+          <button class="btn" id="wFolder">打开文件夹</button>
+          <button class="btn" id="wUrl">打开网址</button>
+        </div>
+        <div id="recentBox"><h3>最近播放</h3><div id="recentList"></div></div>
+      </div>
+      <!-- 控制栏 -->
+      <div id="controls">
+        <div id="seekWrap">
+          <div id="seekPreview" hidden><canvas id="thumb" width="192" height="108"></canvas><span id="seekTime"></span></div>
+          <div id="seekBar"><div id="buffered"></div><div id="played"></div><div id="abMarks"></div><div id="knob"></div></div>
+        </div>
+        <div class="row">
+          <button class="cb" id="cPrev" title="上一个 (PgUp)"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+          <button class="cb big" id="cPlay" title="播放 / 暂停 (空格)"><svg viewBox="0 0 24 24"><path id="playPath" d="M8 5v14l11-7z"/></svg></button>
+          <button class="cb" id="cNext" title="下一个 (PgDn)"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+          <button class="cb" id="cStop" title="停止"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+          <div class="vol">
+            <button class="cb" id="cMute" title="静音 (M)"><svg viewBox="0 0 24 24"><path id="volPath" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.47 4.47 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z"/></svg></button>
+            <input type="range" id="cVol" min="0" max="100" value="80" title="音量（滚轮也可以调）">
+          </div>
+          <span id="cTime">00:00 / 00:00</span>
+          <span class="grow"></span>
+          <button class="tb" id="cSpeed" title="播放速度 ([ ] 调整)">1.0x</button>
+          <button class="cb" id="cLoop" title="播放顺序"><svg viewBox="0 0 24 24"><path id="loopPath" d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg></button>
+          <button class="cb" id="cSub" title="字幕"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></svg></button>
+          <button class="cb" id="cAdjust" title="画面调节"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></button>
+          <button class="cb" id="cShot" title="截图 (S)"><svg viewBox="0 0 24 24"><path d="M12 15.2A3.2 3.2 0 1 0 12 8.8a3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3.17L15 2H9z"/></svg></button>
+          <button class="cb" id="cPip" title="画中画 (P)"><svg viewBox="0 0 24 24"><path d="M19 7h-8v6h8V7zm2-4H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H3V5h18v14z"/></svg></button>
+          <button class="cb" id="cTop" title="窗口置顶 (Ctrl+T)"><svg viewBox="0 0 24 24"><path d="M16 9V4h1V2H7v2h1v5l-2 2v2h5.2v7h1.6v-7H18v-2z"/></svg></button>
+          <button class="cb" id="cList" title="播放列表 (Ctrl+L)"><svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg></button>
+          <button class="cb" id="cFull" title="全屏 (F / 双击)"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <!-- 播放列表 -->
+    <aside id="playlist">
+      <div class="pl-head">
+        <b>播放列表</b><span id="plCount" class="muted"></span>
+        <span class="grow"></span>
+        <button class="ib small" id="plAdd" title="添加文件">＋</button>
+        <button class="ib small" id="plMore" title="更多">⋯</button>
+      </div>
+      <input id="plSearch" placeholder="搜索播放列表">
+      <div id="plItems"></div>
+    </aside>
+    <!-- 画面调节面板 -->
+    <div id="adjustPanel" class="panel" hidden>
+      <div class="panel-head"><b>画面调节</b><button class="ib small" id="adjClose">✕</button></div>
+      <label>亮度 <input type="range" id="aBright" min="50" max="200" value="100"></label>
+      <label>对比度 <input type="range" id="aContrast" min="50" max="200" value="100"></label>
+      <label>饱和度 <input type="range" id="aSat" min="0" max="250" value="100"></label>
+      <label>色调 <input type="range" id="aHue" min="-180" max="180" value="0"></label>
+      <div class="row-btns">
+        <button class="btn" data-ratio="">原始比例</button><button class="btn" data-ratio="16/9">16:9</button><button class="btn" data-ratio="4/3">4:3</button>
+        <button class="btn" data-ratio="fill">铺满</button><button class="btn" data-ratio="cover">裁剪铺满</button>
+      </div>
+      <div class="row-btns">
+        <button class="btn" id="aRotate">旋转 90°</button><button class="btn" id="aFlip">水平翻转</button>
+        <button class="btn" id="aZoomIn">放大</button><button class="btn" id="aZoomOut">缩小</button>
+      </div>
+      <button class="btn" id="aReset">全部恢复默认</button>
+    </div>
+  </section>
+</div>
+
+<div id="toast" hidden></div>
+<div id="modal" hidden><div class="modal-box"><h3 id="mTitle"></h3><div id="mBody"></div><div class="actions"><button class="btn" id="mCancel">取消</button><button class="btn primary" id="mOk">确定</button></div></div></div>
+
+<script src="vendor/hls.min.js"></script>
+<script src="vendor/mpegts.js"></script>
+<script src="util.js"></script>
+<script src="player.js"></script>
+<script src="browser.js"></script>
+</body>
+</html>

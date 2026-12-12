@@ -18,9 +18,13 @@
 - **右键菜单**：下载链接、视频、图片，下载选中区域 / 本页的所有文件链接
 - 分类筛选、搜索、批量添加、右键菜单、托盘常驻、完成通知、深色模式
 
+## DM-player（DM 播放器）
+
+全能视频播放器 + 仿 Chrome 浏览器，和 DM 是两个独立的软件，代码在 `player/`，说明见 [player/README.md](player/README.md)。
+
 ## 下载安装
 
-- 最新安装包在仓库的 `release/` 文件夹：`DM-Setup-版本号.exe`（电脑版）、`DM-版本号.apk`（安卓版）。
+- 最新安装包在仓库的 `release/` 文件夹：`DM-Setup-版本号.exe`（电脑版）、`DM-版本号.apk`（安卓版）、`DM-player-Setup-版本号.exe`（DM 播放器）。
 - 自己构建：`npm run release` 后在 `dist/` 里。
 - 安卓签名证书 `android/dm-release.jks` **没有上传到仓库**（防止被冒用签名）。构建安卓版前，请把自己保存的这个文件放回 `android/` 文件夹。
 

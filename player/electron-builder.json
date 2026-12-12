@@ -1,0 +1,9 @@
+{
+  "appId": "com.dm.player",
+  "productName": "DM-player",
+  "electronVersion": "39.8.10",
+  "directories": { "app": "player", "output": "dist/player" },
+  "files": ["**/*", "!build/**", "!electron-builder.json"],
+  "asar": true,
+  "win": { "target": "dir", "icon": "player/build/icon.ico" }
+}
