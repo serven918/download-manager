@@ -45,8 +45,16 @@ public final class Actions {
     public static void open(Activity a, Task t) {
         File f = new File(t.dir, t.filename);
         if (!f.exists()) { Toast.makeText(a, "文件已不在原来的位置，可能已被移动或删除", Toast.LENGTH_LONG).show(); return; }
+        Intent v = viewIntent(a, f);
+        // 找不到能打开这个类型的 App 时，退一步按大类（video/*）或任意类型（*/*）让用户自己选
+        if (v.resolveActivity(a.getPackageManager()) == null) {
+            String mime = FilesProvider.mimeOf(f.getName());
+            String wide = mime.contains("/") && !mime.startsWith("application/") ? mime.substring(0, mime.indexOf('/')) + "/*" : "*/*";
+            v.setDataAndType(v.getData(), wide);
+            if (v.resolveActivity(a.getPackageManager()) == null) v.setDataAndType(v.getData(), "*/*");
+        }
         try {
-            a.startActivity(Intent.createChooser(viewIntent(a, f), "打开 " + t.filename));
+            a.startActivity(Intent.createChooser(v, "打开 " + t.filename));
         } catch (Exception e) {
             Toast.makeText(a, "手机上没有能打开这种文件的 App", Toast.LENGTH_LONG).show();
         }

@@ -62,6 +62,12 @@ class Manager extends EventEmitter {
       this.settings.mediaTypesV2 = true;
       try { this.writeJson(this.settingsFile, this.settings); } catch (_) { /* 首次运行时目录可能还没写 */ }
     }
+    // 1.8.4：浏览器里点下载一律弹出新建任务窗口，去掉“直接开始”选项（老设置里开着的关掉）
+    if (!this.settings.promptAllV184) {
+      this.settings.silentBrowserAdd = false;
+      this.settings.promptAllV184 = true;
+      try { this.writeJson(this.settingsFile, this.settings); } catch (_) { /* ignore */ }
+    }
 
     this.tasks = this.readJson(this.tasksFile, []);
     for (const t of this.tasks) {

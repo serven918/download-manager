@@ -40,6 +40,12 @@ public final class Ui {
         return t;
     }
 
+    /** 白底 + 点按水波纹 */
+    public static android.graphics.drawable.Drawable ripple(Context c) {
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),
+                new android.graphics.drawable.ColorDrawable(0xFFFFFFFF), null);
+    }
+
     public static GradientDrawable round(int color, float radiusPx) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);

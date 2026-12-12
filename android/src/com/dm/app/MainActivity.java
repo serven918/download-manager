@@ -273,8 +273,13 @@ public final class MainActivity extends Activity implements TaskManager.Listener
                 h.del.setBackground(null);
                 h.del.setImageResource(R.drawable.ic_delete);
                 h.del.setContentDescription("删除");
+                // 行里的按钮默认会抢走焦点，导致点整行没反应：按钮不抢焦点，整行自己处理点击
+                h.action.setFocusable(false);
+                h.del.setFocusable(false);
                 row.addView(h.del, Ui.lp(Ui.dp(MainActivity.this, 40), Ui.dp(MainActivity.this, 44)));
                 LinearLayout wrap = Ui.col(MainActivity.this);
+                wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                h.row = row;
                 wrap.addView(row);
                 wrap.addView(Ui.divider(MainActivity.this));
                 convert = wrap;
@@ -293,6 +298,10 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             h.action.setOnClickListener(v -> Actions.primary(MainActivity.this, t));
             h.action.setOnLongClickListener(v -> { Actions.menu(MainActivity.this, t); return true; });
             h.del.setOnClickListener(v -> Actions.delete(MainActivity.this, java.util.Collections.singletonList(t)));
+            // 点整行：已完成 → 打开文件；其他 → 开始 / 暂停。长按：更多操作
+            h.row.setOnClickListener(v -> Actions.primary(MainActivity.this, t));
+            h.row.setOnLongClickListener(v -> { Actions.menu(MainActivity.this, t); return true; });
+            h.row.setBackground(Ui.ripple(MainActivity.this));
             return convert;
         }
     }
@@ -319,6 +328,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         TextView name, info;
         ProgressBar bar;
         ImageButton action, del;
+        LinearLayout row;
     }
 
     // ---------- 权限、更新内容 ----------

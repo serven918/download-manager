@@ -45,6 +45,7 @@ const site = http.createServer((req, res) => {
       <img id="pic" src="/img/photo.png" style="position:absolute;left:840px;top:60px;width:240px;height:180px">
       <p style="margin:12px">
         <a id="zip" href="/files/setup.zip">setup.zip</a> ·
+        <a id="rawexe" href="/raw/main/release/DM-Setup-1.8.3.exe">查看原始数据</a> ·
         <a href="/files/manual.pdf">manual.pdf</a> ·
         <a href="/about.html">关于我们</a> ·
         <a id="song" href="/music/track01.mp3">晴天</a> ·
@@ -97,6 +98,15 @@ const site = http.createServer((req, res) => {
     let s = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n';
     for (let i = 0; i < 100; i++) s += '#EXTINF:6,\nseg' + i + '.ts\n';
     return res.end(s + '#EXT-X-ENDLIST\n');
+  }
+  if (u.startsWith('/raw/')) {
+    // 像 GitHub 的“查看原始数据”：跳转到另一个域名的临时地址
+    res.writeHead(302, { Location: 'http://localhost:18080/objects' + u.slice(4) + '?token=abc' });
+    return res.end();
+  }
+  if (u.startsWith('/objects/')) {
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': BIG.length });
+    return res.end(BIG);
   }
   if (u.startsWith('/files/')) {
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Length': BIG.length });
@@ -184,6 +194,15 @@ const site = http.createServer((req, res) => {
   const chromeDl = await sw.evaluate(() => new Promise((r) => chrome.downloads.search({}, r)));
   assert(!chromeDl.some((d) => d.url.endsWith('setup.zip') && d.state !== 'interrupted'), '浏览器下载没有被取消');
   console.log('✓ 点击下载链接：浏览器下载被取消，转交给 DM');
+
+  // 3b. 跳转到别的域名后才下载的 exe（GitHub“查看原始数据”）
+  received.length = 0;
+  await page.click('#rawexe');
+  for (let i = 0; i < 20 && !received.some((r) => r.urls && /DM-Setup-1\.8\.3\.exe/.test(r.urls[0])); i++) await sleep(250);
+  const rawGot = received.find((r) => r.urls && /DM-Setup-1\.8\.3\.exe/.test(r.urls[0]));
+  const rawDl = await sw.evaluate(() => new Promise((r) => chrome.downloads.search({}, r)));
+  assert(rawGot && !rawDl.some((d) => /Setup/.test(d.finalUrl) && d.state === 'complete'), '跳转后下载的 exe 没有被接管');
+  console.log('✓ 点“查看原始数据”这类跳转到别的域名再下载的 exe：同样转交给 DM');
 
   // 4. Alt+点击不接管
   received.length = 0;

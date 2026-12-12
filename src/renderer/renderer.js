@@ -594,7 +594,6 @@ function openSettings() {
   $('#sSchedOn').checked = s.schedule.enabled;
   $('#sSchedStart').value = s.schedule.start;
   $('#sSchedStop').value = s.schedule.stop;
-  $('#sSilent').checked = s.silentBrowserAdd;
   $('#sPort').textContent = s.extensionPort;
   renderExtState();
   // 每次打开设置都从“常规”开始
@@ -627,7 +626,6 @@ $('#settingsForm').addEventListener('submit', async () => {
     clipboardAction: $('#sClipAuto').checked ? 'auto' : 'prompt',
     clipboardSmart: $('#sClipSmart').checked,
     fileTypes: $('#sTypes').value.trim(),
-    silentBrowserAdd: $('#sSilent').checked,
     schedule: { enabled: $('#sSchedOn').checked, start: $('#sSchedStart').value || '02:00', stop: $('#sSchedStop').value || '07:00' },
   });
   renderStatus();

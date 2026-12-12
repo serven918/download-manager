@@ -223,13 +223,13 @@ app.whenReady().then(async () => {
   const after = await js(`(async () => (await window.idw.details('${doneId}')))()`);
   check(after.url.endsWith('id=43') && after.state === 'done' && fs.existsSync(path.join(dlDir, '2026年第四季度报告.pdf')), `修改地址后重新下载完成（新地址 …${after.url.slice(-14)}，状态：${after.state}）`);
 
-  // 4c. 开了“直接开始”，浏览器交来的 .mp3 仍然弹窗
-  await js(`window.idw.setSettings({ silentBrowserAdd: true })`);
+  // 4c. 浏览器交来的 .mp3 弹窗（旧设置里开着“直接开始”也会被关掉）
+  await js(`window.idw.setSettings({ silentBrowserAdd: false })`);
   const abody = JSON.stringify({ urls: ['http://127.0.0.1:18998/files/song.mp3'], filename: '晴天.mp3', source: 'browser' });
   await new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', headers: { Origin: 'chrome-extension://abc', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); }); rq.end(abody); });
   await sleep(1200);
   const adlg = await addState();
-  check(adlg.open && adlg.name === '晴天' && adlg.ext === '.mp3', '开了“直接开始”时，浏览器交来的音频仍弹出新建窗口确认');
+  check(adlg.open && adlg.name === '晴天' && adlg.ext === '.mp3', '浏览器交来的音频弹出新建窗口确认');
   addWin().close();
   await sleep(400);
 
@@ -238,16 +238,21 @@ app.whenReady().then(async () => {
   await post({ urls: ['http://127.0.0.1:18998/files/cat.png'], filename: 'cat.png', source: 'capture' });
   await sleep(1200);
   const idlg = await addState();
-  check(idlg.open && idlg.ext === '.png', '开了“直接开始”时，浏览器里下载图片仍弹出新建任务窗口');
+  check(idlg.open && idlg.ext === '.png', '浏览器里下载图片弹出新建任务窗口');
   addWin().close();
   await sleep(400);
   const before = (await js(`window.idw.list()`)).length;
   await post({ urls: ['http://127.0.0.1:18998/files/silent-tiny.zip'], filename: 'silent-tiny.zip', source: 'capture' });
   await sleep(1200);
   const sAdd = await addState();
+  check(sAdd.open && /silent-tiny\.zip$/.test(sAdd.urls), '浏览器里点下载普通文件（.zip，例如 GitHub“查看原始数据”）也弹出新建任务窗口');
+  const noSilentOpt = await js(`!document.getElementById('sSilent')`);
+  check(noSilentOpt, '设置里已经没有“直接开始、不弹窗”的选项');
+  // 在新建窗口里点“开始下载”
+  await addWin().webContents.executeJavaScript(`setTimeout(() => document.getElementById('addNow').click(), 50); true`).catch(() => {});
+  await sleep(800);
   const afterList = await js(`window.idw.list()`);
-  check(!sAdd.open && afterList.length === before + 1 && afterList.some((t) => t.filename === 'silent-tiny.zip'), '开了“直接开始”时，自动接管的普通文件（.zip）直接开始，不弹窗');
-  await js(`window.idw.setSettings({ silentBrowserAdd: false })`);
+  check(afterList.length === before + 1 && afterList.some((t) => t.filename === 'silent-tiny.zip'), '在新建窗口点“开始下载”后任务加入列表');
 
   // 4c1b. 清除已完成：询问是否删除文件
   bringMain();

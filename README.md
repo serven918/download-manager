@@ -20,7 +20,8 @@
 
 ## 下载安装
 
-- 电脑版：`DM-Setup-版本号.exe`；安卓版：`DM-版本号.apk`。用 `npm run release` 构建后在 `dist/` 里。
+- 最新安装包在仓库的 `release/` 文件夹：`DM-Setup-版本号.exe`（电脑版）、`DM-版本号.apk`（安卓版）。
+- 自己构建：`npm run release` 后在 `dist/` 里。
 - 安卓签名证书 `android/dm-release.jks` **没有上传到仓库**（防止被冒用签名）。构建安卓版前，请把自己保存的这个文件放回 `android/` 文件夹。
 
 ## 运行（开发模式）

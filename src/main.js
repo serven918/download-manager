@@ -530,7 +530,7 @@ function startExtensionServer() {
           const kind = d.kind === 'hls' || d.kind === 'dash' ? d.kind : undefined;
           const filename = urls.length === 1 || kind === 'dash' ? String(d.filename || '').slice(0, 200) : '';
           const payload = { urls, filename, headers, size: d.fileSize || -1, kind, source: d.source || 'browser' };
-          // 视频、音频（含视频流）、图片一律弹出新建窗口确认，其余按设置
+          // 浏览器里的下载一律弹出新建任务窗口确认（silentBrowserAdd 只留给自动化测试，界面上已没有这个选项）
           const MEDIA = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob|m3u8|mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b|jpe?g|png|gif|webp|bmp|svg|ico|tiff?|avif|heic)(\?|#|$)/i;
           const isMedia = /^image\//i.test(payload.mime || '') || payload.source === 'video' || payload.source === 'links' || kind === 'hls' || kind === 'dash' || MEDIA.test(filename || '') || urls.some((u) => { try { return MEDIA.test(new URL(u).pathname); } catch (_) { return false; } });
           if (manager.settings.silentBrowserAdd && payload.source === 'capture' && !isMedia) {

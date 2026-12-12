@@ -15,7 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'idw-real-'));
 const userData = path.join(tmp, 'user');
 fs.mkdirSync(path.join(userData, 'data'), { recursive: true });
 // 浏览器交来的下载直接开始，方便检查任务列表
-fs.writeFileSync(path.join(userData, 'data', 'settings.json'), JSON.stringify({ silentBrowserAdd: true, downloadDir: path.join(tmp, 'dl'), lastSeenVersion: '9.9.9' }));
+fs.writeFileSync(path.join(userData, 'data', 'settings.json'), JSON.stringify({ silentBrowserAdd: true, promptAllV184: true, downloadDir: path.join(tmp, 'dl'), lastSeenVersion: '9.9.9' }));
 
 // 测试网站
 const BIG = Buffer.alloc(3 * 1024 * 1024, 1);

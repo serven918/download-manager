@@ -9,3 +9,5 @@
 - 软件名：Download Manager，缩写 DM（原名 IDW）。界面上醒目处用全名，空间小的地方用 DM。
 - 安卓版在 `android/`，和电脑版共用版本号与 CHANGELOG；发布脚本会一起打包 APK。安卓签名证书 `android/dm-release.jks` 不能更换。
 - 测试：`npm test`（引擎、HLS、地址识别）；`node test/dash.test.js`（需要 ffmpeg）；浏览器扩展 `test/extension.test.js`；真实联调 `test/real-e2e.test.js`；界面 `test/ui-features.js`；安卓引擎 `android/test/EngineTest.java`
+- **每次发布后都要把全部更新上传到 GitHub**（仓库 `serven918/download-manager`，私有）：代码同步到仓库，`release/` 文件夹换成最新的 exe 和 apk（只保留最新版），提交说明写版本号和更新内容。签名证书 `*.jks` 不上传。
+
