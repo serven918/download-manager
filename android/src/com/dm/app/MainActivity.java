@@ -70,6 +70,12 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         subtitle = Ui.text(this, "Download Manager", 12, 0xCCFFFFFF, false);
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
+        ImageButton browser = new ImageButton(this);
+        browser.setImageResource(R.drawable.ic_web);
+        browser.setBackground(null);
+        browser.setContentDescription("DM 浏览器");
+        browser.setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class)));
+        bar.addView(browser, Ui.lp(Ui.dp(this, 48), Ui.dp(this, 48)));
         ImageButton more = new ImageButton(this);
         more.setImageResource(R.drawable.ic_more);
         more.setBackground(null);
@@ -127,6 +133,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         PopupMenu p = new PopupMenu(this, anchor);
         p.getMenu().add("全部开始");
         p.getMenu().add("全部暂停");
+        p.getMenu().add("DM 浏览器");
         p.getMenu().add("删除任务…");
         p.getMenu().add("清除已完成");
         p.getMenu().add("设置");
@@ -136,6 +143,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             String t = item.getTitle().toString();
             if (t.equals("全部开始")) { m.startAll(); DmApp.get().ensureService(); }
             else if (t.equals("全部暂停")) Actions.bg(m::pauseAll);
+            else if (t.equals("DM 浏览器")) startActivity(new Intent(this, BrowserActivity.class));
             else if (t.equals("删除任务…")) Actions.deletePick(this, shown);
             else if (t.equals("清除已完成")) Actions.clearCompleted(this);
             else if (t.equals("设置")) startActivity(new Intent(this, SettingsActivity.class));

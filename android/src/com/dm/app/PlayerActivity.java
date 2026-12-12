@@ -1,0 +1,545 @@
+package com.dm.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.PlaybackParams;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.VideoView;
+import com.dm.downloader.R;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * DM 专用播放器：播放下载好的视频 / 音频，或浏览器里嗅探到的视频地址。
+ * 手势：左右滑动快进快退；按住屏幕倍速快进（松开恢复）；左边上下滑调亮度、右边上下滑调音量；
+ * 双击暂停 / 播放；单击显示 / 隐藏控制栏。还有倍速、锁屏、旋转、上一个 / 下一个、记住播放位置。
+ */
+public final class PlayerActivity extends Activity {
+    public static final String EXTRA_PATH = "path";        // 本地文件
+    public static final String EXTRA_URL = "url";          // 网络地址
+    public static final String EXTRA_TITLE = "title";
+    public static final String EXTRA_HEADERS = "headers";  // Bundle：网络地址需要的请求头
+    public static final String EXTRA_PLAYLIST = "playlist"; // 同一列表里的其他文件（上一个 / 下一个）
+
+    private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f};
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private VideoView video;
+    private MediaPlayer mp;
+    private View controls, topBar, bottomBar;
+    private ImageButton playBtn, lockBtn, prevBtn, nextBtn;
+    private TextView title, timeCur, timeAll, hint, speedBtn, audioCover;
+    private SeekBar seek;
+    private boolean locked, prepared, userSeeking;
+    private float speed = 1f;
+    private ArrayList<String> playlist = new ArrayList<>();
+    private int index = -1;
+    private String curKey; // 记住播放位置用
+    private SharedPreferences prefs;
+    private AudioManager audio;
+
+    // 手势状态
+    private int gesture; // 0 无，1 快进快退，2 亮度，3 音量
+    private float downX, downY;
+    private int seekBase, seekTarget;
+    private float brightBase;
+    private int volBase;
+    private boolean longPressing;
+    private float speedBeforeHold = 1f;
+
+    public static void playFile(Context c, File f, ArrayList<String> playlist) {
+        Intent i = new Intent(c, PlayerActivity.class).putExtra(EXTRA_PATH, f.getAbsolutePath());
+        if (playlist != null) i.putStringArrayListExtra(EXTRA_PLAYLIST, playlist);
+        c.startActivity(i);
+    }
+
+    public static void playUrl(Context c, String url, String title, Map<String, String> headers) {
+        Bundle b = new Bundle();
+        if (headers != null) for (Map.Entry<String, String> e : headers.entrySet()) if (e.getValue() != null) b.putString(e.getKey(), e.getValue());
+        c.startActivity(new Intent(c, PlayerActivity.class).putExtra(EXTRA_URL, url).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_HEADERS, b));
+    }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("player", MODE_PRIVATE);
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        speed = prefs.getFloat("speed", 1f);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        immersive();
+        build();
+        Intent it = getIntent();
+        ArrayList<String> pl = it.getStringArrayListExtra(EXTRA_PLAYLIST);
+        if (pl != null) playlist = pl;
+        String path = it.getStringExtra(EXTRA_PATH);
+        if (path != null) {
+            index = playlist.indexOf(path);
+            if (index < 0) { playlist.add(0, path); index = 0; }
+            openFile(path);
+        } else {
+            String url = it.getStringExtra(EXTRA_URL);
+            Bundle hb = it.getBundleExtra(EXTRA_HEADERS);
+            Map<String, String> headers = new HashMap<>();
+            if (hb != null) for (String k : hb.keySet()) headers.put(k, hb.getString(k));
+            openUrl(url, it.getStringExtra(EXTRA_TITLE), headers);
+        }
+    }
+
+    // ---------- 界面 ----------
+    private void build() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+
+        video = new VideoView(this);
+        root.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+
+        audioCover = Ui.text(this, "", 18, Color.WHITE, true);
+        audioCover.setGravity(Gravity.CENTER);
+        audioCover.setPadding(Ui.dp(this, 32), 0, Ui.dp(this, 32), 0);
+        audioCover.setVisibility(View.GONE);
+        root.addView(audioCover, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+
+        // 手势层（覆盖整个画面）
+        View touch = new View(this);
+        root.addView(touch, new FrameLayout.LayoutParams(-1, -1));
+        GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { return true; }
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) { toggleControls(); return true; }
+            @Override public boolean onDoubleTap(MotionEvent e) { if (!locked) togglePlay(); return true; }
+            @Override public void onLongPress(MotionEvent e) { if (!locked && gesture == 0) startHoldSpeed(); }
+        });
+        touch.setOnTouchListener((v, e) -> { gd.onTouchEvent(e); onTouch(e, v.getWidth(), v.getHeight()); return true; });
+
+        // 中间提示（快进到哪、亮度、音量、倍速）
+        hint = Ui.text(this, "", 16, Color.WHITE, true);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 10));
+        hint.setBackground(Ui.round(0x99000000, Ui.dp(this, 10)));
+        hint.setVisibility(View.GONE);
+        root.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        // 控制栏
+        FrameLayout ctl = new FrameLayout(this);
+        controls = ctl;
+
+        LinearLayout top = Ui.row(this);
+        top.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 18));
+        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xAA000000, 0x00000000}));
+        top.addView(icon(R.drawable.ic_pl_back, v -> finish()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
+        title = Ui.text(this, "", 15, Color.WHITE, true);
+        title.setSingleLine();
+        title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        top.addView(title, Ui.lp(0, -2, 1));
+        speedBtn = Ui.text(this, "", 14, Color.WHITE, true);
+        speedBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        speedBtn.setOnClickListener(v -> chooseSpeed());
+        top.addView(speedBtn);
+        top.addView(icon(R.drawable.ic_pl_rotate, v -> rotate()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
+        topBar = top;
+        ctl.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        LinearLayout bottom = Ui.col(this);
+        bottom.setPadding(Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 8));
+        bottom.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xAA000000, 0x00000000}));
+        LinearLayout seekRow = Ui.row(this);
+        timeCur = Ui.text(this, "00:00", 12, Color.WHITE, false);
+        timeAll = Ui.text(this, "00:00", 12, Color.WHITE, false);
+        seek = new SeekBar(this);
+        seek.setMax(1000);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (fromUser && prepared) timeCur.setText(fmt((long) video.getDuration() * p / 1000));
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) { userSeeking = true; keepControls(); }
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                userSeeking = false;
+                if (prepared) video.seekTo((int) ((long) video.getDuration() * s.getProgress() / 1000));
+                autoHide();
+            }
+        });
+        seekRow.addView(timeCur);
+        seekRow.addView(seek, Ui.lp(0, -2, 1));
+        seekRow.addView(timeAll);
+        bottom.addView(seekRow);
+        LinearLayout btns = Ui.row(this);
+        btns.setGravity(Gravity.CENTER);
+        prevBtn = icon(R.drawable.ic_pl_prev, v -> playAt(index - 1));
+        playBtn = icon(R.drawable.ic_pl_pause, v -> togglePlay());
+        nextBtn = icon(R.drawable.ic_pl_next, v -> playAt(index + 1));
+        btns.addView(prevBtn, Ui.lp(Ui.dp(this, 52), Ui.dp(this, 48)));
+        btns.addView(playBtn, Ui.margins(Ui.lp(Ui.dp(this, 60), Ui.dp(this, 52)), this, 18, 0, 18, 0));
+        btns.addView(nextBtn, Ui.lp(Ui.dp(this, 52), Ui.dp(this, 48)));
+        bottom.addView(btns);
+        bottomBar = bottom;
+        ctl.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        root.addView(ctl, new FrameLayout.LayoutParams(-1, -1));
+
+        // 锁屏按钮（锁住后只显示它）
+        lockBtn = icon(R.drawable.ic_pl_unlock, v -> setLocked(!locked));
+        lockBtn.setBackground(Ui.round(0x66000000, Ui.dp(this, 22)));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44), Gravity.START | Gravity.CENTER_VERTICAL);
+        lp.leftMargin = Ui.dp(this, 16);
+        root.addView(lockBtn, lp);
+
+        // 触摸穿透：控制栏空白处交给手势层
+        ctl.setClickable(false);
+
+        setContentView(root);
+        updateSpeedText();
+
+        video.setOnPreparedListener(p -> {
+            mp = p;
+            prepared = true;
+            int w = p.getVideoWidth(), hh = p.getVideoHeight();
+            audioCover.setVisibility(w == 0 ? View.VISIBLE : View.GONE);
+            if (w > 0 && hh > 0 && getRequestedOrientation() == ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                setRequestedOrientation(w >= hh ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            }
+            timeAll.setText(fmt(video.getDuration()));
+            int pos = curKey == null ? 0 : prefs.getInt("pos:" + curKey, 0);
+            if (pos > 5000 && video.getDuration() > 0 && pos < video.getDuration() - 5000) {
+                video.seekTo(pos);
+                Toast.makeText(this, "已从上次的位置 " + fmt(pos) + " 继续播放", Toast.LENGTH_SHORT).show();
+            }
+            video.start();
+            applySpeed(speed);
+            playBtn.setImageResource(R.drawable.ic_pl_pause);
+            showControls();
+        });
+        video.setOnCompletionListener(p -> {
+            if (curKey != null) prefs.edit().remove("pos:" + curKey).apply();
+            playBtn.setImageResource(R.drawable.ic_pl_play);
+            if (index >= 0 && index + 1 < playlist.size()) playAt(index + 1);
+            else showControls();
+        });
+        video.setOnErrorListener((p, what, extra) -> {
+            prepared = false;
+            new AlertDialog.Builder(this)
+                    .setTitle("无法播放")
+                    .setMessage("DM 播放器不支持这个文件的格式或编码。要用手机上的其他应用打开吗？")
+                    .setNegativeButton("关闭", (d, w) -> finish())
+                    .setPositiveButton("用其他应用打开", (d, w) -> { openExternal(); finish(); })
+                    .setCancelable(false)
+                    .show();
+            return true;
+        });
+        h.post(tick);
+    }
+
+    private ImageButton icon(int res, View.OnClickListener l) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(res);
+        b.setBackground(null);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    // ---------- 播放 ----------
+    private void openFile(String path) {
+        File f = new File(path);
+        prepared = false;
+        curKey = path;
+        title.setText(f.getName());
+        audioCover.setText("♪\n\n" + f.getName());
+        video.setVideoURI(Uri.fromFile(f));
+        prevBtn.setAlpha(index > 0 ? 1f : 0.35f);
+        nextBtn.setAlpha(index >= 0 && index + 1 < playlist.size() ? 1f : 0.35f);
+    }
+
+    private void openUrl(String url, String t, Map<String, String> headers) {
+        prepared = false;
+        curKey = url != null ? url.replaceAll("[?#].*$", "") : null;
+        String name = t != null && !t.isEmpty() ? t : com.dm.core.Util.nameFromUrl(url);
+        title.setText(name == null ? "网络视频" : name);
+        audioCover.setText("♪\n\n" + title.getText());
+        prevBtn.setVisibility(View.GONE);
+        nextBtn.setVisibility(View.GONE);
+        video.setVideoURI(Uri.parse(url), headers);
+    }
+
+    private void playAt(int i) {
+        if (i < 0 || i >= playlist.size()) { Toast.makeText(this, i < 0 ? "已经是第一个了" : "已经是最后一个了", Toast.LENGTH_SHORT).show(); return; }
+        savePos();
+        index = i;
+        video.stopPlayback();
+        openFile(playlist.get(i));
+    }
+
+    private void togglePlay() {
+        if (!prepared) return;
+        if (video.isPlaying()) { video.pause(); playBtn.setImageResource(R.drawable.ic_pl_play); showControls(); }
+        else { video.start(); applySpeed(speed); playBtn.setImageResource(R.drawable.ic_pl_pause); autoHide(); }
+    }
+
+    private void applySpeed(float s) {
+        if (mp == null) return;
+        try {
+            boolean playing = video.isPlaying();
+            PlaybackParams p = mp.getPlaybackParams();
+            p.setSpeed(s);
+            mp.setPlaybackParams(p); // 暂停时设置会自动开始播放，所以下面再暂停回去
+            if (!playing) mp.pause();
+        } catch (Exception ignored) { }
+    }
+
+    private void chooseSpeed() {
+        String[] names = new String[SPEEDS.length];
+        int cur = 2;
+        for (int i = 0; i < SPEEDS.length; i++) { names[i] = fmtSpeed(SPEEDS[i]) + "倍"; if (SPEEDS[i] == speed) cur = i; }
+        new AlertDialog.Builder(this).setTitle("播放速度")
+                .setSingleChoiceItems(names, cur, (d, w) -> {
+                    speed = SPEEDS[w];
+                    prefs.edit().putFloat("speed", speed).apply();
+                    applySpeed(speed);
+                    updateSpeedText();
+                    flash(fmtSpeed(speed) + " 倍速");
+                    d.dismiss();
+                }).show();
+    }
+
+    private void updateSpeedText() { speedBtn.setText(speed == 1f ? "倍速" : fmtSpeed(speed) + "x"); }
+
+    private static String fmtSpeed(float s) {
+        return s == (int) s ? String.valueOf((int) s) : String.valueOf(s);
+    }
+
+    /** 按住屏幕：临时倍速快进（当前速度的 2 倍，至少 2 倍、最多 3 倍），松开恢复 */
+    private void startHoldSpeed() {
+        if (!prepared || !video.isPlaying()) return;
+        longPressing = true;
+        speedBeforeHold = speed;
+        float s = Math.min(3f, Math.max(2f, speed * 2));
+        applySpeed(s);
+        hint.setText("▶▶  " + fmtSpeed(s) + " 倍速快进中");
+        hint.setVisibility(View.VISIBLE);
+        hideControls();
+    }
+
+    private void stopHoldSpeed() {
+        if (!longPressing) return;
+        longPressing = false;
+        applySpeed(speedBeforeHold);
+        hint.setVisibility(View.GONE);
+    }
+
+    // ---------- 手势 ----------
+    private void onTouch(MotionEvent e, int w, int hh) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = e.getX();
+                downY = e.getY();
+                gesture = 0;
+                break;
+            case MotionEvent.ACTION_MOVE: {
+                if (locked || longPressing || !prepared) break;
+                float dx = e.getX() - downX, dy = e.getY() - downY;
+                int slop = Ui.dp(this, 18);
+                if (gesture == 0) {
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) { gesture = 1; seekBase = video.getCurrentPosition(); }
+                    else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                        if (downX < w / 2f) {
+                            gesture = 2;
+                            float cur = getWindow().getAttributes().screenBrightness;
+                            brightBase = cur >= 0 ? cur : 0.5f;
+                        } else {
+                            gesture = 3;
+                            volBase = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+                        }
+                    }
+                }
+                if (gesture == 1) {
+                    int dur = video.getDuration();
+                    // 滑满一屏 = 90 秒（短视频按时长比例，最少能滑完整个视频）
+                    int range = dur > 0 ? Math.min(Math.max(dur, 1), 90_000) : 90_000;
+                    seekTarget = Math.max(0, Math.min(dur > 0 ? dur : Integer.MAX_VALUE, seekBase + (int) (dx / w * range)));
+                    int diff = (seekTarget - seekBase) / 1000;
+                    hint.setText((diff >= 0 ? "▶▶ +" : "◀◀ ") + diff + " 秒\n" + fmt(seekTarget) + " / " + fmt(dur));
+                    hint.setVisibility(View.VISIBLE);
+                } else if (gesture == 2) {
+                    float v = Math.max(0.01f, Math.min(1f, brightBase - dy / hh));
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.screenBrightness = v;
+                    getWindow().setAttributes(lp);
+                    hint.setText("☀ 亮度 " + Math.round(v * 100) + "%");
+                    hint.setVisibility(View.VISIBLE);
+                } else if (gesture == 3) {
+                    int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    int v = Math.max(0, Math.min(max, volBase + Math.round(-dy / hh * max * 1.2f)));
+                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0);
+                    hint.setText("🔊 音量 " + Math.round(v * 100f / max) + "%");
+                    hint.setVisibility(View.VISIBLE);
+                }
+                break;
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (gesture == 1 && prepared) video.seekTo(seekTarget);
+                if (gesture != 0) hint.setVisibility(View.GONE);
+                gesture = 0;
+                stopHoldSpeed();
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void flash(String text) {
+        hint.setText(text);
+        hint.setVisibility(View.VISIBLE);
+        h.removeCallbacks(hideHint);
+        h.postDelayed(hideHint, 1200);
+    }
+
+    private final Runnable hideHint = () -> { if (!longPressing && gesture == 0) hint.setVisibility(View.GONE); };
+
+    // ---------- 控制栏显示 / 隐藏、锁屏 ----------
+    private final Runnable hideRun = this::hideControls;
+
+    private void toggleControls() {
+        if (locked) { lockBtn.setVisibility(lockBtn.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); autoHide(); return; }
+        if (controls.getVisibility() == View.VISIBLE) hideControls(); else showControls();
+    }
+
+    private void showControls() {
+        if (locked) return;
+        controls.setVisibility(View.VISIBLE);
+        lockBtn.setVisibility(View.VISIBLE);
+        autoHide();
+    }
+
+    private void keepControls() { h.removeCallbacks(hideRun); }
+
+    private void autoHide() {
+        h.removeCallbacks(hideRun);
+        h.postDelayed(hideRun, 3500);
+    }
+
+    private void hideControls() {
+        if (userSeeking || (prepared && !video.isPlaying() && !locked)) return;
+        controls.setVisibility(View.GONE);
+        lockBtn.setVisibility(View.GONE);
+        immersive();
+    }
+
+    private void setLocked(boolean on) {
+        locked = on;
+        lockBtn.setImageResource(on ? R.drawable.ic_pl_lock : R.drawable.ic_pl_unlock);
+        controls.setVisibility(on ? View.GONE : View.VISIBLE);
+        flash(on ? "已锁定，点锁图标解锁" : "已解锁");
+        autoHide();
+    }
+
+    private void rotate() {
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        setRequestedOrientation(land ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void immersive() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) immersive();
+    }
+
+    // 进度刷新
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (prepared && !userSeeking) {
+                int dur = video.getDuration(), pos = video.getCurrentPosition();
+                if (dur > 0) seek.setProgress((int) ((long) pos * 1000 / dur));
+                seek.setSecondaryProgress(video.getBufferPercentage() * 10);
+                timeCur.setText(fmt(pos));
+                timeAll.setText(fmt(dur));
+            }
+            h.postDelayed(this, 500);
+        }
+    };
+
+    static String fmt(long ms) {
+        if (ms < 0) ms = 0;
+        long s = ms / 1000, hh = s / 3600, m = s % 3600 / 60, sec = s % 60;
+        return hh > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", hh, m, sec) : String.format(Locale.ROOT, "%02d:%02d", m, sec);
+    }
+
+    private void savePos() {
+        if (curKey != null && prepared) {
+            int pos = video.getCurrentPosition(), dur = video.getDuration();
+            if (pos > 5000 && dur > 0 && pos < dur - 5000) prefs.edit().putInt("pos:" + curKey, pos).apply();
+        }
+    }
+
+    private void openExternal() {
+        String path = getIntent().getStringExtra(EXTRA_PATH);
+        if (index >= 0 && index < playlist.size()) path = playlist.get(index);
+        try {
+            if (path != null) startActivity(Intent.createChooser(Actions.viewIntent(this, new File(path)), "打开方式"));
+            else startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(getIntent().getStringExtra(EXTRA_URL)), "video/*"));
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        savePos();
+        if (prepared && video.isPlaying()) { video.pause(); playBtn.setImageResource(R.drawable.ic_pl_play); }
+    }
+
+    @Override
+    protected void onDestroy() {
+        h.removeCallbacksAndMessages(null);
+        video.stopPlayback();
+        super.onDestroy();
+    }
+
+    /** 列表里所有已下载完成的音视频（播放器“上一个 / 下一个”用），按列表顺序 */
+    static ArrayList<String> mediaPlaylist(List<com.dm.core.Task> tasks) {
+        ArrayList<String> out = new ArrayList<>();
+        for (com.dm.core.Task t : tasks) {
+            if (!com.dm.core.Task.DONE.equals(t.state)) continue;
+            File f = new File(t.dir, t.filename);
+            if (isMedia(f.getName()) && f.exists()) out.add(f.getAbsolutePath());
+        }
+        return out;
+    }
+
+    static boolean isMedia(String name) {
+        String e = com.dm.core.Util.extOf(name);
+        return e.matches("mp4|m4v|mkv|webm|3gp|ts|m2ts|mov|avi|flv|mpg|mpeg|mp3|m4a|aac|flac|wav|ogg|oga|opus|amr|m4b");
+    }
+
+    @SuppressWarnings("unused")
+    private static void unused(ViewGroup g) { }
+}

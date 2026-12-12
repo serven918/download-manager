@@ -39,6 +39,7 @@ public final class AddActivity extends Activity {
     private String kind;
     private int seq;
     private boolean replacingUrl;
+    private String pendingName;
     private String pageTitle;   // 从网页里找到视频时，用网页标题命名
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, String> headers = new LinkedHashMap<>();
@@ -145,6 +146,16 @@ public final class AddActivity extends Activity {
             list.addAll(Util.findUrls(text));
             if (src == null && Intent.ACTION_SEND.equals(intent.getAction())) src = "share";
         }
+        // DM 浏览器交过来的：网站 Cookie、来源页、浏览器标识（需要登录的下载也能下）、建议的文件名
+        Bundle hb = intent.getBundleExtra("headers");
+        if (hb != null) { headers.clear(); for (String k : hb.keySet()) if (hb.getString(k) != null) headers.put(k, hb.getString(k)); }
+        String fname = intent.getStringExtra("filename");
+        if (fname != null && list.size() == 1 && !fname.trim().isEmpty()) {
+            String cleaned = Util.sanitize(fname.trim());
+            String subj = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+            if (subj != null && !subj.trim().isEmpty() && PlayerActivity.isMedia(cleaned)) cleaned = Util.sanitize(subj.trim()) + "." + Util.extOf(cleaned);
+            pendingName = cleaned;
+        }
         String cur = urls.getText().toString().trim();
         if (!cur.isEmpty() && !list.isEmpty()) {
             for (String u : list) if (!cur.contains(u)) cur += "\n" + u;
@@ -157,7 +168,8 @@ public final class AddActivity extends Activity {
                 nameTouched = true;
             }
         }
-        source.setText("update".equals(src) ? "DM 新版本安装包，下载完成后点它安装" : "share".equals(src) ? "来自分享" : "clipboard".equals(src) ? "来自剪贴板" : "open".equals(src) ? "来自其他 App" : "");
+        if (pendingName != null) { setName(pendingName); nameTouched = true; pendingName = null; }
+        source.setText("browser".equals(src) ? "来自 DM 浏览器" : "update".equals(src) ? "DM 新版本安装包，下载完成后点它安装" : "share".equals(src) ? "来自分享" : "clipboard".equals(src) ? "来自剪贴板" : "open".equals(src) ? "来自其他 App" : "");
         if (list.isEmpty()) urls.requestFocus();
         onUrlsChanged();
     }

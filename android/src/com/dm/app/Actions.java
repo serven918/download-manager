@@ -42,7 +42,19 @@ public final class Actions {
         return i;
     }
 
+    /** 打开下载好的文件：视频、音频用 DM 播放器，其他文件交给手机上的应用 */
     public static void open(Activity a, Task t) {
+        File f = new File(t.dir, t.filename);
+        if (!f.exists()) { Toast.makeText(a, "文件已不在原来的位置，可能已被移动或删除", Toast.LENGTH_LONG).show(); return; }
+        if (PlayerActivity.isMedia(f.getName())) {
+            PlayerActivity.playFile(a, f, PlayerActivity.mediaPlaylist(m().list()));
+            return;
+        }
+        openExternal(a, t);
+    }
+
+    /** 用手机上的其他应用打开 */
+    public static void openExternal(Activity a, Task t) {
         File f = new File(t.dir, t.filename);
         if (!f.exists()) { Toast.makeText(a, "文件已不在原来的位置，可能已被移动或删除", Toast.LENGTH_LONG).show(); return; }
         Intent v = viewIntent(a, f);
@@ -87,7 +99,12 @@ public final class Actions {
         List<String> items = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         if (Task.DONE.equals(t.state)) {
-            items.add("打开文件"); acts.add(() -> open(a, t));
+            if (PlayerActivity.isMedia(t.filename)) {
+                items.add("用 DM 播放器播放"); acts.add(() -> open(a, t));
+                items.add("用其他应用打开"); acts.add(() -> openExternal(a, t));
+            } else {
+                items.add("打开文件"); acts.add(() -> open(a, t));
+            }
             items.add("分享文件"); acts.add(() -> share(a, t));
         } else if (Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state)) {
             items.add("暂停"); acts.add(() -> primary(a, t));

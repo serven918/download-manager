@@ -115,7 +115,10 @@ public final class DownloadService extends Service implements TaskManager.Listen
         main.post(() -> {
             if (m.flag("notifyOnComplete")) {
                 File f = new File(t.dir, t.filename);
-                Intent view = Actions.viewIntent(this, f);
+                // 视频、音频：点通知用 DM 播放器播放；其他文件交给手机上的应用
+                Intent view = PlayerActivity.isMedia(f.getName())
+                        ? new Intent(this, PlayerActivity.class).putExtra(PlayerActivity.EXTRA_PATH, f.getAbsolutePath()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        : Actions.viewIntent(this, f);
                 PendingIntent pi = PendingIntent.getActivity(this, t.id.hashCode(), view, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 Notification n = builder(DmApp.CH_DONE)
                         .setContentTitle("下载完成")

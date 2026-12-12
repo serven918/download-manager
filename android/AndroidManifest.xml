@@ -152,6 +152,21 @@
 
         <activity android:name="com.dm.app.SettingsActivity" android:exported="false" android:label="设置" />
         <activity android:name="com.dm.app.HelpActivity" android:exported="false" android:label="使用说明" />
+        <!-- DM 播放器：旋转屏幕时不重新加载，继续播放 -->
+        <activity
+            android:name="com.dm.app.PlayerActivity"
+            android:exported="false"
+            android:label="DM 播放器"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- DM 浏览器 -->
+        <activity
+            android:name="com.dm.app.BrowserActivity"
+            android:exported="false"
+            android:label="DM 浏览器"
+            android:theme="@style/AppTheme"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name="com.dm.app.DownloadService"
