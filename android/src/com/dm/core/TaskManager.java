@@ -1,0 +1,465 @@
+package com.dm.core;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/** 任务队列、并发数、限速、测速、保存进度（和电脑版 manager.js 同样的规则）。不依赖安卓，可以在电脑上测试。 */
+public final class TaskManager {
+    public interface Listener {
+        void onUpdate();
+        void onCompleted(Task t);
+        void onFailed(Task t);
+    }
+
+    private final File tasksFile;
+    private final File settingsFile;
+    public final Map<String, Object> settings = new LinkedHashMap<>();
+    private final List<Task> tasks = new ArrayList<>(); // 新的在前
+    private final Map<String, Engine> active = new HashMap<>();
+    private final Map<String, long[]> samples = new HashMap<>(); // id -> {bytes, time}
+    private final Throttle limiter = new Throttle(0);
+    private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private volatile boolean closing;
+    private volatile boolean dirty;
+    private final Thread ticker;
+
+    public TaskManager(File dataDir, String defaultDir) {
+        dataDir.mkdirs();
+        tasksFile = new File(dataDir, "tasks.json");
+        settingsFile = new File(dataDir, "settings.json");
+        settings.put("downloadDir", defaultDir);
+        settings.put("threads", 8L);
+        settings.put("maxConcurrent", 3L);
+        settings.put("speedLimitKB", 0L);
+        settings.put("clipboardDetect", true);
+        settings.put("allowExtChange", false);
+        settings.put("deleteFilesDefault", false);
+        settings.put("notifyOnComplete", true);
+        settings.put("lastSeenVersion", "");
+        Map<String, Object> saved = readMap(settingsFile);
+        if (saved != null) settings.putAll(saved);
+        limiter.setRate(num("speedLimitKB") * 1024);
+        Object list = readAny(tasksFile);
+        if (list instanceof List) {
+            for (Object o : (List<?>) list) {
+                try {
+                    @SuppressWarnings("unchecked") Task t = Task.fromMap((Map<String, Object>) o);
+                    if (Task.DOWNLOADING.equals(t.state)) t.state = Task.QUEUED;
+                    // 旧版本下载的没有扩展名的文件：按内容补上扩展名
+                    if (Task.DONE.equals(t.state) && Util.extOf(t.filename).isEmpty()) {
+                        File old = new File(t.dir, t.filename);
+                        String e = old.exists() ? Util.extFromMagic(old) : "";
+                        if (!e.isEmpty()) {
+                            String nn = Util.uniqueName(new File(t.dir), t.filename + "." + e, null);
+                            if (old.renameTo(new File(t.dir, nn))) { t.filename = nn; dirty = true; }
+                        }
+                    }
+                    tasks.add(t);
+                } catch (Exception ignored) { }
+            }
+        }
+        ticker = new Thread(this::tickLoop, "dm-tick");
+        ticker.setDaemon(true);
+        ticker.start();
+        pump();
+    }
+
+    // ---------- 设置 ----------
+    public long num(String k) {
+        Object v = settings.get(k);
+        return v instanceof Number ? ((Number) v).longValue() : 0;
+    }
+
+    public boolean flag(String k) { return Boolean.TRUE.equals(settings.get(k)); }
+
+    public String str(String k) {
+        Object v = settings.get(k);
+        return v == null ? "" : v.toString();
+    }
+
+    public synchronized void updateSettings(Map<String, Object> patch) {
+        settings.putAll(patch);
+        settings.put("threads", Math.max(1, Math.min(32, num("threads"))));
+        settings.put("maxConcurrent", Math.max(1, Math.min(10, num("maxConcurrent"))));
+        settings.put("speedLimitKB", Math.max(0, num("speedLimitKB")));
+        limiter.setRate(num("speedLimitKB") * 1024);
+        writeFile(settingsFile, Json.write(settings));
+        pump();
+        fire();
+    }
+
+    // ---------- 任务 ----------
+    public synchronized List<Task> list() { return new ArrayList<>(tasks); }
+
+    public synchronized Task find(String id) {
+        for (Task t : tasks) if (t.id.equals(id)) return t;
+        return null;
+    }
+
+    private Set<String> reserved(Task except) {
+        Set<String> s = new HashSet<>();
+        for (Task t : tasks) if (t != except && !Task.DONE.equals(t.state)) s.add(new File(t.dir, t.filename).getAbsolutePath().toLowerCase(Locale.ROOT));
+        return s;
+    }
+
+    public synchronized Task add(String url, String filename, String dir, int threads, Map<String, String> headers, String kind, boolean start) {
+        if (url == null || !url.matches("(?i)^https?://\\S+$")) throw new IllegalArgumentException("只支持 http / https 链接");
+        Task t = new Task();
+        t.id = UUID.randomUUID().toString();
+        t.url = url;
+        t.dir = dir == null || dir.isEmpty() ? str("downloadDir") : dir;
+        String name = filename != null && !filename.trim().isEmpty() ? filename : Util.nameFromUrl(url);
+        t.filename = Util.sanitize(name == null ? "download" : name);
+        t.userFilename = filename != null && !filename.trim().isEmpty();
+        t.threads = threads > 0 ? threads : (int) num("threads");
+        if (headers != null) t.headers.putAll(headers);
+        t.kind = "hls".equals(kind) || url.matches("(?i).*\\.m3u8([?#].*)?$") ? "hls" : "file";
+        if ("hls".equals(t.kind)) t.filename = t.filename.replaceAll("(?i)\\.(m3u8|m3u|ts|mp4)$", "") + ".ts";
+        t.state = start ? Task.QUEUED : Task.PAUSED;
+        t.createdAt = System.currentTimeMillis();
+        t.filename = Util.uniqueName(new File(t.dir), t.filename, reserved(null));
+        tasks.add(0, t);
+        dirty = true;
+        save();
+        pump();
+        fire();
+        return t;
+    }
+
+    public synchronized void start(List<String> ids) {
+        for (String id : ids) {
+            Task t = find(id);
+            if (t != null && (Task.PAUSED.equals(t.state) || Task.ERROR.equals(t.state))) { t.state = Task.QUEUED; t.error = ""; }
+        }
+        dirty = true;
+        pump();
+        fire();
+    }
+
+    public void pause(List<String> ids) {
+        List<Engine> stops = new ArrayList<>();
+        synchronized (this) {
+            for (String id : ids) {
+                Task t = find(id);
+                if (t == null) continue;
+                if (Task.QUEUED.equals(t.state)) t.state = Task.PAUSED;
+                Engine e = active.get(id);
+                if (e != null) { t.pauseTo = Task.PAUSED; stops.add(e); }
+            }
+        }
+        for (Engine e : stops) e.stop();
+        waitStopped(ids);
+        dirty = true;
+        fire();
+    }
+
+    private void waitStopped(List<String> ids) {
+        for (int i = 0; i < 200; i++) {
+            boolean any = false;
+            synchronized (this) { for (String id : ids) if (active.containsKey(id)) any = true; }
+            if (!any) return;
+            Util.sleep(50);
+        }
+    }
+
+    public void startAll() {
+        List<String> ids = new ArrayList<>();
+        for (Task t : list()) if (!Task.DONE.equals(t.state)) ids.add(t.id);
+        start(ids);
+    }
+
+    public void pauseAll() {
+        List<String> ids = new ArrayList<>();
+        for (Task t : list()) if (Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state)) ids.add(t.id);
+        pause(ids);
+    }
+
+    public void remove(List<String> ids, boolean deleteFiles) {
+        pause(ids);
+        synchronized (this) {
+            for (String id : ids) {
+                Task t = find(id);
+                if (t == null) continue;
+                new File(t.dir, t.filename + ".dm").delete();
+                HlsDownloader.deleteDir(new File(t.dir, t.filename + ".dm.parts"));
+                if (deleteFiles && Task.DONE.equals(t.state)) new File(t.dir, t.filename).delete();
+                tasks.remove(t);
+            }
+            dirty = true;
+            save();
+        }
+        fire();
+    }
+
+    public synchronized void clearCompleted() { clearCompleted(false); }
+
+    /** 清除已完成；deleteFiles = true 时同时删除磁盘上的文件 */
+    public synchronized void clearCompleted(boolean deleteFiles) {
+        if (deleteFiles) {
+            for (Task t : tasks) if (Task.DONE.equals(t.state)) new File(t.dir, t.filename).delete();
+        }
+        tasks.removeIf(t -> Task.DONE.equals(t.state));
+        dirty = true;
+        save();
+        fire();
+    }
+
+    /** 重命名：已完成的改磁盘上的文件；没完成的连临时文件一起改 */
+    public synchronized void rename(String id, String newName) throws IOException {
+        Task t = find(id);
+        if (t == null) throw new IOException("任务不存在");
+        if (newName == null || newName.trim().isEmpty()) throw new IOException("文件名不能为空");
+        String name = Util.sanitize(newName.trim());
+        if (name.equals(t.filename)) return;
+        if (active.containsKey(id)) throw new IOException("正在下载的任务请先暂停，再重命名");
+        File target = new File(t.dir, name);
+        if (target.exists() || new File(t.dir, name + ".dm").exists() || reserved(t).contains(target.getAbsolutePath().toLowerCase(Locale.ROOT))) {
+            throw new IOException("该文件夹里已经有同名文件");
+        }
+        if (Task.DONE.equals(t.state)) {
+            File old = new File(t.dir, t.filename);
+            if (old.exists() && !old.renameTo(target)) throw new IOException("重命名失败");
+        } else {
+            for (String suffix : new String[]{".dm", ".dm.parts"}) {
+                File old = new File(t.dir, t.filename + suffix);
+                if (old.exists()) old.renameTo(new File(t.dir, name + suffix));
+            }
+        }
+        t.filename = name;
+        t.userFilename = true;
+        dirty = true;
+        save();
+        fire();
+    }
+
+    public synchronized void setUrl(String id, String url) throws IOException {
+        Task t = find(id);
+        if (t == null) throw new IOException("任务不存在");
+        url = url == null ? "" : url.trim();
+        if (!url.matches("(?i)^https?://\\S+$")) throw new IOException("下载地址必须以 http:// 或 https:// 开头");
+        if (url.equals(t.url)) return;
+        if (active.containsKey(id)) throw new IOException("正在下载的任务请先暂停，再修改地址");
+        t.url = url;
+        t.finalUrl = null;
+        if (url.matches("(?i).*\\.m3u8([?#].*)?$")) t.kind = "hls";
+        dirty = true;
+        save();
+        fire();
+    }
+
+    /** 重新下载：清空进度从头开始 */
+    public void restart(String id, boolean deleteFile) {
+        pause(java.util.Collections.singletonList(id));
+        synchronized (this) {
+            Task t = find(id);
+            if (t == null) return;
+            new File(t.dir, t.filename + ".dm").delete();
+            HlsDownloader.deleteDir(new File(t.dir, t.filename + ".dm.parts"));
+            File fin = new File(t.dir, t.filename);
+            if (Task.DONE.equals(t.state) && fin.exists()) {
+                if (deleteFile) fin.delete();
+                else t.filename = Util.uniqueName(new File(t.dir), t.filename, reserved(t));
+            }
+            t.state = Task.QUEUED;
+            t.segments.clear();
+            t.downloaded = 0;
+            t.size = -1;
+            t.finalUrl = null;
+            t.resumable = null;
+            t.error = "";
+            t.completedAt = 0;
+            t.hlsTotal = 0;
+            t.hlsDone = 0;
+            dirty = true;
+            save();
+            pump();
+        }
+        fire();
+    }
+
+    // ---------- 调度 ----------
+    private synchronized void pump() {
+        if (closing) return;
+        int running = active.size();
+        for (int i = tasks.size() - 1; i >= 0 && running < num("maxConcurrent"); i--) {
+            Task t = tasks.get(i);
+            if (Task.QUEUED.equals(t.state) && !active.containsKey(t.id)) {
+                launch(t);
+                running++;
+            }
+        }
+    }
+
+    private void launch(final Task t) {
+        t.state = Task.DOWNLOADING;
+        t.error = "";
+        t.pauseTo = null;
+        Engine.Listener named = task -> {
+            synchronized (TaskManager.this) {
+                task.filename = Util.uniqueName(new File(task.dir), task.filename, reserved(task));
+                dirty = true;
+            }
+        };
+        final Engine e = "hls".equals(t.kind) ? new HlsDownloader(t, limiter, named) : new FileDownloader(t, limiter, named);
+        active.put(t.id, e);
+        samples.put(t.id, new long[]{t.downloaded, System.currentTimeMillis()});
+        Thread th = new Thread(() -> {
+            String result = null;
+            Exception err = null;
+            try {
+                result = e.run();
+            } catch (Exception ex) {
+                err = ex;
+            }
+            boolean completed = false, failedNow = false;
+            synchronized (TaskManager.this) {
+                if (err instanceof FileDownloader.IsHls) {
+                    // 链接其实是 m3u8 视频流：换引擎重来
+                    t.kind = "hls";
+                    t.segments.clear();
+                    t.filename = t.filename.replaceAll("(?i)\\.(m3u8|m3u|ts|mp4)$", "") + ".ts";
+                    t.state = Task.QUEUED;
+                } else if (err != null) {
+                    t.state = Task.ERROR;
+                    t.error = Http.friendly(err);
+                    failedNow = true;
+                } else if ("done".equals(result)) {
+                    t.state = Task.DONE;
+                    t.completedAt = System.currentTimeMillis();
+                    completed = true;
+                } else {
+                    t.state = t.pauseTo != null ? t.pauseTo : Task.PAUSED;
+                }
+                t.pauseTo = null;
+                t.speed = 0;
+                t.eta = -1;
+                t.activeConnections = 0;
+                active.remove(t.id);
+                dirty = true;
+                save();
+                pump();
+            }
+            for (Listener l : listeners) {
+                if (completed) l.onCompleted(t);
+                if (failedNow) l.onFailed(t);
+            }
+            fire();
+        }, "dm-task");
+        th.start();
+    }
+
+    private void tickLoop() {
+        long lastSave = 0;
+        while (true) {
+            Util.sleep(500);
+            boolean anyActive;
+            synchronized (this) {
+                long now = System.currentTimeMillis();
+                for (String id : active.keySet()) {
+                    Task t = find(id);
+                    if (t == null) continue;
+                    long[] s = samples.get(id);
+                    if (s == null) s = new long[]{t.downloaded, now};
+                    double dt = (now - s[1]) / 1000.0;
+                    if (dt > 0) {
+                        double inst = Math.max(0, (t.downloaded - s[0]) / dt);
+                        t.speed = t.speed > 0 ? t.speed * 0.7 + inst * 0.3 : inst;
+                        long total = t.displaySize();
+                        t.eta = total > 0 && t.speed > 1 ? Math.max(0, total - t.downloaded) / t.speed : -1;
+                    }
+                    samples.put(id, new long[]{t.downloaded, now});
+                }
+                anyActive = !active.isEmpty();
+                if ((anyActive || dirty) && now - lastSave > 2000) {
+                    save();
+                    lastSave = now;
+                }
+            }
+            if (anyActive) fire();
+        }
+    }
+
+    public synchronized boolean isBusy() {
+        if (!active.isEmpty()) return true;
+        for (Task t : tasks) if (Task.QUEUED.equals(t.state)) return true;
+        return false;
+    }
+
+    public synchronized double totalSpeed() {
+        double s = 0;
+        for (String id : active.keySet()) { Task t = find(id); if (t != null) s += t.speed; }
+        return s;
+    }
+
+    public void addListener(Listener l) { listeners.add(l); }
+    public void removeListener(Listener l) { listeners.remove(l); }
+
+    private void fire() { for (Listener l : listeners) l.onUpdate(); }
+
+    public synchronized void save() {
+        dirty = false;
+        List<Object> out = new ArrayList<>();
+        for (Task t : tasks) out.add(t.toMap());
+        writeFile(tasksFile, Json.write(out));
+    }
+
+    /** 退出前：暂停正在下载的任务，下次打开自动继续 */
+    public void shutdown() {
+        List<String> ids = new ArrayList<>();
+        List<Engine> stops = new ArrayList<>();
+        synchronized (this) {
+            closing = true;
+            for (Map.Entry<String, Engine> e : active.entrySet()) {
+                Task t = find(e.getKey());
+                if (t != null) t.pauseTo = Task.QUEUED;
+                ids.add(e.getKey());
+                stops.add(e.getValue());
+            }
+        }
+        for (Engine e : stops) e.stop();
+        waitStopped(ids);
+        save();
+    }
+
+    // ---------- 文件 ----------
+    private static void writeFile(File f, String s) {
+        try {
+            File tmp = new File(f.getPath() + ".tmp");
+            try (OutputStream os = new FileOutputStream(tmp)) { os.write(s.getBytes(StandardCharsets.UTF_8)); }
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
+        } catch (IOException ignored) { }
+    }
+
+    private static Object readAny(File f) {
+        try {
+            if (!f.exists()) return null;
+            byte[] b = new byte[(int) f.length()];
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                int off = 0, n;
+                while (off < b.length && (n = in.read(b, off, b.length - off)) > 0) off += n;
+            }
+            return Json.parse(new String(b, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> readMap(File f) {
+        Object o = readAny(f);
+        return o instanceof Map ? (Map<String, Object>) o : null;
+    }
+}

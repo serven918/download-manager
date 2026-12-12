@@ -1,0 +1,355 @@
+package com.dm.app;
+
+import com.dm.downloader.R;
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.PopupMenu;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import com.dm.core.Task;
+import com.dm.core.TaskManager;
+import com.dm.core.Util;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 主界面：任务列表。点一下：打开 / 暂停 / 开始；长按或点右边按钮：更多操作。 */
+public final class MainActivity extends Activity implements TaskManager.Listener {
+    static String ignoreClip = "";
+    private static String lastOfferedClip = "";
+    private TaskManager m;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final List<Task> shown = new ArrayList<>();
+    private String filter = "all";
+    private Adapter adapter;
+    private TextView subtitle, empty;
+    private final List<TextView> tabs = new ArrayList<>();
+    private boolean pending;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        m = DmApp.get().manager();
+        build();
+        askPermissions();
+        showNews();
+    }
+
+    private void build() {
+        FrameLayout root = new FrameLayout(this);
+        LinearLayout page = Ui.col(this);
+        root.addView(page, new FrameLayout.LayoutParams(-1, -1));
+
+        // 顶栏
+        LinearLayout bar = Ui.topBar(this, "");
+        bar.removeAllViews();
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        bar.addView(logo, Ui.margins(Ui.lp(Ui.dp(this, 32), Ui.dp(this, 32)), this, 0, 0, 10, 0));
+        LinearLayout titles = Ui.col(this);
+        titles.addView(Ui.text(this, "DM", 20, Color.WHITE, true));
+        subtitle = Ui.text(this, "Download Manager", 12, 0xCCFFFFFF, false);
+        titles.addView(subtitle);
+        bar.addView(titles, Ui.lp(0, -2, 1));
+        ImageButton more = new ImageButton(this);
+        more.setImageResource(R.drawable.ic_more);
+        more.setBackground(null);
+        more.setOnClickListener(this::showMenu);
+        bar.addView(more, Ui.lp(Ui.dp(this, 48), Ui.dp(this, 48)));
+        page.addView(bar);
+
+        // 筛选
+        LinearLayout tabBar = Ui.row(this);
+        tabBar.setBackgroundColor(Color.WHITE);
+        tabBar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+        String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}};
+        for (String[] f : fs) {
+            TextView t = Ui.text(this, f[1], 14, Ui.TEXT, false);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+            t.setTag(f[0]);
+            t.setOnClickListener(v -> { filter = (String) v.getTag(); render(); });
+            tabs.add(t);
+            tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
+        }
+        page.addView(tabBar);
+        page.addView(Ui.divider(this));
+
+        // 列表
+        FrameLayout listBox = new FrameLayout(this);
+        ListView lv = new ListView(this);
+        lv.setDivider(null);
+        lv.setClipToPadding(false);
+        lv.setPadding(0, 0, 0, Ui.dp(this, 88));
+        adapter = new Adapter();
+        lv.setAdapter(adapter);
+        lv.setOnItemClickListener((p, v, pos, id) -> Actions.primary(this, shown.get(pos)));
+        lv.setOnItemLongClickListener((p, v, pos, id) -> { Actions.menu(this, shown.get(pos)); return true; });
+        listBox.addView(lv, new FrameLayout.LayoutParams(-1, -1));
+        empty = Ui.text(this, "还没有下载任务\n\n点右下角的 ＋ 新建任务\n或者在浏览器里把链接“分享”给 DM\n复制下载地址后打开 DM 也会提示", 15, Ui.MUTED, false);
+        empty.setGravity(Gravity.CENTER);
+        empty.setLineSpacing(0, 1.2f);
+        listBox.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+        page.addView(listBox, Ui.lp(-1, 0, 1));
+
+        // 新建按钮
+        ImageButton fab = new ImageButton(this);
+        fab.setImageResource(R.drawable.ic_add);
+        fab.setBackground(Ui.round(Ui.ACCENT, Ui.dp(this, 28)));
+        fab.setElevation(Ui.dp(this, 6));
+        fab.setOnClickListener(v -> startActivity(new Intent(this, AddActivity.class)));
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.BOTTOM | Gravity.END);
+        flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, 24));
+        root.addView(fab, flp);
+        setContentView(root);
+    }
+
+    private void showMenu(View anchor) {
+        PopupMenu p = new PopupMenu(this, anchor);
+        p.getMenu().add("全部开始");
+        p.getMenu().add("全部暂停");
+        p.getMenu().add("删除任务…");
+        p.getMenu().add("清除已完成");
+        p.getMenu().add("设置");
+        p.getMenu().add("使用说明");
+        p.getMenu().add("版本更新内容");
+        p.setOnMenuItemClickListener(item -> {
+            String t = item.getTitle().toString();
+            if (t.equals("全部开始")) { m.startAll(); DmApp.get().ensureService(); }
+            else if (t.equals("全部暂停")) Actions.bg(m::pauseAll);
+            else if (t.equals("删除任务…")) Actions.deletePick(this, shown);
+            else if (t.equals("清除已完成")) Actions.clearCompleted(this);
+            else if (t.equals("设置")) startActivity(new Intent(this, SettingsActivity.class));
+            else if (t.equals("使用说明")) startActivity(new Intent(this, HelpActivity.class));
+            else startActivity(new Intent(this, HelpActivity.class).putExtra("section", "changelog"));
+            return true;
+        });
+        p.show();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        m.addListener(this);
+        DmApp.get().ensureService();
+        render();
+    }
+
+    @Override
+    protected void onStop() {
+        m.removeListener(this);
+        super.onStop();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) main.postDelayed(this::checkClipboard, 300); // 安卓 10 起只有拿到焦点时才能读剪贴板
+    }
+
+    /** 打开 DM 时，剪贴板里有下载地址就问要不要新建任务 */
+    private void checkClipboard() {
+        if (!m.flag("clipboardDetect") || isFinishing()) return;
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return;
+            CharSequence cs = clip.getItemAt(0).coerceToText(this);
+            String text = cs == null ? "" : cs.toString();
+            if (text.isEmpty() || text.equals(lastOfferedClip) || text.equals(ignoreClip)) return;
+            List<String> urls = new ArrayList<>();
+            for (String u : Util.findUrls(text)) {
+                if (!Util.looksDownloadable(u)) continue;
+                boolean exists = false;
+                for (Task t : m.list()) if (t.url.equals(u)) exists = true;
+                if (!exists) urls.add(u);
+            }
+            if (urls.isEmpty()) return;
+            lastOfferedClip = text;
+            String names = urls.size() == 1 ? Util.nameFromUrl(urls.get(0)) : urls.size() + " 个下载地址";
+            new AlertDialog.Builder(this)
+                    .setTitle("检测到下载地址")
+                    .setMessage("剪贴板里有：" + names + "\n要新建下载任务吗？")
+                    .setNegativeButton("不用", null)
+                    .setPositiveButton("新建任务", (d, w) -> {
+                        Intent i = new Intent(this, AddActivity.class);
+                        i.putExtra(Intent.EXTRA_TEXT, android.text.TextUtils.join("\n", urls));
+                        i.putExtra("source", "clipboard");
+                        startActivity(i);
+                    })
+                    .show();
+        } catch (Exception ignored) { }
+    }
+
+    // ---------- 刷新 ----------
+    @Override public void onUpdate() { schedule(); }
+    @Override public void onCompleted(Task t) { schedule(); }
+    @Override public void onFailed(Task t) { schedule(); }
+
+    private void schedule() {
+        if (pending) return;
+        pending = true;
+        main.postDelayed(() -> { pending = false; render(); }, 300);
+    }
+
+    private boolean matches(Task t) {
+        switch (filter) {
+            case "active": return Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state);
+            case "unfinished": return !Task.DONE.equals(t.state);
+            case "done": return Task.DONE.equals(t.state);
+            default: return true;
+        }
+    }
+
+    private void render() {
+        List<Task> all = m.list();
+        shown.clear();
+        int active = 0;
+        double speed = 0;
+        for (Task t : all) {
+            if (matches(t)) shown.add(t);
+            if (Task.DOWNLOADING.equals(t.state)) { active++; speed += t.speed; }
+        }
+        adapter.notifyDataSetChanged();
+        empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+        empty.setText(all.isEmpty() ? "还没有下载任务\n\n点右下角的 ＋ 新建任务\n或者在浏览器里把链接“分享”给 DM\n复制下载地址后打开 DM 也会提示" : "这里没有任务");
+        subtitle.setText(active > 0 ? active + " 个下载中 · ↓ " + Util.fmtBytes((long) speed) + "/s" : "Download Manager · " + all.size() + " 个任务");
+        for (TextView t : tabs) {
+            boolean on = t.getTag().equals(filter);
+            t.setTextColor(on ? Ui.ACCENT : Ui.TEXT);
+            t.setBackground(on ? Ui.round(0xFFE8F0FE, Ui.dp(this, 16)) : null);
+        }
+    }
+
+    private final class Adapter extends BaseAdapter {
+        @Override public int getCount() { return shown.size(); }
+        @Override public Object getItem(int i) { return shown.get(i); }
+        @Override public long getItemId(int i) { return i; }
+
+        @Override
+        public View getView(int pos, View convert, ViewGroup parent) {
+            Holder h;
+            if (convert == null) {
+                h = new Holder();
+                LinearLayout row = Ui.row(MainActivity.this);
+                row.setBackgroundColor(Color.WHITE);
+                row.setPadding(Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 12), Ui.dp(MainActivity.this, 6), Ui.dp(MainActivity.this, 12));
+                h.badgeBox = new FrameLayout(MainActivity.this);
+                row.addView(h.badgeBox, Ui.margins(Ui.lp(Ui.dp(MainActivity.this, 40), Ui.dp(MainActivity.this, 28)), MainActivity.this, 0, 0, 12, 0));
+                LinearLayout mid = Ui.col(MainActivity.this);
+                h.name = Ui.text(MainActivity.this, "", 15, Ui.TEXT, true);
+                Ui.ellipsizeMiddle(h.name);
+                mid.addView(h.name);
+                h.bar = new ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
+                h.bar.setMax(1000);
+                mid.addView(h.bar, Ui.margins(Ui.lp(-1, Ui.dp(MainActivity.this, 6)), MainActivity.this, 0, 6, 0, 4));
+                h.info = Ui.text(MainActivity.this, "", 12, Ui.MUTED, false);
+                h.info.setSingleLine();
+                mid.addView(h.info);
+                row.addView(mid, Ui.lp(0, -2, 1));
+                h.action = new ImageButton(MainActivity.this);
+                h.action.setBackground(null);
+                row.addView(h.action, Ui.lp(Ui.dp(MainActivity.this, 44), Ui.dp(MainActivity.this, 44)));
+                h.del = new ImageButton(MainActivity.this);
+                h.del.setBackground(null);
+                h.del.setImageResource(R.drawable.ic_delete);
+                h.del.setContentDescription("删除");
+                row.addView(h.del, Ui.lp(Ui.dp(MainActivity.this, 40), Ui.dp(MainActivity.this, 44)));
+                LinearLayout wrap = Ui.col(MainActivity.this);
+                wrap.addView(row);
+                wrap.addView(Ui.divider(MainActivity.this));
+                convert = wrap;
+                convert.setTag(h);
+            } else h = (Holder) convert.getTag();
+            final Task t = shown.get(pos);
+            h.badgeBox.removeAllViews();
+            h.badgeBox.addView(Ui.extBadge(MainActivity.this, t.filename), new FrameLayout.LayoutParams(-1, -1));
+            h.name.setText(t.filename);
+            h.bar.setProgress((int) Math.round(t.progress() * 1000));
+            Ui.tintProgress(h.bar, Task.DONE.equals(t.state) ? Ui.OK : Task.ERROR.equals(t.state) ? Ui.ERR : Task.DOWNLOADING.equals(t.state) ? Ui.ACCENT : 0xFF9AA3B0);
+            h.info.setText(info(t));
+            h.info.setTextColor(Task.ERROR.equals(t.state) ? Ui.ERR : Ui.MUTED);
+            int icon = Task.DONE.equals(t.state) ? R.drawable.ic_open : Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state) ? R.drawable.ic_pause : Task.ERROR.equals(t.state) ? R.drawable.ic_retry : R.drawable.ic_play;
+            h.action.setImageResource(icon);
+            h.action.setOnClickListener(v -> Actions.primary(MainActivity.this, t));
+            h.action.setOnLongClickListener(v -> { Actions.menu(MainActivity.this, t); return true; });
+            h.del.setOnClickListener(v -> Actions.delete(MainActivity.this, java.util.Collections.singletonList(t)));
+            return convert;
+        }
+    }
+
+    static String info(Task t) {
+        long size = t.displaySize();
+        String sz = size > 0 ? ("hls".equals(t.kind) && !Task.DONE.equals(t.state) ? "约 " : "") + Util.fmtBytes(size) : "hls".equals(t.kind) ? "视频流" : "大小未知";
+        switch (t.state) {
+            case Task.DOWNLOADING:
+                return Util.fmtBytes(t.downloaded) + " / " + sz + " · " + Util.fmtBytes((long) t.speed) + "/s" + (t.eta >= 0 ? " · 剩余 " + Util.fmtEta(t.eta) : "");
+            case Task.DONE:
+                return "已完成 · " + Util.fmtBytes(t.size);
+            case Task.ERROR:
+                return "出错：" + t.error + "（点 ↻ 重试）";
+            case Task.QUEUED:
+                return "排队中 · " + sz;
+            default:
+                return "已暂停 · " + Math.round(t.progress() * 100) + "% · " + sz;
+        }
+    }
+
+    static final class Holder {
+        FrameLayout badgeBox;
+        TextView name, info;
+        ProgressBar bar;
+        ImageButton action, del;
+    }
+
+    // ---------- 权限、更新内容 ----------
+    private void askPermissions() {
+        List<String> need = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (Build.VERSION.SDK_INT <= 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
+    }
+
+    private void showNews() {
+        String ver = BuildInfo.VERSION;
+        String last = m.str("lastSeenVersion");
+        java.util.Map<String, Object> p = new java.util.HashMap<>();
+        p.put("lastSeenVersion", ver);
+        if (last.isEmpty()) {
+            m.updateSettings(p);
+            new AlertDialog.Builder(this)
+                    .setTitle("欢迎使用 DM")
+                    .setMessage("新建下载的三种方法：\n\n① 点右下角 ＋，粘贴下载地址\n② 在浏览器里长按链接 →“分享”→ 选“用 DM 下载”\n③ 复制下载地址后打开 DM，会自动提示新建\n\n下载的文件保存在手机存储的 Download/DM 文件夹。")
+                    .setPositiveButton("知道了", null)
+                    .setNeutralButton("查看使用说明", (d, w) -> startActivity(new Intent(this, HelpActivity.class)))
+                    .show();
+        } else if (!last.equals(ver)) {
+            m.updateSettings(p);
+            new AlertDialog.Builder(this)
+                    .setTitle("DM 已更新到 v" + ver)
+                    .setMessage(BuildInfo.NEWS)
+                    .setPositiveButton("知道了", null)
+                    .setNeutralButton("全部更新记录", (d, w) -> startActivity(new Intent(this, HelpActivity.class).putExtra("section", "changelog")))
+                    .show();
+        }
+    }
+}

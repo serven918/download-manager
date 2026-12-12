@@ -1,0 +1,17 @@
+# 依赖和构建产物（运行 npm install / npm run release 会重新生成）
+node_modules/
+dist/
+android/out/
+android/assets/help.html
+android/src/com/dm/app/BuildInfo.java
+
+# 安卓签名密钥：不要上传（请自己保存好，丢了以后的更新包就无法覆盖安装）
+*.jks
+*.keystore
+
+# 系统和编辑器文件
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

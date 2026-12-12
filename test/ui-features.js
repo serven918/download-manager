@@ -1,0 +1,356 @@
+'use strict';
+// 1.3.0 新功能的界面测试（在虚拟显示器里运行真实的 DM）
+// node test/run-ui-features.js <截图目录>
+const { app, BrowserWindow, clipboard } = require('electron');
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const out = process.env.SHOT_DIR;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'idw-feat-'));
+app.setPath('userData', path.join(tmp, 'user'));
+app.setPath('downloads', path.join(tmp, 'dl'));
+fs.mkdirSync(path.join(tmp, 'user', 'data'), { recursive: true });
+// 模拟从 1.0.0 升级上来
+fs.writeFileSync(path.join(tmp, 'user', 'data', 'settings.json'), JSON.stringify({ lastSeenVersion: '1.0.0' }));
+// 假的 Chrome：记录被调用的参数
+const pf = path.join(tmp, 'pf');
+fs.mkdirSync(path.join(pf, 'Google', 'Chrome', 'Application'), { recursive: true });
+const chromeLog = path.join(tmp, 'chrome-args.txt');
+fs.writeFileSync(path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'), `#!/bin/sh\necho "$@" >> ${chromeLog}\n`, { mode: 0o755 });
+process.env.PROGRAMFILES = pf;
+
+const results = [];
+const check = (ok, label) => { results.push(ok); console.log(`${ok ? '✓' : '✗'} ${label}`); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const shot = async (w, name) => fs.writeFileSync(path.join(out, name), (await w.webContents.capturePage()).toPNG());
+
+const SIZE = 60 * 1024 * 1024;
+const chunk = Buffer.alloc(64 * 1024, 3);
+http.createServer((req, res) => {
+  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
+  const total = req.url.includes('big') ? SIZE * 10 : req.url.includes('tiny') ? 128 * 1024 : SIZE;
+  const start = m ? +m[1] : 0;
+  const end = m && m[2] ? +m[2] : total - 1;
+  const named = req.url.startsWith('/download') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('季度报告.pdf')}` } : {};
+  res.writeHead(m ? 206 : 200, {
+    'Content-Type': 'application/octet-stream', 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...named,
+    ...(m ? { 'Content-Range': `bytes ${start}-${end}/${total}` } : {}),
+  });
+  let left = end - start + 1;
+  const tick = () => { if (res.destroyed) return; if (left <= 0) return res.end(); const n = Math.min(left, chunk.length); res.write(chunk.subarray(0, n)); left -= n; setTimeout(tick, 30); };
+  tick();
+}).listen(18998, '127.0.0.1');
+
+process.env.IDW_TEST = '1';
+process.on('uncaughtException', (e) => console.log('主进程异常:', e && e.stack));
+process.on('unhandledRejection', (e) => console.log('主进程未处理的 Promise 错误:', e && (e.stack || e)));
+require(path.join(__dirname, '..', 'src', 'main.js'));
+if (process.env.HEARTBEAT) { let n = 0; setInterval(() => console.log('♥', ++n), 500); }
+
+app.whenReady().then(async () => {
+  await sleep(2500);
+  const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/index.html'));
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const addWin = () => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w.webContents.getURL().endsWith('/add.html'));
+  const ajs = (code) => addWin().webContents.executeJavaScript(code);
+  const addState = async () => {
+    const w = addWin();
+    if (!w) return { open: false };
+    const st = await ajs(`({ urls: document.getElementById('addUrls').value, name: document.getElementById('addName').value, ext: document.getElementById('addExt').textContent, src: document.getElementById('addSource').textContent })`);
+    return { open: w.isVisible(), top: w.isAlwaysOnTop(), mainVisible: win.isVisible(), ...st };
+  };
+  const bringMain = () => { win.show(); win.focus(); };
+  const addSubmit = async () => {
+    const w = addWin();
+    const r = await Promise.race([w.webContents.executeJavaScript(`setTimeout(() => document.getElementById('addNow').click(), 0); 1`).then(() => 'ok'), sleep(3000).then(() => 'timeout')]);
+    console.log('  提交结果', r, '窗口已关闭', w.isDestroyed());
+    await sleep(1000);
+  };
+
+  // 0. 打开软件时悬浮窗同时显示
+  const fw0 = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'DM 悬浮窗');
+  check(!!fw0 && fw0.isVisible() && win.isVisible(), '打开软件时主窗口和桌面悬浮窗同时显示');
+
+  // 1. 升级后显示更新内容
+  const news = await js(`({ open: document.getElementById('newsDialog').open, title: document.getElementById('newsTitle').textContent, n: document.querySelectorAll('#newsBody h3').length })`);
+  check(news.open && news.n >= 2, `升级后自动弹出“${news.title}”，列出 ${news.n} 个版本的更新内容`);
+  await shot(win, 'f-news.png');
+  await js(`document.getElementById('newsDialog').close()`);
+  const extbar = await js(`!document.getElementById('extBar').hidden`);
+  check(extbar, '扩展没装时主界面顶部显示“立即安装”提醒条');
+
+  // 2. 安装向导（模拟安装程序最后一步）
+  app.emit('second-instance', {}, ['DM.exe', '--install-extension']);
+  await sleep(2500);
+  const guide = BrowserWindow.getAllWindows().find((w) => w.getTitle() === '安装 DM 浏览器扩展');
+  const args = fs.existsSync(chromeLog) ? fs.readFileSync(chromeLog, 'utf8') : '';
+  check(!!guide && /chrome:\/\/extensions/.test(args), `安装向导自动打开 Chrome 扩展页面（Chrome 收到参数：${args.trim()}）`);
+  await shot(guide, 'f-guide.png');
+  // 扩展报到
+  await new Promise((resolve) => http.get({ host: '127.0.0.1', port: 6801, path: '/ping?v=1.3.0', headers: { Origin: 'chrome-extension://abc', 'User-Agent': 'Chrome' } }, (r) => { r.resume(); r.on('end', resolve); }));
+  await sleep(800);
+  const done = await guide.webContents.executeJavaScript(`!document.getElementById('done').hidden`);
+  check(done, '扩展连上后，向导自动显示“安装成功”');
+  await shot(guide, 'f-guide-done.png');
+  const barGone = await js(`document.getElementById('extBar').hidden`);
+  check(barGone, '扩展连上后主界面提醒条自动消失');
+  guide.close();
+
+  // 3. 复制下载地址 → 自动弹出新建任务窗口（地址已填好）
+  clipboard.writeText('看看这个 http://127.0.0.1:18998/files/tool-setup.zip');
+  await sleep(2000);
+  win.hide(); // 主窗口藏起来，模拟在浏览器里复制
+  await sleep(300);
+  clipboard.writeText('再看这个 http://127.0.0.1:18998/files/tool-setup.zip ');
+  await sleep(300);
+  clipboard.writeText('看看这个 http://127.0.0.1:18998/files/tool-setup.zip');
+  await sleep(1800);
+  let dlg = await addState();
+  check(dlg.open && dlg.top && !dlg.mainVisible && dlg.urls.endsWith('/files/tool-setup.zip') && dlg.src === '来自剪贴板',
+    '复制下载地址 → 桌面最前面弹出独立的新建任务窗口（主窗口不用打开），地址已填好');
+  check(dlg.name === 'tool-setup' && dlg.ext === '.zip', `文件名里扩展名锁定：可改“${dlg.name}”，扩展名“${dlg.ext}”不可改`);
+  await sleep(500);
+  const fitOk = await ajs(`({ sh: document.documentElement.scrollHeight, ih: window.innerHeight, btn: document.getElementById('addNow').getBoundingClientRect().bottom })`);
+  check(fitOk.sh <= fitOk.ih + 1 && fitOk.btn <= fitOk.ih, `新建窗口按内容自适应高度：内容 ${fitOk.sh}px，窗口 ${fitOk.ih}px，按钮完整可见、没有滚动条`);
+  await shot(addWin(), 'f-addwin.png');
+  await addSubmit();
+  clipboard.writeText('http://127.0.0.1:18998/download?id=42'); // 没有扩展名，智能识别
+  await sleep(3500);
+  dlg = await addState();
+  check(dlg.open && dlg.urls.includes('download?id=42'), '没有扩展名的下载地址也能识别并弹窗');
+  await addSubmit();
+  clipboard.writeText('http://127.0.0.1:18998/files/tool-setup.zip'); // 重复复制
+  await sleep(2000);
+  dlg = await addState();
+  check(!dlg.open, '同一地址重复复制不再弹窗');
+
+  // 3b. 网页视频即使开了“直接开始”也要弹窗确认，文件名用网页标题
+  const vbody = JSON.stringify({ urls: ['http://127.0.0.1:18998/files/v.mp4'], filename: '示例剧集 第3集.mp4', source: 'video', referrer: 'http://x/' });
+  await new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', headers: { Origin: 'chrome-extension://abc', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); }); rq.end(vbody); });
+  await sleep(1200);
+  dlg = await addState();
+  check(dlg.open && dlg.top && dlg.name === '示例剧集 第3集' && dlg.ext === '.mp4', `下载网页视频时弹出新建窗口，文件名按标题填好：“${dlg.name}”+ 锁定的“${dlg.ext}”`);
+  await shot(addWin(), 'f-video-prompt.png');
+  await addSubmit();
+  await sleep(1700);
+  bringMain();
+  const names = await js(`[...document.querySelectorAll('#list tbody tr .nm')].map((e) => e.textContent)`);
+  console.log('  任务列表：', names.join('、'));
+
+  // 3c. 下载完成通知可点击，点击后询问打开文件 / 文件夹
+  const notifyLog = await new Promise((r) => setTimeout(() => r(global.__idwLastNotifyClick), 100));
+  check(typeof notifyLog === 'function' && notifyLog.toString().includes('askOpenCompleted'), '下载完成通知带点击动作：询问“打开文件 / 打开所在文件夹”');
+
+  // 3d. 鼠标拖动多选
+  await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/a1.zip', start: false }, { url: 'http://127.0.0.1:18998/files/a2.zip', start: false }])`);
+  await sleep(800);
+  const rects = await js(`[...document.querySelectorAll('#list tbody tr')].map((r) => { const b = r.getBoundingClientRect(); return { x: Math.round(b.left + 120), y: Math.round(b.top + b.height / 2) }; })`);
+  const r0 = rects[0];
+  const rN = rects[rects.length - 1];
+  // 从列表下方的空白处按下，往上拖出一个框，盖住所有任务
+  const startY = rN.y + 120;
+  win.webContents.sendInputEvent({ type: 'mouseDown', x: 700, y: startY, button: 'left', clickCount: 1 });
+  for (let i = 1; i <= 8; i++) {
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 700 - i * 60, y: Math.round(startY + ((r0.y - 4 - startY) * i) / 8), modifiers: ['leftButtonDown'] });
+    await sleep(60);
+  }
+  await shot(win, 'f-marquee.png');
+  win.webContents.sendInputEvent({ type: 'mouseUp', x: 220, y: r0.y - 4, button: 'left', clickCount: 1 });
+  await sleep(400);
+  const selCount = await js(`document.querySelectorAll('#list tbody tr.sel').length`);
+  check(selCount === rects.length && selCount >= 4, `从空白处按住鼠标框选，一次选中 ${selCount} 个任务`);
+  await js(`document.getElementById('btnDelete').click()`);
+  await sleep(300);
+  const delText = await js(`document.getElementById('delText').textContent`);
+  check(delText.includes(`${selCount} 个任务`), `删除确认：“${delText}”`);
+  await js(`document.getElementById('deleteDialog').close()`);
+
+  // 4. 删除时记住“同时删除文件”
+  await js(`document.querySelector('#list tbody tr').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+  await js(`document.getElementById('btnDelete').click()`);
+  await sleep(300);
+  const first = await js(`document.getElementById('delFiles').checked`);
+  await js(`document.getElementById('delFiles').checked = true; document.getElementById('delOk').click()`);
+  await sleep(800);
+  await js(`document.querySelector('#list tbody tr').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+  await js(`document.getElementById('btnDelete').click()`);
+  await sleep(300);
+  const second = await js(`document.getElementById('delFiles').checked`);
+  check(first === false && second === true, '删除时勾选“同时删除已下载完成的文件”，下次删除自动保持勾选');
+  await shot(win, 'f-delete.png');
+  await js(`document.getElementById('deleteDialog').close()`);
+
+  // 4b. 重命名、属性、修改地址、重新下载
+  const doneId = await js(`(async () => (await window.idw.list()).find((t) => t.filename === '季度报告.pdf' && t.state === 'done').id)()`);
+  const dlDir = path.join(tmp, 'dl', 'DM');
+  await js(`document.querySelector('#list tbody tr[data-id="${doneId}"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F2' });
+  await sleep(400);
+  const renOpen = await js(`({ open: document.getElementById('renameDialog').open, sel: (() => { const i = document.getElementById('renInput'); return i.value.slice(i.selectionStart, i.selectionEnd); })() })`);
+  const renExt = await js(`document.getElementById('renExt').textContent`);
+  check(renOpen.open && renOpen.sel === '季度报告' && renExt === '.pdf', `按 F2 打开重命名：只能改“${renOpen.sel}”，扩展名“${renExt}”锁定`);
+  await js(`document.getElementById('renInput').value = '2026年第四季度报告'; document.getElementById('renameForm').requestSubmit()`);
+  await sleep(800);
+  check(fs.existsSync(path.join(dlDir, '2026年第四季度报告.pdf')) && !fs.existsSync(path.join(dlDir, '季度报告.pdf')), '重命名已完成的任务：磁盘上的文件也一起改名');
+  // 重名检查
+  await js(`window.idw.rename('${doneId}', 'tool-setup.zip').then((r) => window.__ren = r)`);
+  await sleep(300);
+  const dup = await js(`window.__ren`);
+  check(!dup.ok && /同名/.test(dup.error), `改成已有的文件名会被拦下：“${dup.error}”`);
+  // 属性
+  await js(`document.querySelector('#list tbody tr[data-id="${doneId}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 200 }))`);
+  await sleep(200);
+  await js(`document.querySelector('#ctx [data-act=props]').click()`);
+  await sleep(500);
+  const prop = await js(`({ open: document.getElementById('propDialog').open, name: document.getElementById('pName').textContent, size: document.getElementById('pSize').textContent, path: document.getElementById('pPath').textContent })`);
+  check(prop.open && prop.name === '2026年第四季度报告.pdf' && prop.size === '60.0 MB', `右键“属性…”显示：${prop.name}，${prop.size}`);
+  await shot(win, 'f-props.png');
+  await js(`document.querySelector('[data-ptab=link]').click()`);
+  await sleep(200);
+  const url0 = await js(`document.getElementById('pUrl').value`);
+  check(url0.includes('download?id=42'), `属性里能看到下载地址：${url0}`);
+  await shot(win, 'f-props-link.png');
+  // 修改地址并重新下载
+  await js(`document.getElementById('pUrl').value = 'http://127.0.0.1:18998/download?id=43'`);
+  await js(`document.getElementById('pRedownload').click()`);
+  await sleep(400);
+  const red = await js(`({ open: document.getElementById('redownDialog').open, del: document.getElementById('redDelRow').style.display !== 'none' })`);
+  check(red.open && red.del, '属性里点“重新下载…”弹出确认，可选择删除旧文件');
+  await js(`document.getElementById('redownForm').requestSubmit()`);
+  await sleep(6000);
+  const after = await js(`(async () => (await window.idw.details('${doneId}')))()`);
+  check(after.url.endsWith('id=43') && after.state === 'done' && fs.existsSync(path.join(dlDir, '2026年第四季度报告.pdf')), `修改地址后重新下载完成（新地址 …${after.url.slice(-14)}，状态：${after.state}）`);
+
+  // 4c. 开了“直接开始”，浏览器交来的 .mp3 仍然弹窗
+  await js(`window.idw.setSettings({ silentBrowserAdd: true })`);
+  const abody = JSON.stringify({ urls: ['http://127.0.0.1:18998/files/song.mp3'], filename: '晴天.mp3', source: 'browser' });
+  await new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', headers: { Origin: 'chrome-extension://abc', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); }); rq.end(abody); });
+  await sleep(1200);
+  const adlg = await addState();
+  check(adlg.open && adlg.name === '晴天' && adlg.ext === '.mp3', '开了“直接开始”时，浏览器交来的音频仍弹出新建窗口确认');
+  addWin().close();
+  await sleep(400);
+
+  // 4c1. 图片：从浏览器扩展交来的（source=browser）也弹窗；只有自动接管（source=capture）的普通文件才直接开始
+  const post = (o) => new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', headers: { Origin: 'chrome-extension://abc', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); }); rq.end(JSON.stringify(o)); });
+  await post({ urls: ['http://127.0.0.1:18998/files/cat.png'], filename: 'cat.png', source: 'capture' });
+  await sleep(1200);
+  const idlg = await addState();
+  check(idlg.open && idlg.ext === '.png', '开了“直接开始”时，浏览器里下载图片仍弹出新建任务窗口');
+  addWin().close();
+  await sleep(400);
+  const before = (await js(`window.idw.list()`)).length;
+  await post({ urls: ['http://127.0.0.1:18998/files/silent-tiny.zip'], filename: 'silent-tiny.zip', source: 'capture' });
+  await sleep(1200);
+  const sAdd = await addState();
+  const afterList = await js(`window.idw.list()`);
+  check(!sAdd.open && afterList.length === before + 1 && afterList.some((t) => t.filename === 'silent-tiny.zip'), '开了“直接开始”时，自动接管的普通文件（.zip）直接开始，不弹窗');
+  await js(`window.idw.setSettings({ silentBrowserAdd: false })`);
+
+  // 4c1b. 清除已完成：询问是否删除文件
+  bringMain();
+  for (let i = 0; i < 30 && !(await js(`window.idw.list()`)).some((t) => t.filename === 'silent-tiny.zip' && t.state === 'done'); i++) await sleep(300);
+  const doneTask = (await js(`window.idw.list()`)).find((t) => t.filename === 'silent-tiny.zip' && t.state === 'done');
+  const sp = path.join(dlDir, 'silent-tiny.zip');
+  await js(`document.getElementById('btnClear').click()`);
+  await sleep(300);
+  const cdlg = await js(`({ open: document.getElementById('deleteDialog').open, title: document.querySelector('#deleteDialog h2').textContent, text: document.getElementById('delText').textContent })`);
+  check(cdlg.open && /清除已完成/.test(cdlg.title), `点“清除已完成”先弹出确认：“${cdlg.text}”，可勾选“同时删除已下载完成的文件”`);
+  await js(`document.getElementById('delFiles').checked = false; document.getElementById('delOk').click()`);
+  await sleep(600);
+  const leftDone = (await js(`window.idw.list()`)).filter((t) => t.state === 'done').map((t) => t.filename);
+  if (!(doneTask && fs.existsSync(sp) && !leftDone.length)) console.log('DEBUG', !!doneTask, sp, fs.existsSync(sp), leftDone, doneTask && doneTask.dir);
+  check(!!doneTask && fs.existsSync(sp) && !leftDone.length, '不勾选：只清除列表记录，文件保留在磁盘上');
+
+  // 4c1b2. 选中任务按 D 键删除
+  await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/press-d.zip' }])`);
+  await sleep(800);
+  await js(`(() => { const row = [...document.querySelectorAll('#list tbody tr')].find((r) => r.textContent.includes('press-d.zip')); row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); row.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 })); row.click(); })()`);
+  await sleep(200);
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'D' });
+  win.webContents.sendInputEvent({ type: 'char', keyCode: 'd' });
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'D' });
+  await sleep(400);
+  const dDel = await js(`({ open: document.getElementById('deleteDialog').open, text: document.getElementById('delText').textContent, key: document.querySelector('#ctx [data-act=delete] .key').textContent })`);
+  check(dDel.open && /删除/.test(dDel.text) && dDel.key === 'Delete / D', `选中任务按 D 键也能删除（右键菜单显示“${dDel.key}”）`);
+  await js(`document.getElementById('delOk').click()`);
+  await sleep(500);
+
+  // 4c1b3. 扩展转交复制的内容（DM 刚被唤起时）
+  await new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/clip', method: 'POST', headers: { Origin: 'chrome-extension://abc', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); }); rq.end(JSON.stringify({ text: 'http://127.0.0.1:18998/files/copied-before-start.7z' })); });
+  await sleep(1500);
+  const cl = await addState();
+  check(cl.open && cl.urls.endsWith('copied-before-start.7z'), 'DM 被扩展唤起后，之前复制的下载地址弹出新建任务窗口');
+  if (addWin()) addWin().close();
+  await sleep(400);
+
+  // 4c1c. 卸载 DM：设置里的“卸载 DM…”
+  const pingExt = () => new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/ping?v=1.8.0', headers: { Origin: 'chrome-extension://abc', 'User-Agent': 'Mozilla/5.0 Chrome/158' } }, (r) => { let b = ''; r.on('data', (d) => (b += d)); r.on('end', () => resolve(JSON.parse(b))); }); rq.end(); });
+  const p0 = await pingExt();
+  await js(`document.getElementById('btnSettings').click()`);
+  await sleep(300);
+  await js(`document.querySelector('#settingsDialog .tab[data-tab=uninstall]').click()`);
+  await sleep(200);
+  const upane = await js(`(() => { const b = document.getElementById('sUninstall'); const r = b.getBoundingClientRect(); return { vis: r.width > 0 && r.height > 0, tab: document.querySelector('#settingsDialog .tab[data-tab=uninstall]').textContent }; })()`);
+  check(upane.vis && upane.tab === '卸载', '设置里单独有“卸载”一栏，里面有“卸载 DM…”按钮');
+  await shot(win, 'ui-settings-uninstall.png');
+  await js(`document.getElementById('sUninstall').click()`);
+  await sleep(500);
+  const ud = await js(`({ open: document.getElementById('uninstallDialog').open, ext: document.getElementById('uExt').checked, purge: document.getElementById('uPurge').checked, note: document.getElementById('uExtNote').textContent })`);
+  check(ud.open && ud.ext && !ud.purge && /Chrome/.test(ud.note), `设置里点“卸载 DM…”弹出卸载窗口：默认移除浏览器扩展（${ud.note}）、保留任务记录`);
+  await shot(win, 'ui-uninstall.png');
+  await js(`document.getElementById('uOk').click()`);
+  await sleep(1500);
+  const waiting = await js(`document.getElementById('uStatus').textContent`);
+  const p1 = await pingExt();
+  await sleep(2000);
+  const ur = await js(`window.__uninstallResult`);
+  check(!p0.bye && p1.bye && /通知 Chrome/.test(waiting) && ur && ur.test.acked.includes('Chrome') && ur.test.args.join(' ') === '/KEEP /APP' && /Uninstall DM\.exe$|^$/.test(ur.test.exe),
+    `点“卸载”：先通知扩展自行移除（“${waiting.slice(0, 26)}…”），扩展确认后启动卸载程序（参数 ${ur && ur.test.args.join(' ')}）`);
+  await js(`document.getElementById('uninstallDialog').close()`);
+
+  // 4c2. 设置里用鼠标滚轮调数字
+  bringMain();
+  await js(`document.getElementById('btnSettings').click()`);
+  await sleep(300);
+  const tb = await js(`(() => { const r = document.getElementById('sThreads').getBoundingClientRect(); return { x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2), v: document.getElementById('sThreads').value }; })()`);
+  const lb = await js(`(() => { const r = document.getElementById('sLimit').getBoundingClientRect(); return { x: Math.round(r.left + 20), y: Math.round(r.top + r.height / 2) }; })()`);
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: tb.x, y: tb.y });
+  for (let i = 0; i < 3; i++) { win.webContents.sendInputEvent({ type: 'mouseWheel', x: tb.x, y: tb.y, deltaX: 0, deltaY: 120, canScroll: true }); await sleep(80); }
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: lb.x, y: lb.y });
+  for (let i = 0; i < 4; i++) { win.webContents.sendInputEvent({ type: 'mouseWheel', x: lb.x, y: lb.y, deltaX: 0, deltaY: 120, canScroll: true }); await sleep(80); }
+  await sleep(200);
+  const after2 = await js(`({ t: document.getElementById('sThreads').value, l: document.getElementById('sLimit').value })`);
+  check(Number(after2.t) === Number(tb.v) + 3 && Number(after2.l) === 1024, `鼠标停在数字框上滚动滚轮：线程数 ${tb.v} → ${after2.t}，限速 空 → ${after2.l} KB/s（每格 256）`);
+  await js(`document.getElementById('settingsDialog').close()`);
+
+  // 4d. 设置里允许修改扩展名后，新建窗口里扩展名可以改
+  await js(`window.idw.setSettings({ allowExtChange: true })`);
+  clipboard.writeText('http://127.0.0.1:18998/files/report-final.docx');
+  await sleep(2000);
+  const free = await addState();
+  check(free.open && free.name === 'report-final.docx' && free.ext === '', `设置“允许修改扩展名”后：文件名整个可改（“${free.name}”）`);
+  addWin().close();
+  await js(`window.idw.setSettings({ allowExtChange: false })`);
+  await sleep(300);
+
+  // 5. 关闭主窗口 → 悬浮窗还在，显示速度
+  await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/big-movie.mkv' }])`);
+  await sleep(2500);
+  win.close();
+  await sleep(2000);
+  const fw = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'DM 悬浮窗');
+  check(!!fw && fw.isVisible() && !win.isVisible(), '关闭主窗口后悬浮窗仍然显示');
+  const txt = await fw.webContents.executeJavaScript(`document.getElementById('speed').textContent + ' | ' + document.getElementById('sub').textContent`);
+  check(/↓/.test(txt), `悬浮窗显示实时速度：${txt}`);
+  await shot(fw, 'f-float.png');
+  // 双击悬浮窗回到主界面
+  await fw.webContents.executeJavaScript(`document.getElementById('ball').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+  await sleep(800);
+  check(win.isVisible() && fw.isVisible(), '双击悬浮窗打开主界面（“一直显示”模式下悬浮窗保留）');
+
+  console.log(results.every(Boolean) ? '全部通过' : '有失败');
+  app.exit(results.every(Boolean) ? 0 : 1);
+});

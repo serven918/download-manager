@@ -1,0 +1,144 @@
+package com.dm.app;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import com.dm.core.Util;
+
+/** 界面小工具：颜色、尺寸、常用控件（和电脑版同一套配色）。 */
+public final class Ui {
+    private Ui() {}
+
+    public static final int PRIMARY = 0xFF335CF5;
+    public static final int ACCENT = 0xFF1A6EF5;
+    public static final int TEXT = 0xFF1D2129;
+    public static final int MUTED = 0xFF7A808A;
+    public static final int LINE = 0xFFE3E5E9;
+    public static final int BG = 0xFFF4F5F7;
+    public static final int OK = 0xFF15A35B;
+    public static final int ERR = 0xFFD93A3A;
+    public static final int WARN = 0xFFD98B00;
+
+    public static int dp(Context c, float v) { return Math.round(DmApp.dp(c, v)); }
+
+    public static TextView text(Context c, String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    public static GradientDrawable round(int color, float radiusPx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radiusPx);
+        return g;
+    }
+
+    public static GradientDrawable stroke(int fill, int line, float radiusPx, int width) {
+        GradientDrawable g = round(fill, radiusPx);
+        g.setStroke(width, line);
+        return g;
+    }
+
+    public static Button button(Context c, String s, boolean primary) {
+        Button b = new Button(c, null, android.R.attr.borderlessButtonStyle);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        b.setMinHeight(dp(c, 42));
+        b.setMinimumHeight(dp(c, 42));
+        if (primary) {
+            b.setTextColor(Color.WHITE);
+            b.setBackground(round(ACCENT, dp(c, 8)));
+        } else {
+            b.setTextColor(TEXT);
+            b.setBackground(stroke(Color.WHITE, LINE, dp(c, 8), dp(c, 1)));
+        }
+        return b;
+    }
+
+    public static LinearLayout.LayoutParams lp(int w, int h) { return new LinearLayout.LayoutParams(w, h); }
+
+    public static LinearLayout.LayoutParams lp(int w, int h, float weight) { return new LinearLayout.LayoutParams(w, h, weight); }
+
+    public static LinearLayout.LayoutParams margins(LinearLayout.LayoutParams p, Context c, int l, int t, int r, int b) {
+        p.setMargins(dp(c, l), dp(c, t), dp(c, r), dp(c, b));
+        return p;
+    }
+
+    public static LinearLayout row(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    public static LinearLayout col(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    /** 文件类型小标签（MP4、ZIP…），颜色按分类 */
+    public static TextView extBadge(Context c, String filename) {
+        String ext = Util.extOf(filename);
+        TextView t = text(c, ext.isEmpty() ? "?" : ext.toUpperCase().substring(0, Math.min(4, ext.length())), 10, Color.WHITE, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(round(extColor(ext), dp(c, 6)));
+        t.setSingleLine();
+        return t;
+    }
+
+    public static int extColor(String ext) {
+        if (ext.matches("mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob")) return 0xFFC2410C;
+        if (ext.matches("mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b|mid")) return 0xFF9333EA;
+        if (ext.matches("zip|rar|7z|tar|gz|bz2|xz|tgz|iso")) return 0xFFB7791F;
+        if (ext.matches("apk|xapk|exe|msi|dmg|pkg|deb|rpm")) return 0xFF0F766E;
+        if (ext.matches("pdf|doc|docx|xls|xlsx|ppt|pptx|txt|epub|csv")) return 0xFF2563EB;
+        if (ext.matches("jpg|jpeg|png|gif|webp|bmp|svg")) return 0xFFDB2777;
+        return 0xFF8A94A6;
+    }
+
+    public static void ellipsizeMiddle(TextView t) {
+        t.setSingleLine();
+        t.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+    }
+
+    /** 蓝色顶栏 */
+    public static LinearLayout topBar(Activity a, String title) {
+        LinearLayout bar = row(a);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF458FFF, PRIMARY, 0xFF4D38DB});
+        bar.setBackground(g);
+        bar.setPadding(dp(a, 16), dp(a, 10), dp(a, 8), dp(a, 10));
+        bar.setMinimumHeight(dp(a, 56));
+        TextView t = text(a, title, 20, Color.WHITE, true);
+        bar.addView(t, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        return bar;
+    }
+
+    public static void tintProgress(android.widget.ProgressBar p, int color) {
+        p.setProgressTintList(ColorStateList.valueOf(color));
+        p.setProgressBackgroundTintList(ColorStateList.valueOf(0xFFE9ECF0));
+    }
+
+    public static View divider(Context c) {
+        View v = new View(c);
+        v.setBackgroundColor(LINE);
+        v.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        return v;
+    }
+}

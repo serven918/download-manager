@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="">
+    <div><b>DM 下载助手</b><small id="ver"></small></div>
+    <span class="status" id="status">连接中…</span>
+  </header>
+
+  <section>
+    <h2>本页视频 / 音频</h2>
+    <div id="media"><p class="empty">正在检测…</p></div>
+  </section>
+
+  <section class="opts">
+    <label class="switch"><input type="checkbox" id="enabled"><span></span>接管浏览器下载</label>
+    <label class="switch"><input type="checkbox" id="showPanel"><span></span>在网页视频上显示“下载此视频”</label>
+    <label class="switch"><input type="checkbox" id="hoverButton"><span></span>鼠标移到文件链接、图片上时显示“使用 DM 下载”</label>
+    <label class="switch"><input type="checkbox" id="clipLaunch"><span></span>DM 没运行时，复制下载地址自动启动 DM</label>
+    <div class="hostoff" id="hostOff" hidden>本网站已隐藏下载按钮 <button id="hostOn">恢复</button></div>
+    <details>
+      <summary>更多设置</summary>
+      <label class="field">小于此大小的文件不接管（KB，0 = 全部接管）<input type="number" id="minSizeKB" min="0"></label>
+      <label class="field">不接管的文件类型<input type="text" id="skipTypes"></label>
+      <label class="field">“下载本页所有文件链接”识别的类型<textarea id="linkTypes" rows="3"></textarea></label>
+      <button type="button" class="uninstall" id="uninstallExt">卸载此扩展</button>
+    </details>
+  </section>
+
+  <footer>
+    <p>按住 <kbd>Alt</kbd> 点击链接：这次让浏览器自己下载</p>
+    <p><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>：开启 / 关闭接管</p>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

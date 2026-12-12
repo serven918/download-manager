@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>DM 悬浮窗</title>
+<link rel="stylesheet" href="float.css">
+</head>
+<body>
+  <div class="ball" id="ball" title="双击打开 DM，右键更多操作，可以把下载链接拖到这里">
+    <img src="../assets/icon.png" alt="" draggable="false">
+    <div class="info">
+      <div class="speed" id="speed">DM</div>
+      <div class="sub" id="sub">拖链接到这里下载</div>
+    </div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="drop" id="drop">松开即可下载</div>
+  </div>
+  <script src="float.js"></script>
+</body>
+</html>

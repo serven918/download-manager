@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+.ball {
+  position: absolute; inset: 3px; display: flex; align-items: center; gap: 9px; padding: 0 12px 0 8px;
+  border-radius: 25px; overflow: hidden; cursor: default;
+  background: linear-gradient(135deg, rgba(28, 98, 220, .94), rgba(16, 70, 170, .94));
+  color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .25);
+}
+.ball.idle { background: linear-gradient(135deg, rgba(60, 66, 78, .9), rgba(36, 40, 48, .9)); }
+.ball img { width: 30px; height: 30px; flex: none; border-radius: 8px; pointer-events: none; }
+.info { min-width: 0; flex: 1; line-height: 1.25; }
+.speed { font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sub { font-size: 11px; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .15); }
+.bar i { display: block; height: 100%; width: 0; background: #7ee2a8; transition: width .5s; }
+.ball.idle .bar { display: none; }
+.drop {
+  position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(21, 163, 91, .95); font-size: 14px; font-weight: 700; border-radius: 25px;
+}
+.ball.over .drop { display: flex; }

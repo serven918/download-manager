@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>正在启动 Download Manager…</title>
+<link rel="stylesheet" href="launch.css">
+</head>
+<body>
+  <div class="card">
+    <img src="icons/icon128.png" alt="">
+    <h1 id="title">正在启动 Download Manager…</h1>
+    <p id="text">启动后会自动继续你的下载，这个页面会自己关掉。</p>
+    <div class="tip" id="tip">
+      如果浏览器顶部询问<b>“要打开 Download Manager 吗？”</b>，请点<b>“打开”</b>；
+      勾选<b>“始终允许…”</b>，以后就不会再问了。
+    </div>
+    <p class="again" id="again" hidden>没有反应？<button id="go">点这里启动 DM</button></p>
+    <div class="fail" id="fail" hidden>
+      <p>没有启动成功？可以：</p>
+      <ol>
+        <li>点下面的按钮再试一次；</li>
+        <li>或者从开始菜单 / 桌面手动打开 <b>DM</b>，打开后回到网页重新点下载；</li>
+        <li>如果还没安装电脑版，请先安装 Download Manager。</li>
+      </ol>
+      <button id="retry">再试一次</button>
+    </div>
+  </div>
+  <script src="launch.js"></script>
+</body>
+</html>

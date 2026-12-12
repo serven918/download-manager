@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>新建下载任务</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="addwin">
+  <form id="addForm">
+    <div class="addhead">
+      <img src="../assets/icon.png" alt="">
+      <h2>新建下载任务</h2>
+      <span class="muted hint-src" id="addSource"></span>
+    </div>
+    <label class="field">下载链接（每行一个，可批量）
+      <textarea id="addUrls" rows="3" placeholder="https://example.com/file.zip" spellcheck="false"></textarea>
+    </label>
+    <div class="probe" id="addProbe"></div>
+    <div class="field" id="addNameRow">文件名
+      <div class="namebox">
+        <input id="addName" type="text" placeholder="自动识别" spellcheck="false">
+        <span class="extfix" id="addExt" title="扩展名不可修改（可在设置里允许修改）"></span>
+      </div>
+    </div>
+    <div class="field">保存到
+      <div class="row"><input id="addDir" type="text" spellcheck="false"><button type="button" class="btn" id="addBrowse">浏览…</button></div>
+    </div>
+    <div class="row gap">
+      <label class="field small">线程数
+        <select id="addThreads"><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select>
+      </label>
+      <div class="muted hint" id="addCount"></div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="addCancel">取消</button>
+      <button type="button" class="btn" id="addLater">稍后下载</button>
+      <button type="submit" class="btn primary" id="addNow">开始下载</button>
+    </div>
+  </form>
+  <script src="wheel.js"></script>
+  <script src="add.js"></script>
+</body>
+</html>

@@ -1,0 +1,774 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, clipboard, Notification, screen } = require('electron');
+const path = require('path');
+const http = require('http');
+const fs = require('fs');
+const { spawn, execFile } = require('child_process');
+const { Manager } = require('./engine/manager');
+const { probeUrl } = require('./engine/downloader');
+const { probeHls } = require('./engine/hls');
+const { classifyUrl } = require('./engine/linkdetect');
+const { friendlyError } = require('./engine/net');
+const { installElectronNet } = require('./engine/electron-net');
+
+// 浏览器扩展通过 dmdl:// 链接唤起 DM（DM 没运行时）
+const PROTOCOL = 'dmdl';
+const launchedByLink = (argv) => argv.some((a) => String(a).toLowerCase().startsWith(PROTOCOL + ':'));
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+app.setAppUserModelId('com.dm.downloader');
+
+let win = null;
+let tray = null;
+let manager = null;
+let quitting = false;
+
+const ICON = path.join(__dirname, 'assets', 'icon.png');
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1200,
+    height: 700,
+    minWidth: 780,
+    minHeight: 480,
+    title: 'Download Manager',
+    icon: ICON,
+    backgroundColor: '#f5f6f8',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => {
+    const quiet = process.argv.includes('--hidden') || launchedByLink(process.argv);
+    if (!quiet) win.show();
+    const mode = manager.settings.floatMode;
+    if (mode === 'always' || (mode === 'onClose' && quiet)) showFloat();
+  });
+  win.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault();
+      win.hide();
+      if (manager.settings.floatMode !== 'never') showFloat();
+    }
+  });
+  // 页面里的链接一律用系统浏览器打开
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+}
+
+let helpWin = null;
+function openHelp(section) {
+  const hash = section ? String(section).replace(/[^a-z]/g, '') : '';
+  if (helpWin && !helpWin.isDestroyed()) {
+    if (hash) helpWin.webContents.executeJavaScript(`location.hash = '#${hash}'`);
+    bringToFront(helpWin);
+    return;
+  }
+  helpWin = new BrowserWindow({
+    width: 980,
+    height: 720,
+    minWidth: 640,
+    minHeight: 420,
+    title: 'Download Manager（DM）使用说明',
+    icon: ICON,
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  helpWin.setMenuBarVisibility(false);
+  helpWin.loadFile(path.join(__dirname, 'renderer', 'help.html'), hash ? { hash } : undefined);
+  helpWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  helpWin.on('closed', () => { helpWin = null; });
+}
+
+// ---------- 浏览器扩展安装向导 ----------
+let guideWin = null;
+let extStatus = { at: 0, version: '' };
+// 每个浏览器（Chrome / Edge）里的扩展最后一次报到的时间；卸载时据此通知扩展自行移除
+const extBrowsers = {};
+const uninstall = { bye: false, acked: new Set(), skip: null };
+
+function extensionDir() {
+  if (!app.isPackaged) return path.join(__dirname, '..', 'extension');
+  // 安装程序把扩展放在固定目录，升级时原地更新，浏览器里不用重新加载
+  const fixed = path.join(path.dirname(process.execPath), 'chrome-extension');
+  return fs.existsSync(path.join(fixed, 'manifest.json')) ? fixed : path.join(process.resourcesPath, 'extension');
+}
+
+function regAppPath(exe) {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  const keys = [
+    `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}`,
+    `HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}`,
+  ];
+  return keys.reduce(
+    (p, key) => p.then((found) => found || new Promise((resolve) => {
+      execFile('reg', ['query', key, '/ve'], { windowsHide: true }, (err, out) => {
+        const m = !err && /REG_SZ\s+(.+\.exe)/i.exec(out || '');
+        resolve(m && fs.existsSync(m[1].trim()) ? m[1].trim() : null);
+      });
+    })),
+    Promise.resolve(null)
+  );
+}
+
+async function findBrowsers() {
+  const env = process.env;
+  const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
+  const list = [];
+  const defs = [
+    { id: 'chrome', name: 'Chrome', exe: 'chrome.exe', sub: ['Google', 'Chrome', 'Application'], page: 'chrome://extensions/' },
+    { id: 'edge', name: 'Edge', exe: 'msedge.exe', sub: ['Microsoft', 'Edge', 'Application'], page: 'edge://extensions/' },
+  ];
+  for (const d of defs) {
+    let exe = await regAppPath(d.exe);
+    if (!exe) exe = roots.map((r) => path.join(r, ...d.sub, d.exe)).find((p) => fs.existsSync(p)) || null;
+    if (exe) list.push({ ...d, path: exe });
+  }
+  return list;
+}
+
+async function openBrowserExtensions(id) {
+  const all = await findBrowsers();
+  const b = all.find((x) => x.id === id) || all[0];
+  if (!b) return { ok: false, error: '没有找到 Chrome 或 Edge' };
+  spawn(b.path, [b.page], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+  return { ok: true, name: b.name, page: b.page };
+}
+
+function showExtensionFolder() {
+  const dir = extensionDir();
+  shell.showItemInFolder(dir); // 资源管理器里选中这个文件夹，直接拖进浏览器即可
+  return dir;
+}
+
+function openExtensionGuide(auto) {
+  if (guideWin && !guideWin.isDestroyed()) {
+    bringToFront(guideWin);
+  } else {
+    guideWin = new BrowserWindow({
+      width: 740,
+      height: 780,
+      minWidth: 600,
+      minHeight: 520,
+      title: '安装 DM 浏览器扩展',
+      icon: ICON,
+      autoHideMenuBar: true,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    guideWin.setMenuBarVisibility(false);
+    guideWin.loadFile(path.join(__dirname, 'renderer', 'extension-guide.html'), auto ? { query: { auto: '1' } } : undefined);
+    guideWin.on('closed', () => { guideWin = null; });
+  }
+}
+
+function broadcastExtStatus() {
+  for (const w of [win, guideWin]) if (w && !w.isDestroyed()) w.webContents.send('ext:status', extStatus);
+}
+
+// ---------- 桌面悬浮窗 ----------
+let floatWin = null;
+const FLOAT_W = 196;
+const FLOAT_H = 56;
+
+function floatBounds() {
+  const saved = manager.settings.floatPos;
+  if (saved) {
+    // 确认保存的位置还在某个显示器里（换过显示器时防止跑到屏幕外）
+    const d = screen.getDisplayMatching({ x: saved.x, y: saved.y, width: FLOAT_W, height: FLOAT_H }).workArea;
+    const x = Math.min(Math.max(saved.x, d.x), d.x + d.width - FLOAT_W);
+    const y = Math.min(Math.max(saved.y, d.y), d.y + d.height - FLOAT_H);
+    return { x, y, width: FLOAT_W, height: FLOAT_H };
+  }
+  const wa = screen.getPrimaryDisplay().workArea;
+  return { x: wa.x + wa.width - FLOAT_W - 24, y: wa.y + wa.height - FLOAT_H - 90, width: FLOAT_W, height: FLOAT_H };
+}
+
+function createFloat() {
+  floatWin = new BrowserWindow({
+    ...floatBounds(),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    show: false,
+    title: 'DM 悬浮窗',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  floatWin.setAlwaysOnTop(true, 'floating');
+  floatWin.setVisibleOnAllWorkspaces(true);
+  floatWin.loadFile(path.join(__dirname, 'renderer', 'float.html'));
+  floatWin.on('closed', () => { floatWin = null; });
+}
+
+function showFloat() {
+  if (!floatWin || floatWin.isDestroyed()) createFloat();
+  floatWin.setBounds(floatBounds());
+  if (floatWin.webContents.isLoading()) floatWin.once('ready-to-show', () => floatWin.showInactive());
+  else floatWin.showInactive();
+  updateTrayMenu();
+}
+
+function hideFloat() {
+  if (floatWin && !floatWin.isDestroyed()) floatWin.hide();
+  updateTrayMenu();
+}
+
+const floatVisible = () => !!(floatWin && !floatWin.isDestroyed() && floatWin.isVisible());
+
+function floatContextMenu() {
+  Menu.buildFromTemplate([
+    { label: '打开主界面', click: showWindow },
+    { label: '新建任务…', click: () => promptAdd({ urls: [] }) },
+    { type: 'separator' },
+    { label: '全部开始', click: () => manager.startAll() },
+    { label: '全部暂停', click: () => manager.pauseAll() },
+    { type: 'separator' },
+    { label: '隐藏悬浮窗', click: hideFloat },
+    {
+      label: '悬浮窗显示方式',
+      submenu: [
+        { label: '一直显示', type: 'radio', checked: manager.settings.floatMode === 'always', click: () => manager.updateSettings({ floatMode: 'always' }) },
+        { label: '仅在关闭主窗口时显示', type: 'radio', checked: manager.settings.floatMode === 'onClose', click: () => manager.updateSettings({ floatMode: 'onClose' }) },
+        { label: '不显示', type: 'radio', checked: manager.settings.floatMode === 'never', click: () => manager.updateSettings({ floatMode: 'never' }) },
+      ],
+    },
+    { type: 'separator' },
+    { label: '退出 DM', click: () => { quitting = true; app.quit(); } },
+  ]).popup({ window: floatWin });
+}
+
+function showWindow() {
+  if (!win) return;
+  bringToFront(win);
+  if (manager.settings.floatMode === 'onClose') hideFloat(); // “一直显示”模式下悬浮窗保持
+}
+
+// 把窗口真正放到桌面最前面（Windows 会阻止后台程序抢焦点，先置顶再取消）
+function bringToFront(w) {
+  if (!w || w.isDestroyed()) return;
+  if (w.isMinimized()) w.restore();
+  const wasTop = w.isAlwaysOnTop();
+  w.setAlwaysOnTop(true, 'screen-saver');
+  w.show();
+  w.moveTop();
+  w.focus();
+  if (!w.isFocused()) w.flashFrame(true); // Windows 不让抢焦点时，任务栏按钮闪烁提醒
+  w.once('focus', () => { if (!w.isDestroyed()) w.flashFrame(false); });
+  setTimeout(() => {
+    if (w.isDestroyed()) return;
+    if (w === addWin) w.setAlwaysOnTop(true, 'screen-saver');
+    else if (wasTop) w.setAlwaysOnTop(true, 'floating');
+    else w.setAlwaysOnTop(false);
+  }, 400);
+}
+
+// 新建任务：独立的小窗口，始终在桌面最前面，出现在鼠标所在的屏幕中间
+let addWin = null;
+function openAddWindow(payload) {
+  if (addWin && !addWin.isDestroyed()) {
+    addWin.webContents.send('prompt-add', payload); // 已打开：追加链接
+    bringToFront(addWin);
+    return;
+  }
+  const W = 580;
+  const H = 450;
+  const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  addWin = new BrowserWindow({
+    width: W,
+    height: H,
+    useContentSize: true,
+    x: Math.round(wa.x + (wa.width - W) / 2),
+    y: Math.round(wa.y + (wa.height - H) / 2),
+    minWidth: 480,
+    minHeight: 400,
+    maximizable: false,
+    fullscreenable: false,
+    alwaysOnTop: true,
+    title: '新建下载任务',
+    icon: ICON,
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  addWin.setMenuBarVisibility(false);
+  // 新建任务窗口始终在桌面最前面（最高层级，悬浮窗、其他置顶窗口、全屏视频也盖不住它）
+  addWin.setAlwaysOnTop(true, 'screen-saver');
+  addWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  addWin.on('blur', () => { if (addWin && !addWin.isDestroyed()) { addWin.setAlwaysOnTop(true, 'screen-saver'); addWin.moveTop(); } });
+  addWin.loadFile(path.join(__dirname, 'renderer', 'add.html'));
+  addWin.webContents.once('did-finish-load', () => addWin.webContents.send('prompt-add', payload));
+  addWin.once('ready-to-show', () => bringToFront(addWin));
+  addWin.on('closed', () => { addWin = null; });
+}
+
+function promptAdd(payload) {
+  openAddWindow(payload || { urls: [] });
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: '打开主界面', click: showWindow },
+      { label: '新建任务…', click: () => promptAdd({ urls: [] }) },
+      { type: 'separator' },
+      { label: '全部开始', click: () => manager.startAll() },
+      { label: '全部暂停', click: () => manager.pauseAll() },
+      { label: floatVisible() ? '隐藏桌面悬浮窗' : '显示桌面悬浮窗', click: () => (floatVisible() ? hideFloat() : showFloat()) },
+      { label: '安装浏览器扩展…', click: () => openExtensionGuide(false) },
+      { label: '使用说明', click: () => openHelp() },
+      { label: '卸载 DM…', click: askUninstall },
+      { type: 'separator' },
+      { label: '退出', click: () => { quitting = true; app.quit(); } },
+    ])
+  );
+}
+
+// —— 卸载 ——
+function uninstallerPath() {
+  const p = path.join(path.dirname(process.execPath), 'Uninstall DM.exe');
+  return fs.existsSync(p) ? p : '';
+}
+
+async function runUninstall(sender, { purge = false, deleteFiles = false, removeExtension = true } = {}) {
+  const exe = uninstallerPath();
+  if (!exe && !process.env.IDW_TEST) return { ok: false, error: '没有找到卸载程序（当前不是安装版）。请直接删除 DM 所在的文件夹。' };
+  const say = (text) => { try { if (!sender.isDestroyed()) sender.send('uninstall:status', text); } catch (_) { /* ignore */ } };
+  // 1. 停下所有下载；需要的话删除已下载的文件
+  say('正在停止下载…');
+  await manager.pauseAll();
+  if (deleteFiles) {
+    say('正在删除已下载的文件…');
+    await manager.remove(manager.tasks.map((t) => t.id), true);
+  }
+  // 2. 通知 Chrome / Edge 里的扩展自行移除（扩展每 30 秒报到一次，最多等 35 秒，可跳过）
+  const browsers = Object.keys(extBrowsers).filter((b) => Date.now() - extBrowsers[b] < 3 * 60 * 1000);
+  if (removeExtension && browsers.length) {
+    uninstall.bye = true;
+    uninstall.acked.clear();
+    const t0 = Date.now();
+    await new Promise((resolve) => {
+      uninstall.skip = resolve;
+      const tick = () => {
+        const left = browsers.filter((b) => !uninstall.acked.has(b));
+        if (!left.length || Date.now() - t0 > 35000) return resolve();
+        say(`正在通知 ${left.join('、')} 移除“DM 下载助手”扩展…（最多 ${Math.max(1, Math.ceil((35000 - (Date.now() - t0)) / 1000))} 秒）`);
+        setTimeout(tick, 500);
+      };
+      tick();
+    });
+    uninstall.skip = null;
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  // 3. 启动卸载程序，退出 DM
+  say('正在启动卸载程序…');
+  const args = [purge ? '/PURGE' : '/KEEP', '/APP'];
+  if (process.env.IDW_TEST) {
+    global.__uninstallCall = { exe, args, acked: [...uninstall.acked], deleteFiles };
+    return { ok: true, test: global.__uninstallCall };
+  }
+  try {
+    require('child_process').spawn(exe, args, { detached: true, stdio: 'ignore' }).unref();
+  } catch (err) {
+    uninstall.bye = false;
+    return { ok: false, error: '无法启动卸载程序：' + err.message };
+  }
+  setTimeout(() => { quitting = true; app.quit(); }, 300);
+  return { ok: true };
+}
+
+function askUninstall() {
+  showWindow();
+  if (win && !win.isDestroyed()) win.webContents.send('ui:uninstall');
+}
+
+function createTray() {
+  // 托盘图标：16px 单独绘制的清晰版，高分屏用 32px
+  const trayImg = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray16.png'));
+  try { trayImg.addRepresentation({ scaleFactor: 2, buffer: fs.readFileSync(path.join(__dirname, 'assets', 'tray32.png')) }); } catch (_) { /* ignore */ }
+  tray = new Tray(trayImg);
+  tray.setToolTip(`Download Manager (DM) ${app.getVersion()}`);
+  updateTrayMenu();
+  tray.on('click', showWindow);
+}
+
+// ---------- 剪贴板监听 ----------
+let lastClip = '';
+const recentClips = new Map(); // url -> 时间，防止重复新建
+function startClipboardWatch() {
+  lastClip = clipboard.readText().trim();
+  setInterval(() => {
+    const text = clipboard.readText().trim();
+    if (text === lastClip) return;
+    lastClip = text;
+    handleClipText(text).catch(() => {});
+  }, 1000);
+}
+
+// 处理一段复制的文字：DM 自己监听到的，或 DM 没运行时浏览器扩展替它记下、唤起 DM 后转交过来的
+async function handleClipText(text) {
+  {
+    text = String(text || '').trim();
+    const s = manager.settings;
+    if (!s.clipboardMonitor || !text || text.length > 20000) return;
+    const now = Date.now();
+    for (const [u, t] of recentClips) if (now - t > 10 * 60 * 1000) recentClips.delete(u);
+    const candidates = [...new Set(text.split(/\s+/).filter((u) => /^https?:\/\/\S+$/i.test(u)))]
+      .slice(0, 200)
+      .filter((u) => !recentClips.has(u) && !manager.tasks.some((t) => t.url === u && t.state !== 'done'));
+    if (!candidates.length) return;
+    // 有扩展名的直接判断；没有的才去问服务器（最多 5 个）
+    const results = [];
+    let probes = 0;
+    for (const u of candidates) {
+      const needsProbe = !/\.[a-z0-9]{1,8}$/i.test((() => { try { return new URL(u).pathname; } catch (_) { return ''; } })());
+      if (needsProbe && ++probes > 5) continue;
+      const r = await classifyUrl(u, s);
+      if (r) results.push(r);
+    }
+    if (!results.length) return;
+    results.forEach((r) => recentClips.set(r.url, now));
+    if (s.clipboardAction === 'auto') {
+      const added = results.map((r) => manager.add({ url: r.url, kind: r.kind }));
+      notify(
+        '已自动新建下载',
+        added.length === 1 ? added[0].filename : `${added.length} 个文件：${added.slice(0, 3).map((t) => t.filename).join('、')}${added.length > 3 ? ' 等' : ''}`
+      );
+    } else {
+      promptAdd({ urls: results.map((r) => r.url), kind: results.length === 1 ? results[0].kind : undefined, source: 'clipboard' });
+    }
+  }
+}
+
+// ---------- 浏览器扩展通信（仅本机，且只接受扩展发来的请求） ----------
+function startExtensionServer() {
+  const port = manager.settings.extensionPort || 6801;
+  const server = http.createServer((req, res) => {
+    const origin = req.headers.origin || '';
+    // 谁能调用：
+    //  - 带扩展 Origin 的请求（POST 时 Chrome 会带）
+    //  - 不带 Origin、但带 X-IDW 头的请求（扩展的 GET 请求 Chrome 不带 Origin；网页加自定义头必须先预检，预检会被拒绝）
+    //  - /ping 只是“在不在线”，无副作用，不带 Origin 也放行（兼容 1.3.0 及以前的扩展）
+    //  - 带网页 Origin 的一律拒绝
+    const extOrigin = /^(chrome|moz|edge)-extension:\/\//.test(origin);
+    const pathOnly = (req.url || '').split('?')[0];
+    const fromExtension =
+      extOrigin || (!origin && (req.headers['x-idw'] === '1' || (req.method === 'GET' && pathOnly === '/ping')));
+    const cors = extOrigin
+      ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type, X-IDW' }
+      : {};
+    if (req.method === 'OPTIONS') { res.writeHead(extOrigin ? 204 : 403, cors); return res.end(); }
+    if (!fromExtension) { res.writeHead(403); return res.end('forbidden'); }
+    if (req.method === 'GET' && req.url.startsWith('/ping')) {
+      const v = new URL(req.url, 'http://x').searchParams.get('v');
+      if (v) {
+        // 扩展报到：记下来，安装向导据此显示“已安装”
+        const first = !extStatus.at;
+        extStatus = { at: Date.now(), version: v, browser: /Edg\//.test(req.headers['user-agent'] || '') ? 'Edge' : 'Chrome' };
+        if (!manager.settings.extensionSeenAt) manager.updateSettings({ extensionSeenAt: Date.now() });
+        if (first || guideWin) broadcastExtStatus();
+      }
+      const br = /Edg\//.test(req.headers['user-agent'] || '') ? 'Edge' : 'Chrome';
+      if (v) extBrowsers[br] = Date.now();
+      let bye = false;
+      if (v && uninstall.bye) { bye = true; uninstall.acked.add(br); }
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ app: 'idw', version: app.getVersion(), bye }));
+    }
+    if (req.method === 'POST' && req.url.startsWith('/clip')) {
+      // DM 没运行时用户复制了下载地址：扩展唤起 DM 后把复制的内容转交过来
+      let body = '';
+      req.on('data', (c) => { body += c; if (body.length > 100000) req.destroy(); });
+      req.on('end', () => {
+        let text = '';
+        try { text = String(JSON.parse(body).text || ''); } catch (_) { /* ignore */ }
+        res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+        res.end('{"ok":true}');
+        // 记下当前剪贴板，DM 自己的监听不会再处理同一段内容；重复地址由 handleClipText 去重
+        lastClip = clipboard.readText().trim();
+        handleClipText(text).catch(() => {});
+      });
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/help')) {
+      // 扩展里点 ? 打开使用说明的对应章节
+      const section = new URL(req.url, 'http://x').searchParams.get('s') || 'browser';
+      openHelp(section);
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      return res.end('{"ok":true}');
+    }
+    if (req.method === 'POST' && req.url === '/add') {
+      let body = '';
+      req.on('data', (c) => { body += c; if (body.length > 1e6) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const d = JSON.parse(body);
+          const urls = (Array.isArray(d.urls) ? d.urls : [d.url]).filter((u) => /^https?:\/\//i.test(u || '')).slice(0, 2000);
+          if (!urls.length) throw new Error('bad url');
+          const headers = {};
+          if (d.referrer) headers.Referer = d.referrer;
+          if (d.cookies) headers.Cookie = d.cookies;
+          if (d.userAgent) headers['User-Agent'] = d.userAgent;
+          const kind = d.kind === 'hls' || d.kind === 'dash' ? d.kind : undefined;
+          const filename = urls.length === 1 || kind === 'dash' ? String(d.filename || '').slice(0, 200) : '';
+          const payload = { urls, filename, headers, size: d.fileSize || -1, kind, source: d.source || 'browser' };
+          // 视频、音频（含视频流）、图片一律弹出新建窗口确认，其余按设置
+          const MEDIA = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob|m3u8|mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b|jpe?g|png|gif|webp|bmp|svg|ico|tiff?|avif|heic)(\?|#|$)/i;
+          const isMedia = /^image\//i.test(payload.mime || '') || payload.source === 'video' || payload.source === 'links' || kind === 'hls' || kind === 'dash' || MEDIA.test(filename || '') || urls.some((u) => { try { return MEDIA.test(new URL(u).pathname); } catch (_) { return false; } });
+          if (manager.settings.silentBrowserAdd && payload.source === 'capture' && !isMedia) {
+            let last;
+            for (const url of urls) last = manager.add({ url, filename: filename || undefined, headers, size: urls.length === 1 ? d.fileSize : undefined, kind });
+            notify('已添加下载', urls.length === 1 ? last.filename : `${urls.length} 个文件`);
+          } else {
+            promptAdd(payload);
+          }
+          res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+          res.end('{"ok":true}');
+        } catch (e) {
+          res.writeHead(400, cors);
+          res.end('{"ok":false}');
+        }
+      });
+      return;
+    }
+    res.writeHead(404, cors);
+    res.end();
+  });
+  server.on('error', (e) => console.error('扩展通信端口启动失败：', e.message));
+  server.listen(port, '127.0.0.1');
+}
+
+const activeNotes = new Set(); // 保留引用，防止通知被回收后点击无反应
+function notify(title, body, onClick) {
+  if (process.env.IDW_TEST) {
+    // 自动化测试环境没有通知服务：打印出来，并把点击动作留给测试调用
+    console.log('[通知]', title, '-', body);
+    global.__idwLastNotifyClick = onClick || showWindow;
+    return;
+  }
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, icon: ICON });
+  activeNotes.add(n);
+  n.on('click', () => { activeNotes.delete(n); (onClick || showWindow)(); });
+  n.on('close', () => activeNotes.delete(n));
+  n.show();
+}
+
+// 点击“下载完成”通知：问要打开文件还是文件夹
+async function askOpenCompleted(task) {
+  const file = path.join(task.dir, task.filename);
+  if (!fs.existsSync(file)) {
+    await dialog.showMessageBox({ type: 'warning', title: 'DM', message: '文件已不在原来的位置', detail: `${file}\n\n可能已被移动或删除。`, buttons: ['知道了'] });
+    return;
+  }
+  const sizeMB = (fs.statSync(file).size / 1048576).toFixed(1);
+  const { response } = await dialog.showMessageBox({
+    type: 'info',
+    title: '下载完成',
+    message: task.filename,
+    detail: `大小：${sizeMB} MB\n位置：${task.dir}`,
+    buttons: ['打开文件', '打开所在文件夹', '关闭'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+    icon: ICON,
+  });
+  if (response === 0) {
+    const err = await shell.openPath(file);
+    if (err) dialog.showMessageBox({ type: 'warning', title: 'DM', message: '无法打开文件', detail: err, buttons: ['知道了'] });
+  } else if (response === 1) {
+    shell.showItemInFolder(file);
+  }
+}
+
+// ---------- IPC ----------
+function registerIpc() {
+  ipcMain.handle('tasks:list', () => manager.snapshot());
+  ipcMain.handle('app:newTask', () => openAddWindow({ urls: [] }));
+  // 窗口按内容调整高度（不同电脑字体、缩放不同，固定高度会被截断）
+  ipcMain.on('win:fit', (e, contentHeight) => {
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (!w || w.isDestroyed() || w.isMaximized()) return;
+    const wa = screen.getDisplayMatching(w.getBounds()).workArea;
+    const [cw] = w.getContentSize();
+    const h = Math.min(Math.ceil(contentHeight), wa.height - 40);
+    w.setContentSize(cw, h);
+    const b = w.getBounds();
+    if (b.y + b.height > wa.y + wa.height) w.setPosition(b.x, Math.max(wa.y, wa.y + wa.height - b.height));
+  });
+  ipcMain.handle('tasks:add', (_e, items) => {
+    const added = [];
+    for (const it of [].concat(items)) added.push(manager.add(it).id);
+    return added;
+  });
+  ipcMain.handle('tasks:start', (_e, ids) => manager.start(ids));
+  ipcMain.handle('tasks:pause', (_e, ids) => manager.pause(ids));
+  ipcMain.handle('tasks:startAll', () => manager.startAll());
+  ipcMain.handle('tasks:pauseAll', () => manager.pauseAll());
+  ipcMain.handle('tasks:remove', (_e, ids, deleteFiles) => manager.remove(ids, deleteFiles));
+  ipcMain.handle('tasks:clearCompleted', (_e, deleteFiles) => manager.clearCompleted(!!deleteFiles));
+  ipcMain.handle('tasks:redownload', (_e, id, opts) => manager.restart(id, opts || {}));
+  ipcMain.handle('tasks:rename', async (_e, id, name) => {
+    try { return { ok: true, filename: (await manager.rename(id, name)).filename }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('tasks:details', (_e, id) => manager.details(id));
+  ipcMain.handle('tasks:setUrl', (_e, id, url) => {
+    try { manager.setUrl(id, url); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('tasks:openFile', (_e, id) => {
+    const t = manager.find(id);
+    if (t && t.state === 'done') return shell.openPath(path.join(t.dir, t.filename));
+  });
+  ipcMain.handle('tasks:openFolder', (_e, id) => {
+    const t = manager.find(id);
+    if (!t) return shell.openPath(manager.settings.downloadDir);
+    if (t.state === 'done') shell.showItemInFolder(path.join(t.dir, t.filename));
+    else shell.openPath(t.dir);
+  });
+  ipcMain.handle('url:probe', async (_e, url, headers) => {
+    try {
+      if (/\.m3u8(\?|#|$)/i.test(url)) return { ok: true, ...(await probeHls(url, headers)) };
+      const info = await probeUrl(url, headers, 12000);
+      if (/mpegurl/i.test(info.contentType)) return { ok: true, ...(await probeHls(url, headers)) };
+      return { ok: true, ...info };
+    } catch (e) {
+      return { ok: false, error: friendlyError(e) };
+    }
+  });
+  ipcMain.handle('app:changelog', () => {
+    // 读取 CHANGELOG.md，拆成 [{ version, date, items }]
+    let text = '';
+    try { text = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8'); } catch (_) { return []; }
+    const out = [];
+    for (const block of text.split(/^## /m).slice(1)) {
+      const [head, ...lines] = block.split(/\r?\n/);
+      const m = /^(\d+\.\d+\.\d+)\s*[（(]([^）)]*)[）)]/.exec(head.trim());
+      if (!m) continue;
+      out.push({ version: m[1], date: m[2], items: lines.filter((l) => /^\s*-\s+/.test(l)).map((l) => l.replace(/^\s*-\s+/, '').trim()) });
+    }
+    return out;
+  });
+  ipcMain.handle('app:help', (_e, section) => openHelp(section));
+  ipcMain.handle('app:version', () => app.getVersion());
+  ipcMain.handle('app:uninstallInfo', () => {
+    const done = manager.tasks.filter((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));
+    const recent = Object.keys(extBrowsers).filter((b) => Date.now() - extBrowsers[b] < 3 * 60 * 1000);
+    return { uninstaller: uninstallerPath(), packaged: app.isPackaged, doneFiles: done.length, browsers: recent };
+  });
+  ipcMain.handle('app:uninstallSkip', () => { if (uninstall.skip) uninstall.skip(); });
+  ipcMain.handle('app:uninstall', (e, opts) => runUninstall(e.sender, opts || {}));
+  ipcMain.handle('settings:get', () => manager.getSettings());
+  ipcMain.handle('settings:set', (_e, patch) => manager.updateSettings(patch));
+  ipcMain.handle('dialog:chooseDir', async (_e, current) => {
+    const r = await dialog.showOpenDialog(win, { defaultPath: current, properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle('clipboard:write', (_e, text) => {
+    lastClip = String(text).trim(); // DM 自己复制的，不触发剪贴板监听
+    clipboard.writeText(String(text));
+  });
+  ipcMain.handle('app:openExtensionFolder', () => shell.openPath(extensionDir()));
+  ipcMain.on('float:move', (_e, dx, dy) => {
+    if (!floatVisible()) return;
+    const [x, y] = floatWin.getPosition();
+    floatWin.setPosition(Math.round(x + dx), Math.round(y + dy));
+  });
+  ipcMain.handle('float:moved', () => {
+    if (!floatVisible()) return;
+    const [x, y] = floatWin.getPosition();
+    manager.updateSettings({ floatPos: { x, y } });
+  });
+  ipcMain.handle('float:openMain', () => showWindow());
+  ipcMain.handle('float:menu', () => floatContextMenu());
+  ipcMain.handle('float:drop', (_e, urls) => promptAdd({ urls: [].concat(urls).slice(0, 500), source: 'float' }));
+  ipcMain.handle('ext:guide', () => openExtensionGuide(false));
+  ipcMain.handle('ext:info', async () => ({
+    dir: extensionDir(),
+    browsers: (await findBrowsers()).map(({ id, name, page }) => ({ id, name, page })),
+    status: extStatus,
+    seenAt: manager.settings.extensionSeenAt || 0,
+  }));
+  ipcMain.handle('ext:openBrowser', (_e, id) => openBrowserExtensions(id));
+  ipcMain.handle('ext:showFolder', () => showExtensionFolder());
+}
+
+// 从 IDW 改名为 DM：第一次启动时把旧的任务列表和设置搬过来
+function migrateFromIDW() {
+  try {
+    const newData = path.join(app.getPath('userData'), 'data');
+    const oldData = path.join(app.getPath('appData'), 'IDW', 'data');
+    if (!fs.existsSync(path.join(newData, 'settings.json')) && !fs.existsSync(path.join(newData, 'tasks.json')) && fs.existsSync(oldData)) {
+      fs.mkdirSync(newData, { recursive: true });
+      for (const f of fs.readdirSync(oldData)) fs.copyFileSync(path.join(oldData, f), path.join(newData, f));
+    }
+  } catch (e) {
+    console.error('迁移旧数据失败', e);
+  }
+}
+
+app.whenReady().then(() => {
+  migrateFromIDW();
+  // 注册 dmdl:// 唤起链接（安装程序也会写，这里再保证一次）
+  if (app.isPackaged) {
+    try { app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, ['--hidden']); } catch (_) { /* ignore */ }
+  }
+  installElectronNet(); // 下载走 Chromium 网络栈：系统代理、系统证书
+  manager = new Manager(path.join(app.getPath('userData'), 'data'), path.join(app.getPath('downloads'), 'DM'));
+  manager.on('update', (list) => {
+    if (win && !win.isDestroyed()) win.webContents.send('tasks:update', list);
+    if (floatVisible()) floatWin.webContents.send('tasks:update', list);
+  });
+  let lastFloatMode = manager.settings.floatMode;
+  manager.on('settings', (s) => {
+    if (s.floatMode === lastFloatMode) return; // 只在悬浮窗模式改变时处理
+    lastFloatMode = s.floatMode;
+    if (s.floatMode === 'never') hideFloat();
+    else if (s.floatMode === 'always' && !floatVisible()) showFloat();
+    else if (s.floatMode === 'onClose' && win && win.isVisible()) hideFloat();
+  });
+  manager.on('completed', (t) => {
+    if (manager.settings.notifyOnComplete) notify('下载完成', `${t.filename}\n点击这里打开文件或文件夹`, () => askOpenCompleted({ dir: t.dir, filename: t.filename }));
+  });
+  manager.on('schedule', (what) => notify('定时任务', what === 'start' ? '已开始全部下载' : '已暂停全部下载'));
+
+  registerIpc();
+  createWindow();
+  createTray();
+  startClipboardWatch();
+  startExtensionServer();
+  if (process.argv.includes('--install-extension')) openExtensionGuide(true);
+});
+
+app.on('second-instance', (_e, argv) => {
+  if (argv.includes('--install-extension')) openExtensionGuide(true);
+  else if (launchedByLink(argv)) { /* 浏览器扩展唤起：已经在运行，什么都不用做 */ }
+  else showWindow();
+});
+app.on('window-all-closed', (e) => e.preventDefault());
+
+let shuttingDown = false;
+app.on('before-quit', (e) => {
+  quitting = true;
+  if (shuttingDown || !manager) return;
+  e.preventDefault();
+  shuttingDown = true;
+  manager.shutdown().finally(() => app.exit(0));
+});

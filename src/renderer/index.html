@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:">
+<title>Download Manager</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="sprite" width="0" height="0">
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-playall" viewBox="0 0 24 24"><path d="M4 5l8 7-8 7zM13 5l8 7-8 7z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+  <symbol id="i-all" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/></symbol>
+  <symbol id="i-sweep" viewBox="0 0 24 24"><path d="M4 20l7-7M9 11l4 4M13 7l4 4-6 6-4-4z"/></symbol>
+</svg>
+
+<header class="toolbar">
+  <div class="brand" title="Download Manager"><img src="../assets/icon.png" alt=""><span>DM</span></div>
+  <button class="tb primary" id="btnAdd" title="新建任务 (Ctrl+N)"><svg><use href="#i-add"/></svg><span>新建任务</span></button>
+  <div class="sep"></div>
+  <button class="tb" id="btnStart" title="开始"><svg><use href="#i-play"/></svg><span>开始</span></button>
+  <button class="tb" id="btnPause" title="暂停"><svg><use href="#i-pause"/></svg><span>暂停</span></button>
+  <button class="tb" id="btnDelete" title="删除 (Delete 或 D)"><svg><use href="#i-trash"/></svg><span>删除</span></button>
+  <div class="sep"></div>
+  <button class="tb" id="btnStartAll" title="全部开始"><svg><use href="#i-playall"/></svg><span>全部开始</span></button>
+  <button class="tb" id="btnPauseAll" title="全部暂停"><svg><use href="#i-stop"/></svg><span>全部暂停</span></button>
+  <button class="tb" id="btnClear" title="清除已完成"><svg><use href="#i-sweep"/></svg><span>清除已完成</span></button>
+  <div class="grow"></div>
+  <input id="search" type="search" placeholder="搜索文件名">
+  <button class="tb" id="btnSettings" title="设置"><svg><use href="#i-gear"/></svg><span>设置</span></button>
+  <button class="tb" id="btnHelp" title="使用说明 (F1)"><svg><use href="#i-help"/></svg><span>帮助</span></button>
+</header>
+
+<div class="main">
+  <aside class="sidebar">
+    <button class="filter active" data-filter="all"><svg><use href="#i-all"/></svg>全部任务<b id="cnt-all">0</b></button>
+    <button class="filter" data-filter="active"><svg><use href="#i-down"/></svg>正在下载<b id="cnt-active">0</b></button>
+    <button class="filter" data-filter="unfinished"><svg><use href="#i-clock"/></svg>未完成<b id="cnt-unfinished">0</b></button>
+    <button class="filter" data-filter="done"><svg><use href="#i-check"/></svg>已完成<b id="cnt-done">0</b></button>
+    <div class="side-title">分类</div>
+    <button class="filter" data-filter="cat:video">视频<b id="cnt-video">0</b></button>
+    <button class="filter" data-filter="cat:audio">音乐<b id="cnt-audio">0</b></button>
+    <button class="filter" data-filter="cat:archive">压缩包<b id="cnt-archive">0</b></button>
+    <button class="filter" data-filter="cat:program">程序<b id="cnt-program">0</b></button>
+    <button class="filter" data-filter="cat:document">文档<b id="cnt-document">0</b></button>
+  </aside>
+
+  <section class="content">
+    <div class="extbar" id="extBar" hidden>
+      <span>还没有安装浏览器扩展。装上后在浏览器里点下载会自动交给 DM，网页视频也能一键下载。</span>
+      <button class="btn primary" id="extBarInstall">立即安装</button>
+      <button class="x" id="extBarClose" title="不再提醒">×</button>
+    </div>
+    <div class="table-wrap" id="tableWrap">
+      <table id="list">
+        <thead><tr>
+          <th class="c-name">文件名</th><th class="c-size">大小</th><th class="c-prog">进度</th>
+          <th class="c-speed">速度</th><th class="c-eta">剩余时间</th><th class="c-state">状态</th><th class="c-date">添加时间</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty" id="empty">
+        <svg><use href="#i-down"/></svg>
+        <p>还没有下载任务</p>
+        <p class="muted">点击“新建任务”，或复制一个下载链接，或在浏览器里点下载</p>
+        <p><a href="#" id="emptyHelp">第一次使用？查看使用说明</a></p>
+      </div>
+    </div>
+    <div class="detail" id="detail">
+      <div class="detail-head">
+        <span id="dTitle">选择一个任务查看详情</span>
+        <span class="muted" id="dThreads"></span>
+      </div>
+      <canvas id="segCanvas" height="22"></canvas>
+      <div class="detail-grid">
+        <div><label>链接</label><span id="dUrl" class="ellipsis">—</span></div>
+        <div><label>保存到</label><span id="dPath" class="ellipsis">—</span></div>
+        <div><label>已下载</label><span id="dDone">—</span></div>
+        <div><label>断点续传</label><span id="dResume">—</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer class="statusbar">
+  <span id="sbActive">0 个任务进行中</span>
+  <span id="sbSpeed">↓ 0 B/s</span>
+  <span id="sbLimit"></span>
+  <span class="grow"></span>
+  <span id="sbClip"></span>
+  <span id="sbSchedule"></span>
+  <span id="sbVersion"></span>
+</footer>
+
+
+
+<dialog id="settingsDialog">
+  <form method="dialog" id="settingsForm">
+    <h2>设置 <span class="muted ver" id="setVersion"></span></h2>
+    <div class="tabs">
+      <button type="button" class="tab active" data-tab="general">常规</button>
+      <button type="button" class="tab" data-tab="capture">捕获</button>
+      <button type="button" class="tab" data-tab="schedule">定时</button>
+      <button type="button" class="tab" data-tab="browser">浏览器</button>
+      <button type="button" class="tab" data-tab="uninstall">卸载</button>
+    </div>
+    <section class="pane active" data-pane="general">
+      <div class="field">默认下载目录
+        <div class="row"><input id="sDir" type="text"><button type="button" class="btn" id="sBrowse">浏览…</button></div>
+      </div>
+      <div class="row gap">
+        <label class="field small">每个任务线程数<input id="sThreads" type="number" min="1" max="32"></label>
+        <label class="field small">同时下载任务数<input id="sConcurrent" type="number" min="1" max="10"></label>
+        <label class="field small">全局限速 KB/s<input id="sLimit" type="number" min="0" placeholder="0 = 不限"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="sNotify"> 下载完成时弹出通知</label>
+      <label class="check"><input type="checkbox" id="sAllowExt"> 允许修改文件扩展名（新建任务、重命名时；默认锁定，防止改坏文件）</label>
+      <label class="field">桌面悬浮窗（显示速度，可把链接拖进去下载）
+        <select id="sFloatMode">
+          <option value="always">打开软件时就显示，一直显示</option>
+          <option value="onClose">仅在关闭主窗口时显示</option>
+          <option value="never">不显示</option>
+        </select>
+      </label>
+    </section>
+    <section class="pane" data-pane="capture">
+      <label class="check"><input type="checkbox" id="sClip"> 监听剪贴板：复制能下载的地址（包括视频、音频）时自动新建任务</label>
+      <div class="radios">
+        <label class="check"><input type="radio" name="clipAct" value="prompt" id="sClipPrompt"> 自动弹出新建任务窗口，始终在桌面最前面（推荐）</label>
+        <label class="check"><input type="radio" name="clipAct" value="auto" id="sClipAuto"> 不弹窗，直接开始下载（右下角弹出通知）</label>
+      </div>
+      <label class="check"><input type="checkbox" id="sClipSmart"> 智能识别没有扩展名的下载地址（例如 download?id=123，会访问一下该地址确认）</label>
+      <label class="field">要捕获的文件类型（空格分隔）
+        <textarea id="sTypes" rows="4" spellcheck="false"></textarea>
+      </label>
+    </section>
+    <section class="pane" data-pane="schedule">
+      <label class="check"><input type="checkbox" id="sSchedOn"> 启用定时下载（每天）</label>
+      <div class="row gap">
+        <label class="field small">开始时间<input id="sSchedStart" type="time"></label>
+        <label class="field small">停止时间<input id="sSchedStop" type="time"></label>
+      </div>
+      <p class="muted">到开始时间自动开始所有未完成任务，到停止时间全部暂停。适合夜间下载。</p>
+    </section>
+    <section class="pane" data-pane="browser">
+      <label class="check"><input type="checkbox" id="sSilent"> 浏览器自动接管的普通文件直接开始，不弹确认窗口</label>
+      <p class="muted small-note">视频、音频、图片，以及在扩展里点按钮、右键菜单发起的下载，始终弹出新建任务窗口确认。</p>
+      <p class="muted">安装浏览器扩展后，在 Chrome / Edge 里点下载链接会自动交给 DM，网页视频上也会出现下载按钮。点下面的按钮按向导安装，大约 20 秒。</p>
+      <div class="row"><button type="button" class="btn primary" id="sExtGuide">安装到 Chrome / Edge…</button><button type="button" class="btn" id="sOpenExt">打开扩展文件夹</button><button type="button" class="btn" id="sExtHelp">查看详细说明</button></div>
+      <p class="muted" id="sExtState"></p>
+      <p class="muted">通信端口：<span id="sPort"></span>（仅本机，只接受浏览器扩展的请求）</p>
+    </section>
+    <section class="pane" data-pane="uninstall">
+      <p>把 Download Manager（DM）从这台电脑上移除，同时删除桌面和开始菜单里的图标。</p>
+      <p class="muted">点下面的按钮后可以选择：</p>
+      <ul class="muted uninstall-list">
+        <li>同时移除 Chrome / Edge 里的“DM 下载助手”扩展（默认勾选）</li>
+        <li>同时删除任务记录和设置（默认保留，以后重装可以接着用）</li>
+        <li>同时删除已下载的文件（默认保留）</li>
+      </ul>
+      <div class="row"><button type="button" class="btn danger" id="sUninstall">卸载 DM…</button></div>
+      <p class="muted">也可以在 Windows 设置 → 应用 里卸载，或托盘图标右键 → 卸载 DM…</p>
+    </section>
+    <div class="actions">
+      <button type="button" class="btn" id="sCancel">取消</button>
+      <button type="submit" class="btn primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="newsDialog">
+  <form method="dialog">
+    <h2 id="newsTitle">DM 已更新</h2>
+    <div class="news" id="newsBody"></div>
+    <div class="actions">
+      <button type="button" class="btn" id="newsAll">查看全部更新记录</button>
+      <button type="submit" class="btn primary" autofocus>知道了</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="renameDialog">
+  <form id="renameForm">
+    <h2>重命名</h2>
+    <div class="field">新文件名
+      <div class="namebox"><input id="renInput" type="text" spellcheck="false"><span class="extfix" id="renExt" title="扩展名不可修改（可在设置里允许修改）"></span></div>
+    </div>
+    <div class="probe err" id="renErr"></div>
+    <p class="muted small-note" id="renNote"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="renCancel">取消</button>
+      <button type="submit" class="btn primary">确定</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="propDialog" class="wide">
+  <form id="propForm">
+    <div class="prop-head">
+      <span class="ext" id="pExt"></span>
+      <div class="prop-title"><b id="pName"></b><span id="pState" class="st"></span></div>
+    </div>
+    <div class="tabs">
+      <button type="button" class="tab active" data-ptab="info">常规</button>
+      <button type="button" class="tab" data-ptab="link">下载地址</button>
+    </div>
+    <section class="pane active" data-ppane="info">
+      <table class="props">
+        <tr><th>保存位置</th><td><span id="pPath" class="sel"></span> <button type="button" class="link" id="pOpenDir">打开文件夹</button></td></tr>
+        <tr><th>文件大小</th><td id="pSize"></td></tr>
+        <tr><th>已下载</th><td id="pDone"></td></tr>
+        <tr><th>类型</th><td id="pKind"></td></tr>
+        <tr><th>线程数</th><td id="pThreads"></td></tr>
+        <tr><th>断点续传</th><td id="pResume"></td></tr>
+        <tr><th>添加时间</th><td id="pCreated"></td></tr>
+        <tr><th>完成时间</th><td id="pCompleted"></td></tr>
+        <tr id="pErrRow"><th>出错原因</th><td id="pErr" class="errtext"></td></tr>
+      </table>
+    </section>
+    <section class="pane" data-ppane="link">
+      <label class="field">下载地址（链接过期时可以换成新地址，保存后继续下载）
+        <textarea id="pUrl" rows="3" spellcheck="false"></textarea>
+      </label>
+      <div class="row"><button type="button" class="btn" id="pCopyUrl">复制地址</button><span class="probe" id="pUrlMsg"></span></div>
+      <table class="props">
+        <tr id="pFinalRow"><th>实际地址</th><td id="pFinal" class="sel"></td></tr>
+        <tr><th>来源页面</th><td id="pRef" class="sel"></td></tr>
+        <tr><th>登录信息</th><td id="pCookie"></td></tr>
+      </table>
+    </section>
+    <div class="actions">
+      <button type="button" class="btn" id="pRedownload">重新下载…</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="pClose" autofocus>关闭</button>
+      <button type="submit" class="btn primary" id="pSave">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="redownDialog">
+  <form id="redownForm">
+    <h2>重新下载</h2>
+    <p id="redText"></p>
+    <label class="check" id="redDelRow"><input type="checkbox" id="redDel" checked> 删除已下载的旧文件（不勾选则新文件另存为“文件名 (1)”）</label>
+    <div class="actions">
+      <button type="button" class="btn" id="redCancel">取消</button>
+      <button type="submit" class="btn primary">重新下载</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="uninstallDialog">
+  <form id="uninstallForm">
+    <h2>卸载 DM</h2>
+    <p>将从这台电脑上移除 Download Manager（DM），并删除桌面和开始菜单里的图标。</p>
+    <label class="check"><input type="checkbox" id="uExt" checked> 同时移除 Chrome / Edge 里的“DM 下载助手”扩展 <span class="muted" id="uExtNote"></span></label>
+    <label class="check"><input type="checkbox" id="uPurge"> 同时删除任务记录和设置（不勾选则保留，以后重新安装可以接着用）</label>
+    <label class="check"><input type="checkbox" id="uFiles"> 同时删除已下载的文件 <span class="muted" id="uFilesNote"></span></label>
+    <p class="probe err" id="uWarn" hidden>注意：已下载的文件会被永久删除，无法恢复。</p>
+    <p class="muted" id="uStatus"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="uCancel">取消</button>
+      <button type="button" class="btn" id="uSkip" hidden>不等了，直接卸载</button>
+      <button type="submit" class="btn danger" id="uOk">卸载</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="deleteDialog">
+  <form method="dialog">
+    <h2>删除任务</h2>
+    <p id="delText"></p>
+    <label class="check"><input type="checkbox" id="delFiles"> 同时删除已下载完成的文件</label>
+    <div class="actions">
+      <button type="button" class="btn" id="delCancel">取消</button>
+      <button type="submit" class="btn danger" id="delOk">删除</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="ctx" id="ctx">
+  <button data-act="open">打开文件</button>
+  <button data-act="folder">打开所在文件夹</button>
+  <hr>
+  <button data-act="start">开始</button>
+  <button data-act="pause">暂停</button>
+  <button data-act="redownload">重新下载…</button>
+  <hr>
+  <button data-act="rename">重命名…<span class="key">F2</span></button>
+  <button data-act="copy">复制下载链接</button>
+  <button data-act="delete">删除<span class="key">Delete / D</span></button>
+  <hr>
+  <button data-act="props">属性…<span class="key">Alt+Enter</span></button>
+</div>
+
+<script src="wheel.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>
