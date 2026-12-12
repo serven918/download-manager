@@ -292,6 +292,18 @@ public final class BrowserActivity extends Activity {
             }
 
             @Override
+            public void doUpdateVisitedHistory(WebView v, String u, boolean isReload) {
+                // 网页不刷新整页就换了网址（例如选集、切换标签）：地址栏、书签星标、窗口名一起更新
+                if (u == null || u.equals(t.url) || isHome(u)) return;
+                t.url = u;
+                String title = v.getTitle();
+                if (title != null && !title.isEmpty() && !title.startsWith("http")) t.title = title;
+                if (t == cur) refreshBar();
+                if (switcher.getVisibility() == View.VISIBLE) renderSwitcher();
+                if (u.startsWith("http")) addHistory(title, u);
+            }
+
+            @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String u = r.getUrl().toString();
                 if (u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {

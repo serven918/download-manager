@@ -45,6 +45,11 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     private BaseAdapter adapter;
     private TextView empty, subtitle;
     private SharedPreferences pos;
+    // 多选（批量删除）
+    private boolean selecting;
+    private final Set<String> selected = new HashSet<>();
+    private LinearLayout normalBar, selectBar;
+    private TextView selCount;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -55,16 +60,37 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
         LinearLayout bar = Ui.topBar(this, "");
         bar.removeAllViews();
+        normalBar = bar;
         LinearLayout titles = Ui.col(this);
         titles.addView(Ui.text(this, "DM 播放器", 20, Color.WHITE, true));
         subtitle = Ui.text(this, "", 12, 0xCCFFFFFF, false);
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
-        TextView openUrl = Ui.text(this, "播放网址", 14, Color.WHITE, true);
-        openUrl.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-        openUrl.setOnClickListener(v -> askUrl());
-        bar.addView(openUrl);
+        bar.addView(barBtn("播放网址", v -> askUrl()));
+        bar.addView(barBtn("批量删除", v -> setSelecting(true)));
         page.addView(bar);
+
+        // 多选时的顶栏：已选 N 个 · 全选 · 删除 · 取消
+        LinearLayout sb = Ui.topBar(this, "");
+        sb.removeAllViews();
+        selectBar = sb;
+        selCount = Ui.text(this, "", 18, Color.WHITE, true);
+        sb.addView(selCount, Ui.lp(0, -2, 1));
+        sb.addView(barBtn("全选", v -> {
+            boolean all = selected.size() == shown.size();
+            selected.clear();
+            if (!all) for (Item it : shown) selected.add(it.file.getAbsolutePath());
+            updateSelect();
+        }));
+        sb.addView(barBtn("删除", v -> {
+            List<Item> l = new ArrayList<>();
+            for (Item it : shown) if (selected.contains(it.file.getAbsolutePath())) l.add(it);
+            if (l.isEmpty()) Toast.makeText(this, "请先勾选要删除的", Toast.LENGTH_SHORT).show();
+            else askDelete(l);
+        }));
+        sb.addView(barBtn("取消", v -> setSelecting(false)));
+        sb.setVisibility(View.GONE);
+        page.addView(sb);
 
         LinearLayout tabBar = Ui.row(this);
         tabBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
@@ -86,8 +112,13 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         lv.setDivider(null);
         adapter = new Adapter();
         lv.setAdapter(adapter);
-        lv.setOnItemClickListener((p, v, i, id) -> play(shown.get(i)));
-        lv.setOnItemLongClickListener((p, v, i, id) -> { menu(shown.get(i)); return true; });
+        lv.setOnItemClickListener((p, v, i, id) -> { if (selecting) toggle(shown.get(i)); else play(shown.get(i)); });
+        lv.setOnItemLongClickListener((p, v, i, id) -> {
+            // 长按：进入多选并选中这一项
+            if (!selecting) setSelecting(true);
+            toggle(shown.get(i));
+            return true;
+        });
         box.addView(lv, new FrameLayout.LayoutParams(-1, -1));
         empty = Ui.text(this, "", 15, Ui.MUTED, false);
         empty.setGravity(Gravity.CENTER);
@@ -97,6 +128,12 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         page.addView(box, Ui.lp(-1, 0, 1));
         page.addView(Ui.sectionBar(this, 2));
         setContentView(page);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selecting) { setSelecting(false); return; }
+        super.onBackPressed();
     }
 
     @Override
@@ -130,9 +167,10 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             all.add(it);
             seen.add(f.getAbsolutePath());
         }
+        Set<String> hidden = pos.getStringSet("hidden", new HashSet<String>());
         File[] files = DmApp.downloadDir().listFiles();
         if (files != null) for (File f : files) {
-            if (f.isFile() && PlayerActivity.isMedia(f.getName()) && !seen.contains(f.getAbsolutePath())) {
+            if (f.isFile() && PlayerActivity.isMedia(f.getName()) && !seen.contains(f.getAbsolutePath()) && !hidden.contains(f.getAbsolutePath())) {
                 Item it = new Item();
                 it.file = f;
                 all.add(it);
@@ -140,6 +178,78 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         }
         Collections.sort(all, (x, y) -> Long.compare(y.file.lastModified(), x.file.lastModified()));
         render();
+    }
+
+    private TextView barBtn(String text, View.OnClickListener l) {
+        TextView b = Ui.text(this, text, 14, Color.WHITE, true);
+        b.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private void setSelecting(boolean on) {
+        selecting = on;
+        selected.clear();
+        normalBar.setVisibility(on ? View.GONE : View.VISIBLE);
+        selectBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (on && shown.isEmpty()) { Toast.makeText(this, "这里没有可删除的", Toast.LENGTH_SHORT).show(); setSelecting(false); return; }
+        if (on) Toast.makeText(this, "点视频勾选，可以一次删除多个", Toast.LENGTH_SHORT).show();
+        updateSelect();
+    }
+
+    private void toggle(Item it) {
+        String k = it.file.getAbsolutePath();
+        if (!selected.remove(k)) selected.add(k);
+        updateSelect();
+    }
+
+    private void updateSelect() {
+        selCount.setText("已选 " + selected.size() + " 个");
+        adapter.notifyDataSetChanged();
+    }
+
+    /** 删除：可选只从列表里移除（文件留在手机上），或连文件一起删除 */
+    private void askDelete(List<Item> list) {
+        android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setText("同时删除手机里的文件（删除后无法恢复）");
+        cb.setChecked(DmApp.get().manager().flag("deleteFilesDefault"));
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
+        box.addView(cb);
+        TextView note = Ui.text(this, "", 12, Ui.MUTED, false);
+        box.addView(note);
+        Runnable upd = () -> note.setText(cb.isChecked() ? "视频文件会从手机里删除。" : "只从列表里移除，文件还在“Download/DM”文件夹里。");
+        upd.run();
+        cb.setOnCheckedChangeListener((b, c) -> upd.run());
+        new AlertDialog.Builder(this)
+                .setTitle(list.size() == 1 ? "删除“" + list.get(0).file.getName() + "”" : "删除选中的 " + list.size() + " 个")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (d, w) -> {
+                    boolean delFiles = cb.isChecked();
+                    List<String> ids = new ArrayList<>();
+                    Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
+                    SharedPreferences.Editor ed = pos.edit();
+                    for (Item it : list) {
+                        String path = it.file.getAbsolutePath();
+                        if (it.task != null) ids.add(it.task.id);
+                        else if (delFiles) it.file.delete();
+                        else hidden.add(path); // 文件夹里的文件：只是不在列表里显示
+                        ed.remove("pos:" + path);
+                        all.remove(it);
+                    }
+                    ed.putStringSet("hidden", hidden).apply();
+                    if (!ids.isEmpty()) Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
+                    if (delFiles != DmApp.get().manager().flag("deleteFilesDefault")) {
+                        Map<String, Object> s = new HashMap<>();
+                        s.put("deleteFilesDefault", delFiles);
+                        Actions.bg(() -> DmApp.get().manager().updateSettings(s));
+                    }
+                    Toast.makeText(this, (delFiles ? "已删除 " : "已从列表移除 ") + list.size() + " 个", Toast.LENGTH_SHORT).show();
+                    if (selecting) setSelecting(false); else render();
+                    render();
+                })
+                .show();
     }
 
     private static boolean isAudio(String name) {
@@ -192,16 +302,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         if (pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0) {
             items.add("从头播放"); acts.add(() -> { pos.edit().remove("pos:" + it.file.getAbsolutePath()).apply(); play(it); });
         }
-        items.add("删除文件…"); acts.add(() -> new AlertDialog.Builder(this)
-                .setMessage("删除“" + it.file.getName() + "”？删除后无法恢复。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (d, w) -> {
-                    if (it.task != null) Actions.bg(() -> DmApp.get().manager().remove(Collections.singletonList(it.task.id), true));
-                    else it.file.delete();
-                    pos.edit().remove("pos:" + it.file.getAbsolutePath()).apply();
-                    all.remove(it);
-                    render();
-                }).show());
+        items.add("删除…"); acts.add(() -> askDelete(Collections.singletonList(it)));
         new AlertDialog.Builder(this).setTitle(it.file.getName()).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
@@ -230,7 +331,15 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         public View getView(int i, View convert, ViewGroup parent) {
             Item it = shown.get(i);
             LinearLayout row = Ui.row(LibraryActivity.this);
-            row.setBackgroundColor(Color.WHITE);
+            boolean sel = selecting && selected.contains(it.file.getAbsolutePath());
+            row.setBackgroundColor(sel ? 0xFFE8F0FE : Color.WHITE);
+            if (selecting) {
+                android.widget.CheckBox cb = new android.widget.CheckBox(LibraryActivity.this);
+                cb.setChecked(sel);
+                cb.setClickable(false);
+                cb.setFocusable(false);
+                row.addView(cb);
+            }
             row.setPadding(Ui.dp(LibraryActivity.this, 14), Ui.dp(LibraryActivity.this, 12), Ui.dp(LibraryActivity.this, 10), Ui.dp(LibraryActivity.this, 12));
             FrameLayout badge = new FrameLayout(LibraryActivity.this);
             badge.addView(Ui.extBadge(LibraryActivity.this, it.file.getName()), new FrameLayout.LayoutParams(-1, -1));
@@ -244,10 +353,13 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             mid.addView(Ui.text(LibraryActivity.this, info, 12, p > 0 ? Ui.ACCENT : Ui.MUTED, false));
             row.addView(mid, Ui.lp(0, -2, 1));
             ImageButton playBtn = new ImageButton(LibraryActivity.this);
-            playBtn.setImageResource(R.drawable.ic_play);
+            playBtn.setImageResource(R.drawable.ic_more);
+            playBtn.setColorFilter(0xFF8A94A6);
             playBtn.setBackground(null);
             playBtn.setFocusable(false);
-            playBtn.setOnClickListener(v -> play(it));
+            playBtn.setContentDescription("更多");
+            playBtn.setOnClickListener(v -> menu(it)); // 更多：用其他应用打开、分享、从头播放、删除
+            playBtn.setVisibility(selecting ? View.GONE : View.VISIBLE);
             row.addView(playBtn, Ui.lp(Ui.dp(LibraryActivity.this, 44), Ui.dp(LibraryActivity.this, 44)));
             LinearLayout wrap = Ui.col(LibraryActivity.this);
             wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
