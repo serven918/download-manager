@@ -105,7 +105,9 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         ListView lv = new ListView(this);
         lv.setDivider(null);
         lv.setClipToPadding(false);
-        lv.setPadding(0, 0, 0, Ui.dp(this, 88));
+        lv.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 88));
+        lv.setBackgroundColor(Ui.BG);
+        lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
         adapter = new Adapter();
         lv.setAdapter(adapter);
         lv.setOnItemClickListener((p, v, pos, id) -> Actions.primary(this, shown.get(pos)));
@@ -262,7 +264,8 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             if (convert == null) {
                 h = new Holder();
                 LinearLayout row = Ui.row(MainActivity.this);
-                row.setBackgroundColor(Color.WHITE);
+                row.setBackground(Ui.card(MainActivity.this, Color.WHITE));
+                row.setElevation(Ui.dp(MainActivity.this, 1));
                 row.setPadding(Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 12), Ui.dp(MainActivity.this, 6), Ui.dp(MainActivity.this, 12));
                 h.badgeBox = new FrameLayout(MainActivity.this);
                 row.addView(h.badgeBox, Ui.margins(Ui.lp(Ui.dp(MainActivity.this, 40), Ui.dp(MainActivity.this, 28)), MainActivity.this, 0, 0, 12, 0));
@@ -290,9 +293,9 @@ public final class MainActivity extends Activity implements TaskManager.Listener
                 row.addView(h.del, Ui.lp(Ui.dp(MainActivity.this, 40), Ui.dp(MainActivity.this, 44)));
                 LinearLayout wrap = Ui.col(MainActivity.this);
                 wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                wrap.setPadding(Ui.dp(MainActivity.this, 12), Ui.dp(MainActivity.this, 5), Ui.dp(MainActivity.this, 12), Ui.dp(MainActivity.this, 5));
                 h.row = row;
                 wrap.addView(row);
-                wrap.addView(Ui.divider(MainActivity.this));
                 convert = wrap;
                 convert.setTag(h);
             } else h = (Holder) convert.getTag();
@@ -312,7 +315,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             // 点整行：已完成 → 打开文件；其他 → 开始 / 暂停。长按：更多操作
             h.row.setOnClickListener(v -> Actions.primary(MainActivity.this, t));
             h.row.setOnLongClickListener(v -> { Actions.menu(MainActivity.this, t); return true; });
-            h.row.setBackground(Ui.ripple(MainActivity.this));
+            h.row.setBackground(Ui.card(MainActivity.this, Color.WHITE));
             return convert;
         }
     }

@@ -97,7 +97,7 @@ public final class BrowserActivity extends Activity {
             + "function f(s){s=Math.max(0,Math.floor(s));var m=Math.floor(s/60),c=s%60;return (m<10?'0':'')+m+':'+(c<10?'0':'')+c;}"
             + "var v=null,sx=0,sy=0,st=0,mode=0,lp=false,base=1,tm=null,target=0;"
             + "document.addEventListener('touchstart',function(e){if(e.touches.length!==1){v=null;return;}var t=e.touches[0];v=vAt(t.clientX,t.clientY);if(!v)return;sx=t.clientX;sy=t.clientY;st=v.currentTime;mode=0;lp=false;clearTimeout(tm);"
-            + "tm=setTimeout(function(){if(v&&!mode&&!v.paused){lp=true;base=v.playbackRate||1;v.playbackRate=Math.min(3,Math.max(2,base*2));DM.hint('\\u25b6\\u25b6  '+v.playbackRate+' \\u500d\\u901f\\u5feb\\u8fdb\\u4e2d');}},500);},{capture:true,passive:true});"
+            + "tm=setTimeout(function(){if(v&&!mode&&!v.paused){lp=true;base=v.playbackRate||1;v.playbackRate=window.__dmHold||Math.min(3,Math.max(2,base*2));DM.hint('\\u25b6\\u25b6  '+v.playbackRate+' \\u500d\\u901f\\u5feb\\u8fdb\\u4e2d');}},500);},{capture:true,passive:true});"
             + "document.addEventListener('touchmove',function(e){if(!v||lp)return;var t=e.touches[0],dx=t.clientX-sx,dy=t.clientY-sy;"
             + "if(!mode&&Math.abs(dx)>24&&Math.abs(dx)>Math.abs(dy)*1.5&&isFinite(v.duration)){mode=1;clearTimeout(tm);}else if(!mode&&Math.abs(dy)>24){clearTimeout(tm);v=null;return;}"
             + "if(mode===1){e.preventDefault();e.stopPropagation();var range=Math.min(v.duration,90);target=Math.max(0,Math.min(v.duration,st+dx/v.getBoundingClientRect().width*range));var d=Math.round(target-st);"
@@ -258,6 +258,8 @@ public final class BrowserActivity extends Activity {
         s.setAllowFileAccess(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.addJavascriptInterface(new Bridge(t), "DM");
+        t.speed = parseF(prefs.getString("defaultSpeed", "1"), 1f);
+        applyPrefs(t);
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -281,7 +283,10 @@ public final class BrowserActivity extends Activity {
             public void onPageFinished(WebView v, String u) {
                 t.url = u;
                 if (!isHome(u)) {
-                    v.evaluateJavascript(VIDEO_JS, null);
+                    if (prefs.getBoolean("videoGesture", true)) {
+                        v.evaluateJavascript("window.__dmHold=" + parseF(prefs.getString("holdSpeed", "2"), 2f) + ";", null);
+                        v.evaluateJavascript(VIDEO_JS, null);
+                    }
                     if (adBlockOn(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); // 隐藏网页里的广告位
                     if (t.speed != 1f) applySpeed(t);
                     if (u.startsWith("http")) addHistory(v.getTitle(), u);
@@ -313,7 +318,7 @@ public final class BrowserActivity extends Activity {
                     t.blocked++;
                     return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                 }
-                if (u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
+                if (prefs.getBoolean("sniff", true) && u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
                     synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, ref != null ? ref : t.url); }
                     h.post(() -> { if (t == cur) updateVideoBtn(); });
@@ -333,7 +338,7 @@ public final class BrowserActivity extends Activity {
 
             @Override
             public boolean onCreateWindow(WebView v, boolean dialog, boolean userGesture, Message msg) {
-                if (!userGesture || tabs.size() >= MAX_TABS) return false; // 不让网页自己弹窗
+                if ((!userGesture && prefs.getBoolean("blockPopups", true)) || tabs.size() >= MAX_TABS) return false; // 不让网页自己弹窗
                 Tab nt = newTab(null);
                 tabs.add(tabs.indexOf(t) + 1, nt);
                 switchTo(nt);
@@ -353,6 +358,26 @@ public final class BrowserActivity extends Activity {
             }
 
             @Override public void onHideCustomView() { exitFull(); }
+
+            @Override
+            public void onPermissionRequest(android.webkit.PermissionRequest req) {
+                // 网页要用摄像头、麦克风等：默认拒绝；设置里打开“询问”后才问你
+                if (!prefs.getBoolean("askPerms", false)) { req.deny(); return; }
+                h.post(() -> new AlertDialog.Builder(BrowserActivity.this)
+                        .setMessage(req.getOrigin() + " 想使用摄像头 / 麦克风等权限，允许吗？")
+                        .setNegativeButton("拒绝", (d, w) -> req.deny())
+                        .setPositiveButton("允许", (d, w) -> req.grant(req.getResources()))
+                        .setCancelable(false).show());
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+                if (!prefs.getBoolean("askPerms", false)) { cb.invoke(origin, false, false); return; }
+                new AlertDialog.Builder(BrowserActivity.this).setMessage(origin + " 想获取你的位置，允许吗？")
+                        .setNegativeButton("拒绝", (d, w) -> cb.invoke(origin, false, false))
+                        .setPositiveButton("允许", (d, w) -> cb.invoke(origin, true, false))
+                        .setCancelable(false).show();
+            }
         });
         web.setDownloadListener((u, ua, disposition, mime, length) -> sendToDm(u, URLUtil.guessFileName(u, disposition, mime), t.url));
         web.setOnLongClickListener(v -> onLongPress(t));
@@ -360,6 +385,26 @@ public final class BrowserActivity extends Activity {
             if (isHome(url)) showHome(t); else web.loadUrl(url);
         }
         return t;
+    }
+
+    /** 把“浏览器设置”应用到一个窗口：文字大小、电脑版网页、无图模式 */
+    private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    private String mobileUa;
+
+    private void applyPrefs(Tab t) {
+        WebSettings s = t.web.getSettings();
+        if (mobileUa == null) mobileUa = s.getUserAgentString();
+        s.setTextZoom((int) parseF(prefs.getString("textZoom", "100"), 100));
+        boolean desk = prefs.getBoolean("desktopMode", false);
+        String ua = desk ? DESKTOP_UA : mobileUa;
+        if (!ua.equals(s.getUserAgentString())) s.setUserAgentString(ua);
+        boolean noImg = prefs.getBoolean("noImages", false);
+        s.setLoadsImagesAutomatically(!noImg);
+        s.setBlockNetworkImage(noImg);
+    }
+
+    private static float parseF(String s, float def) {
+        try { return Float.parseFloat(s); } catch (Exception e) { return def; }
     }
 
     private Tab openInNewTab(String url) {
@@ -526,7 +571,7 @@ public final class BrowserActivity extends Activity {
     }
 
     private void restoreTabs() {
-        List<Map<String, Object>> saved = loadList("tabs");
+        List<Map<String, Object>> saved = prefs.getBoolean("restoreTabs", true) ? loadList("tabs") : new ArrayList<Map<String, Object>>();
         if (saved.isEmpty()) { openInNewTab(null); return; }
         for (Map<String, Object> m : saved) {
             Tab t = newTab(null);
@@ -561,7 +606,7 @@ public final class BrowserActivity extends Activity {
         String url;
         if (t.matches("(?i)^https?://.*")) url = t;
         else if (t.matches("(?i)^[\\w-]+(\\.[\\w-]+)+(:\\d+)?(/.*)?$") && !t.contains(" ")) url = "https://" + t;
-        else url = "https://www.baidu.com/s?wd=" + Uri.encode(t);
+        else url = PrefsActivity.searchUrl(prefs) + Uri.encode(t);
         cur.web.loadUrl(url);
     }
 
@@ -577,6 +622,7 @@ public final class BrowserActivity extends Activity {
             return true;
         }
         if (url.startsWith("dm:") || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("javascript:")) return true;
+        if ("never".equals(prefs.getString("openApps", "ask"))) return true;
         new AlertDialog.Builder(this).setMessage("这个网页想打开其他应用，要打开吗？\n" + url)
                 .setNegativeButton("不打开", null)
                 .setPositiveButton("打开", (d, w) -> {
@@ -774,6 +820,8 @@ public final class BrowserActivity extends Activity {
             });
         }
         items.add("清除浏览数据（Cookie、缓存、历史）"); acts.add(this::clearData);
+        if ("custom".equals(prefs.getString("homeMode", "dm"))) { items.add("DM 主页（常用网站、书签）"); acts.add(() -> showDmHome(cur)); }
+        items.add("浏览器设置"); acts.add(() -> startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "browser")));
         new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
@@ -952,7 +1000,7 @@ public final class BrowserActivity extends Activity {
     /** 书签 / 网站改动后：刷新星标；正在看主页的窗口重新显示主页 */
     private void afterListChange() {
         refreshBar();
-        for (Tab t : tabs) if (isHome(t.url) && t.pending == null) showHome(t);
+        for (Tab t : tabs) if (isHome(t.url) && t.pending == null) showDmHome(t);
     }
 
     private void clearData() {
@@ -968,6 +1016,13 @@ public final class BrowserActivity extends Activity {
 
     // ================= 主页 =================
     private void showHome(Tab t) {
+        String custom = prefs.getString("homeUrl", "");
+        if ("custom".equals(prefs.getString("homeMode", "dm")) && custom.startsWith("http")) { t.web.loadUrl(custom); return; }
+        showDmHome(t);
+    }
+
+    /** DM 主页：常用网站、书签、小技巧 */
+    private void showDmHome(Tab t) {
         StringBuilder sb = new StringBuilder();
         sb.append("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
           .append("<style>body{margin:0;font:15px system-ui,sans-serif;background:#f6f7fb;color:#222;-webkit-user-select:none;user-select:none}h1{font-size:22px;text-align:center;margin:30px 0 4px;color:#2f6bff}")
@@ -1040,7 +1095,8 @@ public final class BrowserActivity extends Activity {
         if (fullView != null) { exitFull(); return; }
         if (switcher.getVisibility() == View.VISIBLE) { hideSwitcher(); return; }
         if (cur.web.canGoBack()) { cur.web.goBack(); return; }
-        if (!isHome(cur.url)) { showHome(cur); return; }
+        boolean atCustomHome = "custom".equals(prefs.getString("homeMode", "dm")) && cur.url != null && cur.url.equals(prefs.getString("homeUrl", ""));
+        if (!isHome(cur.url) && !atCustomHome) { showHome(cur); return; }
         super.onBackPressed();
     }
 
@@ -1056,6 +1112,7 @@ public final class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        for (Tab t : tabs) applyPrefs(t);
         if (cur != null) { cur.web.onResume(); refreshBar(); }
     }
 

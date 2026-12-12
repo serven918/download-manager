@@ -1,0 +1,331 @@
+package com.dm.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.WebStorage;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 浏览器设置 / 播放器设置（卡片式设置页）。
+ * 打开方式：new Intent(this, PrefsActivity.class).putExtra("kind", "browser" 或 "player")
+ */
+public final class PrefsActivity extends Activity {
+    // ---------- 浏览器设置项（保存在 SharedPreferences "browser"） ----------
+    static final String[][] SEARCH = {
+            {"baidu", "百度", "https://www.baidu.com/s?wd="},
+            {"bing", "必应", "https://cn.bing.com/search?q="},
+            {"sogou", "搜狗", "https://www.sogou.com/web?query="},
+            {"so360", "360 搜索", "https://www.so.com/s?q="},
+            {"google", "Google", "https://www.google.com/search?q="}};
+
+    static String searchUrl(SharedPreferences p) {
+        String k = p.getString("search", "baidu");
+        for (String[] s : SEARCH) if (s[0].equals(k)) return s[2];
+        return SEARCH[0][2];
+    }
+
+    private SharedPreferences p;
+    private LinearLayout box;
+    private String kind;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        kind = "player".equals(getIntent().getStringExtra("kind")) ? "player" : "browser";
+        p = getSharedPreferences(kind, MODE_PRIVATE);
+        migrateSpeed(p);
+        LinearLayout page = Ui.col(this);
+        page.setBackgroundColor(Ui.BG);
+        page.addView(Ui.topBar(this, "player".equals(kind) ? "播放器设置" : "浏览器设置"));
+        ScrollView sv = new ScrollView(this);
+        box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 30));
+        sv.addView(box);
+        page.addView(sv, Ui.lp(-1, 0, 1));
+        setContentView(page);
+        render();
+    }
+
+    private void render() {
+        box.removeAllViews();
+        if ("player".equals(kind)) player(); else browser();
+    }
+
+    // ================= 浏览器 =================
+    private void browser() {
+        LinearLayout c = card("搜索与主页");
+        choice(c, "搜索引擎", "在地址栏输入文字时用它搜索", "search", "baidu", keys(SEARCH), names(SEARCH));
+        choice(c, "主页", "点底部主页按钮、新开窗口时显示", "homeMode", "dm",
+                new String[]{"dm", "custom"}, new String[]{"DM 主页（常用网站 + 书签）", "自定义网址"});
+        if ("custom".equals(p.getString("homeMode", "dm"))) {
+            action(c, "自定义主页网址", p.getString("homeUrl", "未设置"), () -> askText("自定义主页网址", "homeUrl", "https://"));
+        }
+
+        c = card("广告与隐私");
+        toggle(c, "屏蔽广告", "拦截广告、弹窗广告、跟踪统计，隐藏广告位", "adblock", true);
+        Set<String> allow = p.getStringSet("adAllow", new HashSet<String>());
+        action(c, "不屏蔽广告的网站", allow.isEmpty() ? "没有" : allow.size() + " 个：" + join(allow), this::manageAllow);
+        toggle(c, "拦截网页自动弹出的新窗口", "只有你点了链接才打开新窗口", "blockPopups", true);
+        choice(c, "网页要打开其他应用时", "例如网页里的“打开 App”", "openApps", "ask",
+                new String[]{"ask", "never"}, new String[]{"先问我", "一律不打开"});
+        toggle(c, "退出 DM 后保留打开的窗口", "下次打开浏览器时恢复上次的网页", "restoreTabs", true);
+
+        c = card("网页视频");
+        toggle(c, "网页视频手势", "在网页视频上按住倍速快进、左右滑动快进快退", "videoGesture", true);
+        choice(c, "按住时的快进速度", null, "holdSpeed", "2", new String[]{"1.5", "2", "2.5", "3"}, new String[]{"1.5 倍", "2 倍", "2.5 倍", "3 倍"});
+        choice(c, "网页视频默认倍速", "每个网页打开时自动设置", "defaultSpeed", "1",
+                new String[]{"0.75", "1", "1.25", "1.5", "2"}, new String[]{"0.75 倍", "1 倍（正常）", "1.25 倍", "1.5 倍", "2 倍"});
+        toggle(c, "自动检测网页视频", "底部“视频”按钮显示检测到的视频，可下载或播放", "sniff", true);
+
+        c = card("网页显示");
+        choice(c, "文字大小", null, "textZoom", "100",
+                new String[]{"80", "90", "100", "115", "130", "150"}, new String[]{"80%（小）", "90%", "100%（标准）", "115%", "130%（大）", "150%（特大）"});
+        toggle(c, "电脑版网页", "用电脑浏览器的身份打开网站（有些网站手机版没有下载按钮）", "desktopMode", false);
+        toggle(c, "无图模式", "不加载网页图片，省流量", "noImages", false);
+        toggle(c, "允许网页定位、摄像头等权限请求时询问", "关闭则一律拒绝", "askPerms", false);
+
+        c = card("清除数据");
+        action(c, "清除浏览历史", loadCount("history") + " 条", () -> confirm("清除全部浏览历史？", () -> { p.edit().putString("history", "[]").apply(); render(); }));
+        action(c, "清除 Cookie 和网站数据", "网站登录会退出", () -> confirm("清除 Cookie 和网站数据？网站登录会退出。", () -> {
+            CookieManager.getInstance().removeAllCookies(null);
+            CookieManager.getInstance().flush();
+            WebStorage.getInstance().deleteAllData();
+            toast("已清除");
+        }));
+        action(c, "清除缓存", "网页图片、脚本等缓存文件", () -> confirm("清除浏览器缓存？", () -> {
+            deleteDir(new java.io.File(getCacheDir(), "WebView"));
+            deleteDir(new java.io.File(getDataDir(), "app_webview/Default/HTTP Cache"));
+            toast("已清除缓存");
+        }));
+        action(c, "恢复默认设置", "书签、常用网站、历史不受影响", () -> confirm("把浏览器设置恢复成默认？", () -> {
+            SharedPreferences.Editor e = p.edit();
+            for (String k : new String[]{"search", "homeMode", "homeUrl", "adblock", "blockPopups", "openApps", "restoreTabs", "videoGesture",
+                    "holdSpeed", "defaultSpeed", "sniff", "textZoom", "desktopMode", "noImages", "askPerms"}) e.remove(k);
+            e.apply();
+            render();
+            toast("已恢复默认设置");
+        }));
+        note("设置改动后，打开新网页或刷新时生效。");
+    }
+
+    // ================= 播放器 =================
+    private void player() {
+        LinearLayout c = card("播放");
+        choice(c, "打开视频时的屏幕方向", null, "orientation", "portrait",
+                new String[]{"portrait", "landscape", "auto"}, new String[]{"竖屏（默认）", "横屏", "跟随视频（横视频横屏、竖视频竖屏）"});
+        choice(c, "默认播放速度", "在播放器里改倍速也会记住", "speed", "1",
+                new String[]{"0.5", "0.75", "1", "1.25", "1.5", "2", "3"}, new String[]{"0.5 倍", "0.75 倍", "1 倍（正常）", "1.25 倍", "1.5 倍", "2 倍", "3 倍"});
+        toggle(c, "记住播放位置", "下次打开同一个视频，从上次看到的地方继续", "resume", true);
+        toggle(c, "自动播放下一个", "播完自动放列表里的下一个", "autoNext", true);
+        toggle(c, "循环播放当前视频", "开启后“自动播放下一个”不生效", "loop", false);
+
+        choice(c, "播放器列表排序", "也决定“上一个 / 下一个”和播放列表的顺序", "librarySort", "oldest",
+                new String[]{"oldest", "newest", "name"}, new String[]{"最新下载的在最下面（默认）", "最新下载的在最上面", "按文件名（第1集、第2集…）"});
+
+        c = card("手势");
+        choice(c, "按住屏幕快进的速度", null, "holdSpeed", "2", new String[]{"1.5", "2", "2.5", "3"}, new String[]{"1.5 倍", "2 倍", "2.5 倍", "3 倍"});
+        choice(c, "左右滑动一屏快进", null, "seekRange", "90",
+                new String[]{"30", "60", "90", "180", "300"}, new String[]{"30 秒", "60 秒", "90 秒（默认）", "3 分钟", "5 分钟"});
+        choice(c, "双击", null, "doubleTap", "pause",
+                new String[]{"pause", "seek"}, new String[]{"暂停 / 播放", "左边后退 10 秒，右边前进 10 秒，中间暂停"});
+        toggle(c, "左边上下滑调亮度", null, "gestureBright", true);
+        toggle(c, "右边上下滑调音量", null, "gestureVolume", true);
+
+        c = card("小窗与后台");
+        toggle(c, "按 Home 键自动变成小窗", "播放中切到别的 App 时继续用小窗播放（Android 8.0 及以上）", "autoPip", true);
+        toggle(c, "保持屏幕常亮", "播放时屏幕不自动熄灭", "keepOn", true);
+
+        c = card("播放记录");
+        int n = 0;
+        for (Map.Entry<String, ?> e : p.getAll().entrySet()) if (e.getKey().startsWith("pos:")) n++;
+        final int cnt = n;
+        action(c, "清除播放记录", cnt + " 个视频的播放位置", () -> confirm("清除全部播放位置记录？", () -> {
+            SharedPreferences.Editor e = p.edit();
+            for (String k : p.getAll().keySet()) if (k.startsWith("pos:")) e.remove(k);
+            e.apply();
+            render();
+        }));
+        Set<String> hidden = p.getStringSet("hidden", new HashSet<String>());
+        action(c, "恢复从列表里移除的视频", hidden.isEmpty() ? "没有" : hidden.size() + " 个", () -> {
+            p.edit().remove("hidden").apply();
+            render();
+            toast("已恢复，视频库里会重新显示");
+        });
+        action(c, "恢复默认设置", "播放记录不受影响", () -> confirm("把播放器设置恢复成默认？", () -> {
+            SharedPreferences.Editor e = p.edit();
+            for (String k : new String[]{"orientation", "speed", "resume", "autoNext", "loop", "holdSpeed", "seekRange", "doubleTap", "librarySort",
+                    "gestureBright", "gestureVolume", "autoPip", "keepOn"}) e.remove(k);
+            e.apply();
+            render();
+            toast("已恢复默认设置");
+        }));
+    }
+
+    // ================= 卡片式设置项 =================
+    private LinearLayout card(String title) {
+        TextView t = Ui.text(this, title, 13, Ui.ACCENT, true);
+        box.addView(t, Ui.margins(Ui.lp(-1, -2), this, 6, 16, 0, 6));
+        LinearLayout c = Ui.col(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(Color.WHITE);
+        g.setCornerRadius(Ui.dp(this, 14));
+        c.setBackground(g);
+        c.setClipToOutline(true);
+        c.setElevation(Ui.dp(this, 1));
+        box.addView(c);
+        return c;
+    }
+
+    private LinearLayout row(LinearLayout card, String title, String desc) {
+        if (card.getChildCount() > 0) {
+            View d = new View(this);
+            d.setBackgroundColor(0xFFEEF0F4);
+            card.addView(d, Ui.margins(Ui.lp(-1, 1), this, 16, 0, 0, 0));
+        }
+        LinearLayout r = Ui.row(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        r.setMinimumHeight(Ui.dp(this, 56));
+        r.setBackground(Ui.ripple(this));
+        LinearLayout texts = Ui.col(this);
+        texts.addView(Ui.text(this, title, 15, Ui.TEXT, false));
+        if (desc != null && !desc.isEmpty()) {
+            TextView d = Ui.text(this, desc, 12, Ui.MUTED, false);
+            d.setPadding(0, Ui.dp(this, 2), 0, 0);
+            texts.addView(d);
+        }
+        r.addView(texts, Ui.lp(0, -2, 1));
+        card.addView(r);
+        return r;
+    }
+
+    private void toggle(LinearLayout card, String title, String desc, String key, boolean def) {
+        LinearLayout r = row(card, title, desc);
+        Switch s = new Switch(this);
+        s.setChecked(p.getBoolean(key, def));
+        s.setClickable(false);
+        r.addView(s);
+        r.setOnClickListener(v -> {
+            boolean on = !s.isChecked();
+            s.setChecked(on);
+            p.edit().putBoolean(key, on).apply();
+        });
+    }
+
+    private void choice(LinearLayout card, String title, String desc, String key, String def, String[] vals, String[] labels) {
+        String cur = p.getString(key, def);
+        int idx = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i].equals(cur)) idx = i;
+        LinearLayout r = row(card, title, desc);
+        TextView v = Ui.text(this, labels[idx].replaceAll("（.*）", "") + "  ›", 14, Ui.MUTED, false);
+        v.setMaxWidth(Ui.dp(this, 160));
+        v.setGravity(Gravity.END);
+        r.addView(v);
+        final int sel = idx;
+        r.setOnClickListener(x -> new AlertDialog.Builder(this).setTitle(title)
+                .setSingleChoiceItems(labels, sel, (d, w) -> {
+                    p.edit().putString(key, vals[w]).apply();
+                    d.dismiss();
+                    render();
+                }).show());
+    }
+
+    private void action(LinearLayout card, String title, String desc, Runnable r) {
+        LinearLayout row = row(card, title, desc);
+        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
+        row.setOnClickListener(v -> r.run());
+    }
+
+    private void note(String s) {
+        box.addView(Ui.text(this, s, 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 6, 12, 6, 0));
+    }
+
+    // ================= 小工具 =================
+    /** 旧版本把播放速度存成数字，新版存成文字：自动转换，避免读取出错 */
+    static void migrateSpeed(SharedPreferences p) {
+        try { p.getString("speed", null); }
+        catch (ClassCastException e) {
+            float f = 1f;
+            try { f = p.getFloat("speed", 1f); } catch (Exception ignored) { }
+            p.edit().remove("speed").putString("speed", f == (int) f ? String.valueOf((int) f) : String.valueOf(f)).apply();
+        }
+    }
+
+    private static String[] keys(String[][] a) { String[] r = new String[a.length]; for (int i = 0; i < a.length; i++) r[i] = a[i][0]; return r; }
+
+    private static String[] names(String[][] a) { String[] r = new String[a.length]; for (int i = 0; i < a.length; i++) r[i] = a[i][1]; return r; }
+
+    private static String join(Set<String> s) {
+        StringBuilder b = new StringBuilder();
+        for (String x : s) { if (b.length() > 0) b.append("、"); b.append(x); if (b.length() > 40) { b.append("…"); break; } }
+        return b.toString();
+    }
+
+    private int loadCount(String key) {
+        Object o = com.dm.core.Json.parse(p.getString(key, "[]"));
+        return o instanceof List ? ((List<?>) o).size() : 0;
+    }
+
+    private void manageAllow() {
+        final List<String> l = new ArrayList<>(p.getStringSet("adAllow", new HashSet<String>()));
+        if (l.isEmpty()) { toast("还没有。在浏览器菜单里可以把某个网站设为“不屏蔽广告”"); return; }
+        new AlertDialog.Builder(this).setTitle("不屏蔽广告的网站（点一个恢复屏蔽）")
+                .setItems(l.toArray(new String[0]), (d, w) -> {
+                    Set<String> s = new HashSet<>(l);
+                    s.remove(l.get(w));
+                    p.edit().putStringSet("adAllow", s).apply();
+                    render();
+                    toast(l.get(w) + " 已恢复屏蔽广告");
+                })
+                .setNegativeButton("关闭", null).show();
+    }
+
+    private void askText(String title, String key, String hint) {
+        android.widget.EditText in = new android.widget.EditText(this);
+        in.setSingleLine();
+        in.setText(p.getString(key, hint));
+        LinearLayout b = Ui.col(this);
+        b.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        b.addView(in);
+        new AlertDialog.Builder(this).setTitle(title).setView(b)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (d, w) -> {
+                    String v = in.getText().toString().trim();
+                    if (!v.matches("(?i)^https?://.+")) v = "https://" + v.replaceFirst("(?i)^https?://", "");
+                    p.edit().putString(key, v).apply();
+                    render();
+                }).show();
+    }
+
+    private void confirm(String msg, Runnable r) {
+        new AlertDialog.Builder(this).setMessage(msg).setNegativeButton("取消", null).setPositiveButton("确定", (d, w) -> r.run()).show();
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    private static void deleteDir(java.io.File f) {
+        java.io.File[] k = f.listFiles();
+        if (k != null) for (java.io.File x : k) deleteDir(x);
+        f.delete();
+    }
+
+    @SuppressWarnings("unused")
+    private void unused(Intent i) { }
+}

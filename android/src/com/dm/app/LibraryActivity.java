@@ -68,6 +68,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         bar.addView(titles, Ui.lp(0, -2, 1));
         bar.addView(barBtn("播放网址", v -> askUrl()));
         bar.addView(barBtn("批量删除", v -> setSelecting(true)));
+        bar.addView(barBtn("设置", v -> startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "player"))));
         page.addView(bar);
 
         // 多选时的顶栏：已选 N 个 · 全选 · 删除 · 取消
@@ -110,6 +111,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         FrameLayout box = new FrameLayout(this);
         ListView lv = new ListView(this);
         lv.setDivider(null);
+        lv.setClipToPadding(false);
+        lv.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
+        lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
         adapter = new Adapter();
         lv.setAdapter(adapter);
         lv.setOnItemClickListener((p, v, i, id) -> { if (selecting) toggle(shown.get(i)); else play(shown.get(i)); });
@@ -176,7 +180,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 all.add(it);
             }
         }
-        Collections.sort(all, (x, y) -> Long.compare(y.file.lastModified(), x.file.lastModified()));
+        sortItems(all, getSharedPreferences("player", MODE_PRIVATE).getString("librarySort", "oldest"));
         render();
     }
 
@@ -250,6 +254,19 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                     render();
                 })
                 .show();
+    }
+
+    /** 列表排序（播放器设置）：oldest = 最新下载的在最下面（默认），newest = 最新的在最上面，name = 按文件名 */
+    private static void sortItems(List<Item> l, String mode) {
+        if ("name".equals(mode)) Collections.sort(l, (x, y) -> PlayerActivity.naturalCompare(x.file.getName(), y.file.getName()));
+        else if ("newest".equals(mode)) Collections.sort(l, (x, y) -> Long.compare(time(y), time(x)));
+        else Collections.sort(l, (x, y) -> Long.compare(time(x), time(y)));
+    }
+
+    /** 下载完成的时间（DM 任务）或文件修改时间 */
+    private static long time(Item it) {
+        if (it.task != null && it.task.completedAt > 0) return it.task.completedAt;
+        return it.file.lastModified();
     }
 
     private static boolean isAudio(String name) {
@@ -332,7 +349,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             Item it = shown.get(i);
             LinearLayout row = Ui.row(LibraryActivity.this);
             boolean sel = selecting && selected.contains(it.file.getAbsolutePath());
-            row.setBackgroundColor(sel ? 0xFFE8F0FE : Color.WHITE);
+            row.setBackground(Ui.card(LibraryActivity.this, sel ? 0xFFE3EDFF : Color.WHITE));
+            row.setElevation(Ui.dp(LibraryActivity.this, 1));
             if (selecting) {
                 android.widget.CheckBox cb = new android.widget.CheckBox(LibraryActivity.this);
                 cb.setChecked(sel);
@@ -363,8 +381,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             row.addView(playBtn, Ui.lp(Ui.dp(LibraryActivity.this, 44), Ui.dp(LibraryActivity.this, 44)));
             LinearLayout wrap = Ui.col(LibraryActivity.this);
             wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            wrap.setPadding(Ui.dp(LibraryActivity.this, 12), Ui.dp(LibraryActivity.this, 5), Ui.dp(LibraryActivity.this, 12), Ui.dp(LibraryActivity.this, 5));
             wrap.addView(row);
-            wrap.addView(Ui.divider(LibraryActivity.this));
             return wrap;
         }
     }

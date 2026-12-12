@@ -227,7 +227,10 @@ function installUpdate() {
   const existing = updateTaskId && manager.find(updateTaskId);
   if (existing && existing.state !== 'error') return { ok: true, id: updateTaskId };
   if (existing) manager.remove([existing.id], true);
-  const t = manager.add({ url: info.exe, filename: `DM-Setup-${info.latest}.exe`, dir: path.join(app.getPath('temp'), 'DM-update'), threads: 8 });
+  // 清掉上次没装完留下的安装包，避免新文件被改名成“(1)”
+  const dir = path.join(app.getPath('temp'), 'DM-update');
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+  const t = manager.add({ url: info.exe, filename: `DM-Setup-${info.latest}.exe`, dir, threads: 8 });
   updateTaskId = t.id;
   return { ok: true, id: t.id };
 }

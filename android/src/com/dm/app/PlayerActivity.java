@@ -92,10 +92,13 @@ public final class PlayerActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("player", MODE_PRIVATE);
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
-        speed = prefs.getFloat("speed", 1f);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        // 默认竖屏；右上角旋转按钮切换横屏
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        PrefsActivity.migrateSpeed(prefs);
+        speed = pf("speed", 1f);
+        if (prefs.getBoolean("keepOn", true)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // 屏幕方向（播放器设置）：默认竖屏；右上角旋转按钮随时切换
+        String ori = prefs.getString("orientation", "portrait");
+        if ("landscape".equals(ori)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        else if ("portrait".equals(ori)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         immersive();
         build();
         openFromIntent(getIntent());
@@ -151,7 +154,17 @@ public final class PlayerActivity extends Activity {
         GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             @Override public boolean onSingleTapConfirmed(MotionEvent e) { toggleControls(); return true; }
-            @Override public boolean onDoubleTap(MotionEvent e) { if (!locked) togglePlay(); return true; }
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                if (locked) return true;
+                int w = getWindow().getDecorView().getWidth();
+                if ("seek".equals(prefs.getString("doubleTap", "pause")) && prepared && w > 0) {
+                    // 双击左边后退 10 秒，右边前进 10 秒，中间暂停 / 播放
+                    if (e.getX() < w / 3f) { video.seekTo(Math.max(0, video.getCurrentPosition() - 10000)); flash("◀◀ 10 秒"); return true; }
+                    if (e.getX() > w * 2 / 3f) { video.seekTo(Math.min(video.getDuration(), video.getCurrentPosition() + 10000)); flash("▶▶ 10 秒"); return true; }
+                }
+                togglePlay();
+                return true;
+            }
             @Override public void onLongPress(MotionEvent e) { if (!locked && gesture == 0) startHoldSpeed(); }
         });
         touch.setOnTouchListener((v, e) -> { gd.onTouchEvent(e); onTouch(e, v.getWidth(), v.getHeight()); return true; });
@@ -243,8 +256,12 @@ public final class PlayerActivity extends Activity {
             prepared = true;
             int w = p.getVideoWidth(), hh = p.getVideoHeight();
             audioCover.setVisibility(w == 0 ? View.VISIBLE : View.GONE);
+            if ("auto".equals(prefs.getString("orientation", "portrait")) && w > 0 && hh > 0) {
+                setRequestedOrientation(w >= hh ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            }
+            p.setLooping(prefs.getBoolean("loop", false));
             timeAll.setText(fmt(video.getDuration()));
-            int pos = curKey == null ? 0 : prefs.getInt("pos:" + curKey, 0);
+            int pos = curKey == null || !prefs.getBoolean("resume", true) ? 0 : prefs.getInt("pos:" + curKey, 0);
             if (pos > 5000 && video.getDuration() > 0 && pos < video.getDuration() - 5000) {
                 video.seekTo(pos);
                 Toast.makeText(this, "已从上次的位置 " + fmt(pos) + " 继续播放", Toast.LENGTH_SHORT).show();
@@ -257,7 +274,7 @@ public final class PlayerActivity extends Activity {
         video.setOnCompletionListener(p -> {
             if (curKey != null) prefs.edit().remove("pos:" + curKey).apply();
             playBtn.setImageResource(R.drawable.ic_pl_play);
-            if (index >= 0 && index + 1 < playlist.size()) playAt(index + 1);
+            if (prefs.getBoolean("autoNext", true) && index >= 0 && index + 1 < playlist.size()) playAt(index + 1);
             else showControls();
         });
         video.setOnErrorListener((p, what, extra) -> {
@@ -363,7 +380,7 @@ public final class PlayerActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("播放速度")
                 .setSingleChoiceItems(names, cur, (d, w) -> {
                     speed = SPEEDS[w];
-                    prefs.edit().putFloat("speed", speed).apply();
+                    prefs.edit().putString("speed", fmtSpeed(speed)).apply(); // 记住，下次也用这个速度
                     applySpeed(speed);
                     updateSpeedText();
                     flash(fmtSpeed(speed) + " 倍速");
@@ -372,6 +389,11 @@ public final class PlayerActivity extends Activity {
     }
 
     private void updateSpeedText() { speedBtn.setText(speed == 1f ? "倍速" : fmtSpeed(speed) + "x"); }
+
+    /** 读取播放器设置里的数字（保存为文字） */
+    private float pf(String key, float def) {
+        try { return Float.parseFloat(prefs.getString(key, String.valueOf(def))); } catch (Exception e) { return def; }
+    }
 
     private static String fmtSpeed(float s) {
         return s == (int) s ? String.valueOf((int) s) : String.valueOf(s);
@@ -382,7 +404,8 @@ public final class PlayerActivity extends Activity {
         if (!prepared || !video.isPlaying()) return;
         longPressing = true;
         speedBeforeHold = speed;
-        float s = Math.min(3f, Math.max(2f, speed * 2));
+        float s = pf("holdSpeed", 2f);
+        if (s <= speed) s = Math.min(3f, speed * 2);
         applySpeed(s);
         hint.setText("▶▶  " + fmtSpeed(s) + " 倍速快进中");
         hint.setVisibility(View.VISIBLE);
@@ -412,10 +435,12 @@ public final class PlayerActivity extends Activity {
                     if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy)) { gesture = 1; seekBase = video.getCurrentPosition(); }
                     else if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
                         if (downX < w / 2f) {
+                            if (!prefs.getBoolean("gestureBright", true)) break;
                             gesture = 2;
                             float cur = getWindow().getAttributes().screenBrightness;
                             brightBase = cur >= 0 ? cur : 0.5f;
                         } else {
+                            if (!prefs.getBoolean("gestureVolume", true)) break;
                             gesture = 3;
                             volBase = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
                         }
@@ -424,7 +449,8 @@ public final class PlayerActivity extends Activity {
                 if (gesture == 1) {
                     int dur = video.getDuration();
                     // 滑满一屏 = 90 秒（短视频按时长比例，最少能滑完整个视频）
-                    int range = dur > 0 ? Math.min(Math.max(dur, 1), 90_000) : 90_000;
+                    int full = (int) (pf("seekRange", 90f) * 1000);
+                    int range = dur > 0 ? Math.min(Math.max(dur, 1), full) : full;
                     seekTarget = Math.max(0, Math.min(dur > 0 ? dur : Integer.MAX_VALUE, seekBase + (int) (dx / w * range)));
                     int diff = (seekTarget - seekBase) / 1000;
                     hint.setText((diff >= 0 ? "▶▶ +" : "◀◀ ") + diff + " 秒\n" + fmt(seekTarget) + " / " + fmt(dur));
@@ -497,7 +523,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (Build.VERSION.SDK_INT >= 26 && prepared && video.isPlaying() && !locked) enterPip();
+        if (Build.VERSION.SDK_INT >= 26 && prefs.getBoolean("autoPip", true) && prepared && video.isPlaying() && !locked) enterPip();
     }
 
     @Override
@@ -609,7 +635,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void savePos() {
-        if (curKey != null && prepared) {
+        if (curKey != null && prepared && prefs.getBoolean("resume", true)) {
             int pos = video.getCurrentPosition(), dur = video.getDuration();
             if (pos > 5000 && dur > 0 && pos < dur - 5000) prefs.edit().putInt("pos:" + curKey, pos).apply();
         }
@@ -640,10 +666,26 @@ public final class PlayerActivity extends Activity {
         super.onDestroy();
     }
 
-    /** 列表里所有已下载完成的音视频（播放器“上一个 / 下一个”用），按列表顺序 */
+    /** 文件名自然排序：第2集 排在 第10集 前面 */
+    static int naturalCompare(String a, String b) {
+        java.util.regex.Matcher x = java.util.regex.Pattern.compile("\\d+|\\D+").matcher(a), y = java.util.regex.Pattern.compile("\\d+|\\D+").matcher(b);
+        while (x.find() && y.find()) {
+            String p = x.group(), q = y.group();
+            int c;
+            if (Character.isDigit(p.charAt(0)) && Character.isDigit(q.charAt(0))) {
+                c = new java.math.BigInteger(p).compareTo(new java.math.BigInteger(q));
+            } else c = p.compareToIgnoreCase(q);
+            if (c != 0) return c;
+        }
+        return a.length() - b.length();
+    }
+
+    /** 下载列表里所有已下载完成的音视频（播放器“上一个 / 下一个”用）：最早下载的在前，最新的在最后 */
     static ArrayList<String> mediaPlaylist(List<com.dm.core.Task> tasks) {
         ArrayList<String> out = new ArrayList<>();
-        for (com.dm.core.Task t : tasks) {
+        List<com.dm.core.Task> ordered = new ArrayList<>(tasks);
+        java.util.Collections.sort(ordered, (x, y) -> Long.compare(x.completedAt > 0 ? x.completedAt : x.createdAt, y.completedAt > 0 ? y.completedAt : y.createdAt));
+        for (com.dm.core.Task t : ordered) {
             if (!com.dm.core.Task.DONE.equals(t.state)) continue;
             File f = new File(t.dir, t.filename);
             if (isMedia(f.getName()) && f.exists()) out.add(f.getAbsolutePath());

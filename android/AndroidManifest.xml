@@ -165,6 +165,8 @@
             android:launchMode="singleTask"
             android:taskAffinity="com.dm.downloader.player"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- 浏览器设置 / 播放器设置 -->
+        <activity android:name="com.dm.app.PrefsActivity" android:exported="false" android:label="设置" android:theme="@style/AppTheme" />
         <!-- 播放器主界面（视频库） -->
         <activity
             android:name="com.dm.app.LibraryActivity"

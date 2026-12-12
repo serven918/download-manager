@@ -22,6 +22,7 @@ import java.util.Map;
 /** 设置：线程数、同时下载数、限速、剪贴板检测、扩展名锁定、完成通知。 */
 public final class SettingsActivity extends Activity {
     private TextView bgState;
+    private LinearLayout card; // 当前分组的卡片
     private TaskManager m;
     private Spinner threads, concurrent;
     private EditText limit;
@@ -34,52 +35,56 @@ public final class SettingsActivity extends Activity {
         super.onCreate(b);
         m = DmApp.get().manager();
         LinearLayout page = Ui.col(this);
+        page.setBackgroundColor(Ui.BG);
         LinearLayout bar = Ui.topBar(this, "设置");
         page.addView(bar);
         ScrollView sv = new ScrollView(this);
         LinearLayout box = Ui.col(this);
-        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 24));
+        box.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 28));
         sv.addView(box);
         page.addView(sv, Ui.lp(-1, 0, 1));
 
-        section(box, "下载");
+        card = section(box, "下载");
         threads = spinner(TH, String.valueOf(m.num("threads")));
-        item(box, "每个任务线程数", "服务器限制单个连接速度时，线程越多越快", threads);
+        item(card, "每个任务线程数", "服务器限制单个连接速度时，线程越多越快", threads);
         concurrent = spinner(CC, String.valueOf(m.num("maxConcurrent")));
-        item(box, "同时下载任务数", "超出的任务排队，前面的下完自动开始", concurrent);
+        item(card, "同时下载任务数", "超出的任务排队，前面的下完自动开始", concurrent);
         limit = new EditText(this);
         limit.setInputType(InputType.TYPE_CLASS_NUMBER);
         limit.setHint("0 = 不限");
         limit.setEms(5);
         limit.setGravity(Gravity.END);
         if (m.num("speedLimitKB") > 0) limit.setText(String.valueOf(m.num("speedLimitKB")));
-        item(box, "全局限速（KB/s）", "1024 ≈ 1 MB/s，0 或留空为不限速", limit);
+        item(card, "全局限速（KB/s）", "1024 ≈ 1 MB/s，0 或留空为不限速", limit);
 
-        section(box, "新建任务");
+        card = section(box, "新建任务");
         clip = sw(m.flag("clipboardDetect"));
-        item(box, "检测剪贴板", "打开 DM 时，如果复制了下载地址，提示新建任务", clip);
+        item(card, "检测剪贴板", "打开 DM 时，如果复制了下载地址，提示新建任务", clip);
         allowExt = sw(m.flag("allowExtChange"));
-        item(box, "允许修改文件扩展名", "默认锁定 .mp4、.zip 等扩展名，防止改坏文件", allowExt);
+        item(card, "允许修改文件扩展名", "默认锁定 .mp4、.zip 等扩展名，防止改坏文件", allowExt);
 
-        section(box, "通知");
+        card = section(box, "通知");
         notify = sw(m.flag("notifyOnComplete"));
-        item(box, "下载完成时通知", "点通知可直接打开文件", notify);
+        item(card, "下载完成时通知", "点通知可直接打开文件", notify);
 
-        section(box, "保存位置");
-        box.addView(Ui.text(this, "手机存储 / Download / DM\n用文件管理器打开“下载”或“Download”文件夹就能看到。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
+        card = section(box, "保存位置");
+        card.addView(Ui.text(this, "手机存储 / Download / DM\n用文件管理器打开“下载”或“Download”文件夹就能看到。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
 
-        section(box, "后台运行");
+        card = section(box, "后台运行");
         bgState = Ui.text(this, "", 13, Ui.MUTED, false);
-        box.addView(bgState, Ui.margins(Ui.lp(-1, -2), this, 4, 0, 4, 6));
+        card.addView(bgState, Ui.margins(Ui.lp(-1, -2), this, 4, 0, 4, 6));
         Button bgBtn = Ui.button(this, "允许 DM 在后台运行（关闭电池优化）", false);
         bgBtn.setOnClickListener(v -> Background.request(this));
-        box.addView(bgBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 4, 0, 0));
+        card.addView(bgBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 4, 0, 0));
         Button appBtn = Ui.button(this, "打开应用详情（省电策略、自启动）", false);
         appBtn.setOnClickListener(v -> Background.appSettings(this));
-        box.addView(appBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 8, 0, 0));
-        box.addView(Ui.text(this, Background.brandTip(), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 6, 4, 0));
-        section(box, "关于 DM");
-        box.addView(Ui.text(this, "Download Manager（DM）安卓版\n当前版本 v" + BuildInfo.VERSION + " · 开发者 serven918", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 6));
+        card.addView(appBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 8, 0, 0));
+        card.addView(Ui.text(this, Background.brandTip(), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 6, 4, 0));
+        card = section(box, "浏览器与播放器");
+        aboutLink(card, "浏览器设置", "搜索引擎、主页、屏蔽广告、网页视频手势、文字大小、清除数据", "browser");
+        aboutLink(card, "播放器设置", "屏幕方向、默认倍速、手势、自动播放下一个、小窗、播放记录", "player");
+        card = section(box, "关于 DM");
+        card.addView(Ui.text(this, "Download Manager（DM）安卓版\n当前版本 v" + BuildInfo.VERSION + " · 开发者 serven918", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 6));
         LinearLayout up = Ui.row(this);
         up.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
         up.setBackground(Ui.ripple(this));
@@ -87,18 +92,18 @@ public final class SettingsActivity extends Activity {
         TextView upState = Ui.text(this, "当前 v" + BuildInfo.VERSION + "  ›", 13, Ui.MUTED, false);
         up.addView(upState);
         up.setOnClickListener(v -> Actions.checkUpdate(this, upState));
-        box.addView(up, Ui.lp(-1, -2));
-        aboutRow(box, "版本更新内容", "help.html", "changelog");
-        aboutRow(box, "用户协议", "legal.html", "agreement");
-        aboutRow(box, "隐私政策", "legal.html", "privacy");
-        aboutRow(box, "侵权投诉指引", "legal.html", "complaint");
-        aboutRow(box, "客服中心", "legal.html", "service");
-        section(box, "卸载");
-        box.addView(Ui.text(this, "把 DM 从手机上移除，任务记录和设置会一起删除；可选择是否同时删除已下载的文件。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
+        card.addView(up, Ui.lp(-1, -2));
+        aboutRow(card, "版本更新内容", "help.html", "changelog");
+        aboutRow(card, "用户协议", "legal.html", "agreement");
+        aboutRow(card, "隐私政策", "legal.html", "privacy");
+        aboutRow(card, "侵权投诉指引", "legal.html", "complaint");
+        aboutRow(card, "客服中心", "legal.html", "service");
+        card = section(box, "卸载");
+        card.addView(Ui.text(this, "把 DM 从手机上移除，任务记录和设置会一起删除；可选择是否同时删除已下载的文件。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
         Button un = Ui.button(this, "卸载 DM…", false);
         un.setTextColor(Color.parseColor("#C0392B"));
         un.setOnClickListener(v -> Actions.uninstall(this));
-        box.addView(un, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 10, 0, 0));
+        card.addView(un, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 10, 0, 0));
 
         Button save = Ui.button(this, "保存", true);
         save.setOnClickListener(v -> save());
@@ -145,10 +150,35 @@ public final class SettingsActivity extends Activity {
         box.addView(row, Ui.lp(-1, -2));
     }
 
-    private void section(LinearLayout box, String title) {
+    /** 分组：蓝色小标题 + 白色圆角卡片，返回卡片 */
+    private LinearLayout section(LinearLayout box, String title) {
         TextView t = Ui.text(this, title, 13, Ui.ACCENT, true);
-        box.addView(t, Ui.margins(Ui.lp(-1, -2), this, 4, 18, 0, 6));
+        box.addView(t, Ui.margins(Ui.lp(-1, -2), this, 6, 18, 0, 6));
+        LinearLayout c = Ui.col(this);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(Color.WHITE);
+        g.setCornerRadius(Ui.dp(this, 14));
+        c.setBackground(g);
+        c.setElevation(Ui.dp(this, 1));
+        c.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 10));
+        box.addView(c);
+        return c;
     }
+
+    /** 打开浏览器设置 / 播放器设置 */
+    private void aboutLink(LinearLayout box, String title, String desc, String kind) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
+        row.setBackground(Ui.ripple(this));
+        LinearLayout texts = Ui.col(this);
+        texts.addView(Ui.text(this, title, 15, Ui.TEXT, false));
+        texts.addView(Ui.text(this, desc, 12, Ui.MUTED, false));
+        row.addView(texts, Ui.lp(0, -2, 1));
+        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
+        row.setOnClickListener(v -> startActivity(new android.content.Intent(this, PrefsActivity.class).putExtra("kind", kind)));
+        box.addView(row, Ui.lp(-1, -2));
+    }
+
 
     private void item(LinearLayout box, String title, String desc, android.view.View control) {
         LinearLayout row = Ui.row(this);

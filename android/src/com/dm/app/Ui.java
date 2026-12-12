@@ -71,6 +71,17 @@ public final class Ui {
         return bar;
     }
 
+    /** 列表卡片：白色圆角 + 点按水波纹 + 轻微阴影 */
+    public static android.graphics.drawable.Drawable card(Context c, int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(c, 12));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF);
+        mask.setCornerRadius(dp(c, 12));
+        return new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x14000000), g, mask);
+    }
+
     /** 白底 + 点按水波纹 */
     public static android.graphics.drawable.Drawable ripple(Context c) {
         return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),
