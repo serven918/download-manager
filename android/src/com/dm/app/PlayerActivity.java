@@ -142,9 +142,9 @@ public final class PlayerActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
 
         video = new ScaleVideoView(this);
-        // 默认“自动”：横屏铺满，竖屏正常比例（1.21.0 默认是拉伸，竖屏拉伸太厉害，升级时改回自动）
-        if (!prefs.getBoolean("scaleAutoV2", false)) prefs.edit().putBoolean("scaleAutoV2", true).putString("videoScale", ScaleVideoView.AUTO).apply();
-        video.setMode(prefs.getString("videoScale", ScaleVideoView.AUTO));
+        // 默认“原比例”：横屏、竖屏都正常播放，不拉伸（1.21.x 默认是拉伸 / 自动，升级时改回原比例，之后按用户自己的选择）
+        if (!prefs.getBoolean("scaleFitV3", false)) prefs.edit().putBoolean("scaleFitV3", true).putString("videoScale", ScaleVideoView.FIT).apply();
+        video.setMode(prefs.getString("videoScale", ScaleVideoView.FIT));
         root.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
         audioCover = Ui.text(this, "", 18, Color.WHITE, true);
@@ -832,7 +832,7 @@ public final class PlayerActivity extends Activity {
      * 看着像没有导航栏，但 Home、返回键（或手势条）还在、还能用
      */
     private TextView scaleBtn;
-    private static final String[][] SCALES = {{ScaleVideoView.AUTO, "自动", "横屏铺满，竖屏正常比例"}, {ScaleVideoView.STRETCH, "全屏", "拉伸铺满整个屏幕"}, {ScaleVideoView.CROP, "裁剪", "铺满屏幕，多出来的裁掉"}, {ScaleVideoView.FIT, "原比例", "保持原来的比例"}};
+    private static final String[][] SCALES = {{ScaleVideoView.FIT, "原比例", "正常播放，保持原来的比例"}, {ScaleVideoView.STRETCH, "全屏", "拉伸铺满整个屏幕"}, {ScaleVideoView.CROP, "裁剪", "铺满屏幕，多出来的裁掉"}, {ScaleVideoView.AUTO, "自动", "横屏铺满，竖屏原比例"}};
 
     private void updateScaleText() {
         for (String[] x : SCALES) if (x[0].equals(video.mode())) scaleBtn.setText(x[1]);

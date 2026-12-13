@@ -5,17 +5,16 @@ import android.widget.VideoView;
 
 /**
  * 能选画面比例的 VideoView：
- *  auto 自动（默认）：横屏时拉伸铺满，竖屏时保持原比例
- *  stretch 拉伸铺满整个屏幕、fit 保持原比例、crop 铺满（多出来的裁掉）
+ *  fit 保持原比例（默认，正常播放）、stretch 拉伸铺满整个屏幕、crop 铺满（多出来的裁掉）、auto 横屏铺满竖屏原比例
  */
 final class ScaleVideoView extends VideoView {
     static final String AUTO = "auto", STRETCH = "stretch", FIT = "fit", CROP = "crop";
-    private String mode = AUTO;
+    private String mode = FIT;
     private int vw, vh;
 
     ScaleVideoView(Context c) { super(c); }
 
-    void setMode(String m) { mode = m == null ? AUTO : m; requestLayout(); }
+    void setMode(String m) { mode = m == null ? FIT : m; requestLayout(); }
     String mode() { return mode; }
     void setVideoSize(int w, int h) { vw = w; vh = h; requestLayout(); }
 
