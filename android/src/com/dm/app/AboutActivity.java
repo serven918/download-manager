@@ -95,6 +95,12 @@ public final class AboutActivity extends Activity {
         row(card, "侵权投诉指引", "legal.html", "complaint");
         row(card, "客服中心", "legal.html", "service");
 
+        card = section(box, "遇到问题");
+        card.addView(Ui.text(this, "日志记录了下载、删除等操作和出错信息（只存在手机上，不会自动上传）。遇到问题时导出日志发给开发者，方便查原因。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
+        Button logBtn = Ui.button(this, "导出日志…", false);
+        logBtn.setOnClickListener(v -> exportLog());
+        card.addView(logBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 10, 0, 0));
+
         card = section(box, "卸载");
         card.addView(Ui.text(this, "把 DM 从手机上移除，任务记录和设置会一起删除；可选择是否同时删除已下载的文件。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
         Button un = Ui.button(this, "卸载 DM…", false);
@@ -102,6 +108,40 @@ public final class AboutActivity extends Activity {
         un.setOnClickListener(v -> Actions.uninstall(this));
         card.addView(un, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 10, 0, 0));
         setContentView(page);
+    }
+
+    /** 导出日志：把日志和当前任务列表存到“下载/DM/DM日志.txt”，再选一个应用发出去 */
+    private void exportLog() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("DM 安卓版 v").append(BuildInfo.VERSION).append(" · Android ").append(android.os.Build.VERSION.RELEASE)
+              .append(" · ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append("\n\n== 现在的任务 ==\n");
+            for (com.dm.core.Task t : DmApp.get().manager().list()) sb.append(com.dm.core.DmLog.brief(t)).append('\n');
+            sb.append("\n== 日志 ==\n");
+            java.io.File dir = com.dm.core.DmLog.file().getParentFile();
+            for (String n : new String[]{"dm-log.old.txt", "dm-log.txt"}) {
+                java.io.File f = new java.io.File(dir, n);
+                if (!f.exists()) continue;
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    for (int n2; (n2 = in.read(buf)) > 0; ) bo.write(buf, 0, n2);
+                    sb.append(new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+            java.io.File outDir = DmApp.downloadDir();
+            outDir.mkdirs();
+            java.io.File out = new java.io.File(outDir, "DM日志.txt");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(out)) { o.write(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_STREAM, FilesProvider.uriFor(out))
+                    .putExtra(Intent.EXTRA_SUBJECT, "DM 日志")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            android.widget.Toast.makeText(this, "日志已保存到：下载/DM/DM日志.txt", android.widget.Toast.LENGTH_LONG).show();
+            startActivity(Intent.createChooser(send, "把日志发给…"));
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "导出日志失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private void row(LinearLayout box, String title, String page, String section) {

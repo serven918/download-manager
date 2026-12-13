@@ -58,6 +58,7 @@ public final class TaskManager {
             for (Object o : (List<?>) list) {
                 try {
                     @SuppressWarnings("unchecked") Task t = Task.fromMap((Map<String, Object>) o);
+                    DmLog.w("读取 " + DmLog.brief(t));
                     if (Task.DOWNLOADING.equals(t.state)) t.state = Task.QUEUED;
                     // 旧版本下载的没有扩展名的文件：按内容补上扩展名
                     if (Task.DONE.equals(t.state) && Util.extOf(t.filename).isEmpty()) {
@@ -69,9 +70,10 @@ public final class TaskManager {
                         }
                     }
                     tasks.add(t);
-                } catch (Exception ignored) { }
+                } catch (Exception ex) { DmLog.e("读取一个任务出错", ex); }
             }
         }
+        DmLog.w("任务列表读取完成，共 " + tasks.size() + " 个");
         ticker = new Thread(this::tickLoop, "dm-tick");
         ticker.setDaemon(true);
         ticker.start();
@@ -190,12 +192,14 @@ public final class TaskManager {
 
     public void remove(List<String> ids, boolean deleteFiles) {
         // 先从列表里拿掉（马上就看不到了），再停下载线程：连不上服务器的任务停下来可能要等很久，不能让人以为删不掉
+        DmLog.w("删除开始：" + ids + " 同时删文件=" + deleteFiles);
         List<Task> gone = new ArrayList<>();
         List<Engine> stops = new ArrayList<>();
         synchronized (this) {
             for (String id : ids) {
                 Task t = find(id);
-                if (t == null) continue;
+                if (t == null) { DmLog.w("删除：列表里找不到 " + id + "（列表共 " + tasks.size() + " 个）"); continue; }
+                DmLog.w("删除：找到 " + DmLog.brief(t) + " 正在下载=" + active.containsKey(id));
                 tasks.remove(t);
                 t.removed = true;
                 t.pauseTo = Task.PAUSED;
@@ -207,8 +211,10 @@ public final class TaskManager {
         }
         fire();
         save();
+        DmLog.w("删除：已从列表去掉并保存，列表剩 " + tasks.size() + " 个");
         for (Engine e : stops) e.stop();
         waitStopped(ids);
+        synchronized (this) { for (String id : ids) if (active.containsKey(id)) DmLog.w("删除：下载线程 10 秒内没停下 " + id); }
         // 删除临时文件、分片文件夹（可能有上千个分片）和下载好的文件：不占着锁
         for (Task t : gone) {
             new File(t.dir, t.filename + ".dm").delete();
@@ -319,6 +325,7 @@ public final class TaskManager {
     }
 
     private void launch(final Task t) {
+        DmLog.w("开始下载 " + DmLog.brief(t));
         t.state = Task.DOWNLOADING;
         t.error = "";
         t.pauseTo = null;
@@ -340,6 +347,7 @@ public final class TaskManager {
                 err = ex;
             }
             boolean completed = false, failedNow = false;
+            DmLog.w("下载线程结束 " + DmLog.brief(t) + " 结果=" + result + (err == null ? "" : " 出错=" + err));
             synchronized (TaskManager.this) {
                 if (t.removed) {
                     // 下载中被删掉的任务：线程结束就行，不再改状态、不通知
@@ -486,7 +494,7 @@ public final class TaskManager {
             File tmp = new File(f.getPath() + ".tmp");
             try (OutputStream os = new FileOutputStream(tmp)) { os.write(s.getBytes(StandardCharsets.UTF_8)); }
             if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
-        } catch (IOException ignored) { }
+        } catch (IOException e) { DmLog.e("保存 " + f.getName() + " 失败", e); }
     }
 
     private static Object readAny(File f) {

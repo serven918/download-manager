@@ -117,7 +117,7 @@ public final class Ui {
             ic.setImageResource(icons[i]);
             if (soft) {
                 if (i == current) item.setBackground(round(0x1F000000, dp(a, 30)));
-                else item.setBackground(ripple(a));
+                else item.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000), null, round(0xFF000000, dp(a, 30)))); // 只有按下时才有圆角的点击效果，平时透明
                 ic.setColorFilter(i == current ? TEXT : 0xFF4A5557);
                 ic.setPadding(dp(a, 14), dp(a, 2), dp(a, 14), dp(a, 2));
             } else {

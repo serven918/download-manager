@@ -25,6 +25,13 @@ public final class DmApp extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        com.dm.core.DmLog.init(new java.io.File(getFilesDir(), "log"));
+        com.dm.core.DmLog.w("===== DM 启动：安卓版 v" + BuildInfo.VERSION + " · Android " + android.os.Build.VERSION.RELEASE + " · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {
+            com.dm.core.DmLog.e("软件崩溃", ex);
+            if (prev != null) prev.uncaughtException(th, ex);
+        });
         Ui.loadTheme(this); // 经典 / 清新 风格
         // 清新风格：每个界面打开时叠加清新主题（弹窗、开关、勾选框跟着换颜色）
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {

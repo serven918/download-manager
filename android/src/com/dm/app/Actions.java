@@ -170,17 +170,25 @@ public final class Actions {
         LinearLayout box = Ui.col(a);
         box.setPadding(Ui.dp(a, 20), Ui.dp(a, 4), Ui.dp(a, 20), 0);
         box.addView(cb);
+        com.dm.core.DmLog.w("弹出删除确认框：" + list.size() + " 个任务");
         new AlertDialog.Builder(a)
                 .setTitle("删除任务")
                 .setMessage(list.size() == 1 ? "确定删除“" + list.get(0).filename + "”？" : "确定删除选中的 " + list.size() + " 个任务？")
                 .setView(box)
-                .setNegativeButton("取消", null)
+                .setNegativeButton("取消", (d, w) -> com.dm.core.DmLog.w("删除确认框：点了取消"))
                 .setPositiveButton("删除", (d, w) -> {
                     boolean del = cb.isChecked();
+                    com.dm.core.DmLog.w("删除确认框：点了删除");
                     List<String> ids = new ArrayList<>();
                     for (Task t : list) ids.add(t.id);
                     bg(() -> {
-                        m().remove(ids, del);
+                        try {
+                            m().remove(ids, del);
+                        } catch (Throwable e) {
+                            com.dm.core.DmLog.e("删除出错", e);
+                            a.runOnUiThread(() -> Toast.makeText(a, "删除出错：" + e, Toast.LENGTH_LONG).show());
+                            return;
+                        }
                         if (del != m().flag("deleteFilesDefault")) {
                             Map<String, Object> p = new HashMap<>();
                             p.put("deleteFilesDefault", del);

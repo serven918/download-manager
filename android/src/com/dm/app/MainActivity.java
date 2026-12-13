@@ -162,7 +162,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         fab.setElevation(Ui.dp(this, 6));
         fab.setOnClickListener(v -> startActivity(new Intent(this, AddActivity.class)));
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.BOTTOM | Gravity.END);
-        flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, 76));
+        flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, Ui.soft ? 104 : 76)); // 清新风格的导航栏更高，“＋”放在它上面，不压住
         root.addView(fab, flp);
         setContentView(root);
     }
@@ -382,7 +382,10 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             h.action.setImageResource(icon);
             h.action.setOnClickListener(v -> Actions.primary(MainActivity.this, t));
             h.action.setOnLongClickListener(v -> { Actions.menu(MainActivity.this, t); return true; });
-            h.del.setOnClickListener(v -> Actions.delete(MainActivity.this, java.util.Collections.singletonList(t)));
+            h.del.setOnClickListener(v -> {
+                com.dm.core.DmLog.w("点了删除按钮：" + com.dm.core.DmLog.brief(t) + " 列表里还有=" + (m.find(t.id) != null));
+                Actions.delete(MainActivity.this, java.util.Collections.singletonList(t));
+            });
             // 点整行：已完成 → 打开文件；其他 → 开始 / 暂停。长按：更多操作
             h.row.setOnClickListener(v -> { if (selecting) toggleSelect(t); else Actions.primary(MainActivity.this, t); });
             h.row.setOnLongClickListener(v -> {
