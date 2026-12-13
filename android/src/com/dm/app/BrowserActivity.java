@@ -145,7 +145,7 @@ public final class BrowserActivity extends Activity {
         // 地址栏：[ 地址 ☆ ] [窗口数] [刷新]
         LinearLayout bar = Ui.row(this);
         bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
-        bar.setBackgroundColor(0xFFF3F5F9);
+        bar.setBackgroundColor(Ui.soft ? 0xFFE6EEEC : 0xFFF3F5F9);
         LinearLayout addrBox = Ui.row(this);
         addrBox.setBackground(Ui.round(Color.WHITE, Ui.dp(this, 19)));
         address = new EditText(this);
@@ -207,7 +207,7 @@ public final class BrowserActivity extends Activity {
         // 网页工具栏：后退 前进 主页 视频 菜单
         LinearLayout nav = Ui.row(this);
         nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.setBackgroundColor(0xFFF8F9FB);
+        nav.setBackgroundColor(Ui.soft ? 0xFFDCE5E3 : 0xFFF8F9FB);
         back = icon(R.drawable.ic_nav_back, v -> { if (cur.web.canGoBack()) cur.web.goBack(); });
         fwd = icon(R.drawable.ic_nav_fwd, v -> { if (cur.web.canGoForward()) cur.web.goForward(); });
         ImageButton home = icon(R.drawable.ic_nav_home, v -> showHome(cur));

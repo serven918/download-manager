@@ -52,7 +52,7 @@ public final class PrefsActivity extends Activity {
         p = getSharedPreferences(kind, MODE_PRIVATE);
         migrateSpeed(p);
         LinearLayout page = Ui.col(this);
-        page.setBackgroundColor(Ui.BG);
+        Ui.pageBg(page);
         page.addView(Ui.topBar(this, "player".equals(kind) ? "播放器设置" : "浏览器设置"));
         ScrollView sv = new ScrollView(this);
         box = Ui.col(this);
@@ -77,10 +77,6 @@ public final class PrefsActivity extends Activity {
         if ("custom".equals(p.getString("homeMode", "dm"))) {
             action(c, "自定义主页网址", p.getString("homeUrl", "未设置"), () -> askText("自定义主页网址", "homeUrl", "https://"));
         }
-
-        c = card("主页与书签");
-        action(c, "主页的常用网站", "添加、修改、删除百度、哔哩哔哩等常用网站，或恢复默认", () -> startActivity(new Intent(this, BrowserActivity.class).putExtra("action", "sites").addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
-        action(c, "书签管理", "打开、改名、删除书签", () -> startActivity(new Intent(this, BrowserActivity.class).putExtra("action", "bookmarks").addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
 
         c = card("广告与隐私");
         toggle(c, "屏蔽广告", "拦截广告、弹窗广告、跟踪统计，隐藏广告位", "adblock", true);
@@ -143,8 +139,8 @@ public final class PrefsActivity extends Activity {
         toggle(c, "自动播放下一个", "播完自动放列表里的下一个", "autoNext", true);
         toggle(c, "循环播放当前视频", "开启后“自动播放下一个”不生效", "loop", false);
 
-        choice(c, "播放器列表排序", "也决定“上一个 / 下一个”和播放列表的顺序", "librarySort", "oldest",
-                new String[]{"oldest", "newest", "name"}, new String[]{"最新下载的在最下面（默认）", "最新下载的在最上面", "按文件名（第1集、第2集…）"});
+        choice(c, "播放器列表排序", "也决定“上一个 / 下一个”和播放列表的顺序", "librarySort", "name",
+                new String[]{"name", "oldest", "newest"}, new String[]{"按文件名（第1集、第2集…，默认）", "最新下载的在最下面", "最新下载的在最上面"});
 
         c = card("手势");
         choice(c, "按住屏幕快进的速度", null, "holdSpeed", "2", new String[]{"1.5", "2", "2.5", "3"}, new String[]{"1.5 倍", "2 倍", "2.5 倍", "3 倍"});
@@ -195,12 +191,9 @@ public final class PrefsActivity extends Activity {
         TextView t = Ui.text(this, title, 13, Ui.ACCENT, true);
         box.addView(t, Ui.margins(Ui.lp(-1, -2), this, 6, 16, 0, 6));
         LinearLayout c = Ui.col(this);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.WHITE);
-        g.setCornerRadius(Ui.dp(this, 14));
-        c.setBackground(g);
+        c.setBackground(Ui.panel(this));
         c.setClipToOutline(true);
-        c.setElevation(Ui.dp(this, 1));
+        if (!Ui.soft) c.setElevation(Ui.dp(this, 1));
         box.addView(c);
         return c;
     }

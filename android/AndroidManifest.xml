@@ -154,6 +154,7 @@
 
         <activity android:name="com.dm.app.SettingsActivity" android:exported="false" android:label="设置" />
         <activity android:name="com.dm.app.HelpActivity" android:exported="false" android:label="使用说明" />
+        <activity android:name="com.dm.app.AboutActivity" android:exported="false" android:label="关于 DM" />
         <!-- DM 播放器：旋转屏幕时不重新加载，继续播放 -->
         <activity
             android:name="com.dm.app.PlayerActivity"

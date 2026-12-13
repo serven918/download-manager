@@ -20,11 +20,49 @@ public final class Ui {
     private Ui() {}
 
     public static final int PRIMARY = 0xFF335CF5;
-    public static final int ACCENT = 0xFF1A6EF5;
+    public static int ACCENT = 0xFF1A6EF5;
     public static final int TEXT = 0xFF1D2129;
-    public static final int MUTED = 0xFF7A808A;
-    public static final int LINE = 0xFFE3E5E9;
-    public static final int BG = 0xFFF4F5F7;
+    public static int MUTED = 0xFF7A808A;
+    public static int LINE = 0xFFE3E5E9;
+    public static int BG = 0xFFF4F5F7;
+
+    // ================= 两种风格：经典（蓝色顶栏、白色卡片）、清新（灰绿底色、大圆角半透明卡片、悬浮胶囊底栏） =================
+    public static boolean soft;
+    /** 打开软件时读一次（设置里改了会重新打开界面） */
+    public static void loadTheme(Context c) {
+        soft = "soft".equals(c.getSharedPreferences("ui", Context.MODE_PRIVATE).getString("theme", "classic"));
+        ACCENT = soft ? 0xFF2F3A3D : 0xFF1A6EF5;
+        MUTED = soft ? 0xFF6B7678 : 0xFF7A808A;
+        LINE = soft ? 0x1F000000 : 0xFFE3E5E9;
+        BG = soft ? 0xFFDDE6E4 : 0xFFF4F5F7;
+    }
+    public static void setTheme(Context c, String theme) {
+        c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putString("theme", theme).apply();
+        loadTheme(c);
+    }
+    /** 分组卡片的背景 */
+    public static GradientDrawable panel(Context c) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(soft ? 0xD9F3F7F6 : Color.WHITE);
+        g.setCornerRadius(dp(c, soft ? 26 : 14));
+        return g;
+    }
+    /** 页面背景（清新风格是上浅下深的灰绿渐变） */
+    public static void pageBg(View v) {
+        if (soft) v.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFE6EEEC, 0xFFD3DFDC}));
+        else v.setBackgroundColor(BG);
+    }
+    /** 清新风格：顶栏是浅色的，原来白色的文字、图标改成深色 */
+    static void darken(View v) {
+        if (v instanceof TextView) {
+            TextView t = (TextView) v;
+            int c = t.getCurrentTextColor();
+            if ((c & 0xFFFFFF) == 0xFFFFFF) t.setTextColor(((c >>> 24) & 0xFF) >= 0xF0 ? TEXT : MUTED);
+        } else if (v instanceof android.widget.ImageView && !"keep".equals(v.getTag())) {
+            ((android.widget.ImageView) v).setColorFilter(TEXT); // 彩色图标（tag = keep）不改
+        }
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) darken(((ViewGroup) v).getChildAt(i));
+    }
     public static final int OK = 0xFF15A35B;
     public static final int ERR = 0xFFD93A3A;
     public static final int WARN = 0xFFD98B00;
@@ -43,8 +81,18 @@ public final class Ui {
     /** 下载 / 浏览器 / 播放器 三个主界面底部的切换栏。current：0 下载，1 浏览器，2 播放器 */
     public static LinearLayout sectionBar(Activity a, int current) {
         LinearLayout bar = row(a);
-        bar.setBackgroundColor(0xFFFFFFFF);
-        bar.setElevation(dp(a, 8));
+        if (soft) {
+            // 清新：悬浮在底部的半透明胶囊，当前项是深一点的胶囊
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setColor(0xE6E3EAE8);
+            pillBg.setCornerRadius(dp(a, 40));
+            pillBg.setStroke(dp(a, 1), 0x14000000);
+            bar.setBackground(new android.graphics.drawable.InsetDrawable(pillBg, dp(a, 16), dp(a, 4), dp(a, 16), dp(a, 10)));
+            bar.setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 16));
+        } else {
+            bar.setBackgroundColor(0xFFFFFFFF);
+            bar.setElevation(dp(a, 8));
+        }
         String[] names = {"下载", "浏览器", "播放器"};
         int[] icons = {com.dm.downloader.R.drawable.ic_tab_dl, com.dm.downloader.R.drawable.ic_tab_web, com.dm.downloader.R.drawable.ic_tab_play};
         Class<?>[] cls = {MainActivity.class, BrowserActivity.class, LibraryActivity.class};
@@ -53,14 +101,21 @@ public final class Ui {
             LinearLayout item = col(a);
             item.setGravity(android.view.Gravity.CENTER);
             item.setPadding(0, dp(a, 6), 0, dp(a, 5));
-            item.setBackground(ripple(a));
             android.widget.ImageView ic = new android.widget.ImageView(a);
             ic.setImageResource(icons[i]);
-            ic.setColorFilter(i == current ? 0xFFFFFFFF : 0xFF8A94A6);
-            ic.setPadding(dp(a, 14), dp(a, 3), dp(a, 14), dp(a, 3));
-            if (i == current) ic.setBackground(gradient(GRAD_A, GRAD_B, dp(a, 100))); // 当前界面：图标在渐变胶囊里
+            if (soft) {
+                if (i == current) item.setBackground(round(0x1F000000, dp(a, 30)));
+                else item.setBackground(ripple(a));
+                ic.setColorFilter(i == current ? TEXT : 0xFF4A5557);
+                ic.setPadding(dp(a, 14), dp(a, 2), dp(a, 14), dp(a, 2));
+            } else {
+                item.setBackground(ripple(a));
+                ic.setColorFilter(i == current ? 0xFFFFFFFF : 0xFF8A94A6);
+                ic.setPadding(dp(a, 14), dp(a, 3), dp(a, 14), dp(a, 3));
+                if (i == current) ic.setBackground(gradient(GRAD_A, GRAD_B, dp(a, 100))); // 当前界面：图标在渐变胶囊里
+            }
             item.addView(ic, lp(dp(a, 56), dp(a, 30)));
-            TextView t = text(a, names[i], 11, i == current ? ACCENT : 0xFF8A94A6, i == current);
+            TextView t = text(a, names[i], soft ? 12 : 11, soft ? (i == current ? TEXT : 0xFF4A5557) : (i == current ? ACCENT : 0xFF8A94A6), i == current);
             t.setGravity(android.view.Gravity.CENTER);
             item.addView(t);
             item.setOnClickListener(v -> {
@@ -144,11 +199,12 @@ public final class Ui {
     /** 列表卡片：白色圆角 + 点按水波纹 + 轻微阴影 */
     public static android.graphics.drawable.Drawable card(Context c, int color) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(c, 12));
+        g.setColor(soft && color == Color.WHITE ? 0xD9F3F7F6 : color);
+        float r = dp(c, soft ? 24 : 12);
+        g.setCornerRadius(r);
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(0xFFFFFFFF);
-        mask.setCornerRadius(dp(c, 12));
+        mask.setCornerRadius(r);
         return new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x14000000), g, mask);
     }
 
@@ -333,6 +389,22 @@ public final class Ui {
     /** 蓝色顶栏 */
     public static LinearLayout topBar(Activity a, String title) {
         LinearLayout bar = row(a);
+        if (soft) {
+            // 清新：顶栏和页面同色、大号深色标题；状态栏也浅色
+            bar.setBackgroundColor(0xFFE6EEEC);
+            a.getWindow().setStatusBarColor(0xFFE6EEEC);
+            if (android.os.Build.VERSION.SDK_INT >= 23) a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            bar.setPadding(dp(a, 20), dp(a, 14), dp(a, 8), dp(a, 8));
+            bar.setMinimumHeight(dp(a, 64));
+            TextView t = text(a, title, 26, TEXT, true);
+            bar.addView(t, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            // 之后加进来的白色文字、图标自动改成深色
+            bar.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+                @Override public void onChildViewAdded(View p, View child) { darken(child); }
+                @Override public void onChildViewRemoved(View p, View child) { }
+            });
+            return bar;
+        }
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF458FFF, PRIMARY, 0xFF4D38DB});
         bar.setBackground(g);
         bar.setPadding(dp(a, 16), dp(a, 10), dp(a, 8), dp(a, 10));

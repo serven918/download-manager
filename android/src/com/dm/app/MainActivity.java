@@ -57,6 +57,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
     private void build() {
         FrameLayout root = new FrameLayout(this);
         LinearLayout page = Ui.col(this);
+        Ui.pageBg(page);
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
         // 顶栏
@@ -64,12 +65,19 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         bar.removeAllViews();
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setTag("keep"); // 清新风格下也保持彩色
         bar.addView(logo, Ui.margins(Ui.lp(Ui.dp(this, 32), Ui.dp(this, 32)), this, 0, 0, 10, 0));
         LinearLayout titles = Ui.col(this);
         titles.addView(Ui.text(this, "DM", 20, Color.WHITE, true));
         subtitle = Ui.text(this, "Download Manager", 12, 0xCCFFFFFF, false);
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
+        ImageButton about = new ImageButton(this);
+        about.setImageResource(R.drawable.ic_info);
+        about.setBackground(null);
+        about.setContentDescription("关于 DM");
+        about.setOnClickListener(v -> startActivity(new Intent(this, AboutActivity.class)));
+        bar.addView(about, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 48)));
         ImageButton more = new ImageButton(this);
         more.setImageResource(R.drawable.ic_more);
         more.setBackground(null);
@@ -103,7 +111,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
 
         // 筛选
         LinearLayout tabBar = Ui.row(this);
-        tabBar.setBackgroundColor(Color.WHITE);
+        tabBar.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
         tabBar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
         String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}};
         for (String[] f : fs) {
@@ -131,7 +139,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         lv.setDivider(null);
         lv.setClipToPadding(false);
         lv.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 88));
-        lv.setBackgroundColor(Ui.BG);
+        lv.setBackgroundColor(Color.TRANSPARENT); // 透出页面背景（清新风格是渐变）
         lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
         adapter = new Adapter();
         lv.setAdapter(adapter);
@@ -202,16 +210,14 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         PopupMenu p = new PopupMenu(this, anchor);
         p.getMenu().add("全部开始");
         p.getMenu().add("全部暂停");
-        p.getMenu().add("设置");
+        p.getMenu().add("下载设置");
         p.getMenu().add("使用说明");
-        p.getMenu().add("版本更新内容");
         p.setOnMenuItemClickListener(item -> {
             String t = item.getTitle().toString();
             if (t.equals("全部开始")) { m.startAll(); DmApp.get().ensureService(); }
             else if (t.equals("全部暂停")) Actions.bg(m::pauseAll);
-            else if (t.equals("设置")) startActivity(new Intent(this, SettingsActivity.class));
-            else if (t.equals("使用说明")) startActivity(new Intent(this, HelpActivity.class));
-            else startActivity(new Intent(this, HelpActivity.class).putExtra("section", "changelog"));
+            else if (t.equals("下载设置")) startActivity(new Intent(this, SettingsActivity.class));
+            else startActivity(new Intent(this, HelpActivity.class));
             return true;
         });
         p.show();

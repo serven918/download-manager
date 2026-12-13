@@ -35,8 +35,8 @@ public final class SettingsActivity extends Activity {
         super.onCreate(b);
         m = DmApp.get().manager();
         LinearLayout page = Ui.col(this);
-        page.setBackgroundColor(Ui.BG);
-        LinearLayout bar = Ui.topBar(this, "设置");
+        Ui.pageBg(page);
+        LinearLayout bar = Ui.topBar(this, "下载设置");
         page.addView(bar);
         ScrollView sv = new ScrollView(this);
         LinearLayout box = Ui.col(this);
@@ -80,31 +80,6 @@ public final class SettingsActivity extends Activity {
         appBtn.setOnClickListener(v -> Background.appSettings(this));
         card.addView(appBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 8, 0, 0));
         card.addView(Ui.text(this, Background.brandTip(), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 6, 4, 0));
-        card = section(box, "浏览器与播放器");
-        aboutLink(card, "浏览器设置", "搜索引擎、主页、屏蔽广告、网页视频手势、文字大小、清除数据", "browser");
-        aboutLink(card, "播放器设置", "屏幕方向、默认倍速、手势、自动播放下一个、小窗、播放记录", "player");
-        card = section(box, "关于 DM");
-        card.addView(Ui.text(this, "Download Manager（DM）安卓版\n当前版本 v" + BuildInfo.VERSION + " · 开发者 serven918", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 6));
-        LinearLayout up = Ui.row(this);
-        up.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
-        up.setBackground(Ui.ripple(this));
-        up.addView(Ui.text(this, "检查更新", 15, Ui.TEXT, false), Ui.lp(0, -2, 1));
-        TextView upState = Ui.text(this, "当前 v" + BuildInfo.VERSION + "  ›", 13, Ui.MUTED, false);
-        up.addView(upState);
-        up.setOnClickListener(v -> Actions.checkUpdate(this, upState));
-        card.addView(up, Ui.lp(-1, -2));
-        aboutRow(card, "版本更新内容", "help.html", "changelog");
-        aboutRow(card, "用户协议", "legal.html", "agreement");
-        aboutRow(card, "隐私政策", "legal.html", "privacy");
-        aboutRow(card, "侵权投诉指引", "legal.html", "complaint");
-        aboutRow(card, "客服中心", "legal.html", "service");
-        card = section(box, "卸载");
-        card.addView(Ui.text(this, "把 DM 从手机上移除，任务记录和设置会一起删除；可选择是否同时删除已下载的文件。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
-        Button un = Ui.button(this, "卸载 DM…", false);
-        un.setTextColor(Color.parseColor("#C0392B"));
-        un.setOnClickListener(v -> Actions.uninstall(this));
-        card.addView(un, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 10, 0, 0));
-
         Button save = Ui.button(this, "保存", true);
         save.setOnClickListener(v -> save());
         box.addView(save, Ui.margins(Ui.lp(-1, Ui.dp(this, 46)), this, 0, 24, 0, 0));
@@ -138,47 +113,17 @@ public final class SettingsActivity extends Activity {
         return s;
     }
 
-    /** “关于 DM”里的一行：点开对应的说明页 */
-    private void aboutRow(LinearLayout box, String title, String page, String section) {
-        LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
-        row.setBackground(Ui.ripple(this));
-        row.addView(Ui.text(this, title, 15, Ui.TEXT, false), Ui.lp(0, -2, 1));
-        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
-        row.setOnClickListener(v -> startActivity(new android.content.Intent(this, HelpActivity.class)
-                .putExtra("page", page).putExtra("section", section).putExtra("title", title)));
-        box.addView(row, Ui.lp(-1, -2));
-    }
-
     /** 分组：蓝色小标题 + 白色圆角卡片，返回卡片 */
     private LinearLayout section(LinearLayout box, String title) {
         TextView t = Ui.text(this, title, 13, Ui.ACCENT, true);
         box.addView(t, Ui.margins(Ui.lp(-1, -2), this, 6, 18, 0, 6));
         LinearLayout c = Ui.col(this);
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(Color.WHITE);
-        g.setCornerRadius(Ui.dp(this, 14));
-        c.setBackground(g);
-        c.setElevation(Ui.dp(this, 1));
+        c.setBackground(Ui.panel(this));
+        if (!Ui.soft) c.setElevation(Ui.dp(this, 1));
         c.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 10));
         box.addView(c);
         return c;
     }
-
-    /** 打开浏览器设置 / 播放器设置 */
-    private void aboutLink(LinearLayout box, String title, String desc, String kind) {
-        LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
-        row.setBackground(Ui.ripple(this));
-        LinearLayout texts = Ui.col(this);
-        texts.addView(Ui.text(this, title, 15, Ui.TEXT, false));
-        texts.addView(Ui.text(this, desc, 12, Ui.MUTED, false));
-        row.addView(texts, Ui.lp(0, -2, 1));
-        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
-        row.setOnClickListener(v -> startActivity(new android.content.Intent(this, PrefsActivity.class).putExtra("kind", kind)));
-        box.addView(row, Ui.lp(-1, -2));
-    }
-
 
     private void item(LinearLayout box, String title, String desc, android.view.View control) {
         LinearLayout row = Ui.row(this);

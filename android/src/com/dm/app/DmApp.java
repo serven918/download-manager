@@ -25,6 +25,7 @@ public final class DmApp extends Application {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        Ui.loadTheme(this); // 经典 / 清新 风格
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = getSystemService(NotificationManager.class);
             NotificationChannel p = new NotificationChannel(CH_PROGRESS, "下载进度", NotificationManager.IMPORTANCE_LOW);

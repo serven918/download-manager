@@ -62,7 +62,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         super.onCreate(b);
         pos = getSharedPreferences("player", MODE_PRIVATE);
         LinearLayout page = Ui.col(this);
-        page.setBackgroundColor(0xFFF5F6F8);
+        if (Ui.soft) Ui.pageBg(page); else page.setBackgroundColor(0xFFF5F6F8);
 
         LinearLayout bar = Ui.topBar(this, "");
         bar.removeAllViews();
@@ -108,7 +108,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
         LinearLayout tabBar = Ui.row(this);
         tabBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        tabBar.setBackgroundColor(Color.WHITE);
+        tabBar.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
         String[][] f = {{"all", "全部"}, {"video", "视频"}, {"audio", "音频"}, {"recent", "看过的"}, {"hidden", "已隐藏"}};
         for (String[] x : f) {
             TextView t = Ui.text(this, x[1], 14, Ui.TEXT, false);
@@ -127,7 +127,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         // 筛选项多，窄屏手机可以左右滑动
         android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
-        tabScroll.setBackgroundColor(Color.WHITE);
+        tabScroll.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
         tabScroll.addView(tabBar);
         page.addView(tabScroll);
         page.addView(Ui.divider(this));
@@ -226,7 +226,10 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 hiddenItems.add(it);
             }
         }
-        String sort = getSharedPreferences("player", MODE_PRIVATE).getString("librarySort", "oldest");
+        SharedPreferences pp = getSharedPreferences("player", MODE_PRIVATE);
+        // 默认按文件名（第1集、第2集…）；以前的版本默认是“最新下载的在最下面”，升级时改成按文件名一次
+        if (!pp.getBoolean("sortNameV2", false)) pp.edit().putBoolean("sortNameV2", true).putString("librarySort", "name").apply();
+        String sort = pp.getString("librarySort", "name");
         sortItems(all, sort);
         sortItems(hiddenItems, sort);
         render();
