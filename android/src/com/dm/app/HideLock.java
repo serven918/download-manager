@@ -42,7 +42,53 @@ final class HideLock {
         return pw != null && sha(salt + ":" + pw).equals(sp(c).getString("hash", null));
     }
 
-    static boolean isAdmin(String pw) { return pw != null && sha("dm-hide:" + pw.trim()).equals(ADMIN_HASH); }
+    /** 改过的管理密码单独保存（清除隐藏密码时不受影响）；没改过就用默认的 */
+    private static SharedPreferences adm(Context c) { return c.getSharedPreferences("hideAdmin", Context.MODE_PRIVATE); }
+
+    static boolean adminChanged(Context c) { return adm(c).contains("hash"); }
+
+    static boolean isAdmin(Context c, String pw) {
+        if (pw == null) return false;
+        String p = pw.trim();
+        if (adminChanged(c)) return sha(adm(c).getString("salt", "") + ":" + p).equals(adm(c).getString("hash", null));
+        return sha("dm-hide:" + p).equals(ADMIN_HASH);
+    }
+
+    private static void setAdmin(Context c, String pw) {
+        byte[] r = new byte[16];
+        new SecureRandom().nextBytes(r);
+        StringBuilder salt = new StringBuilder();
+        for (byte x : r) salt.append(String.format("%02x", x));
+        adm(c).edit().putString("salt", salt.toString()).putString("hash", sha(salt + ":" + pw.trim())).apply();
+    }
+
+    /** 修改管理密码：先输现在的管理密码，再输两遍新的 */
+    static void changeAdmin(Activity a, Runnable done) {
+        LinearLayout b = box(a);
+        EditText e0 = pwField(a, "现在的管理密码");
+        EditText e1 = pwField(a, "新的管理密码（至少 6 位）");
+        EditText e2 = pwField(a, "再输一次");
+        b.addView(e0);
+        b.addView(e1);
+        b.addView(e2);
+        b.addView(Ui.text(a, "管理密码用来在忘记隐藏密码时清除它。请记好新的管理密码：忘了就只能卸载重装才能重置。", 12, Ui.MUTED, false));
+        AlertDialog d = new AlertDialog.Builder(a).setTitle("修改管理密码").setView(b)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", null).create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String p1 = e1.getText().toString().trim(), p2 = e2.getText().toString().trim();
+            if (!isAdmin(a, e0.getText().toString())) { e0.setText(""); e0.setError("现在的管理密码不对"); return; }
+            if (p1.length() < 6) { e1.setError("至少 6 位"); return; }
+            if (!p1.equals(p2)) { e2.setText(""); e2.setError("两次输入的不一样"); return; }
+            setAdmin(a, p1);
+            com.dm.core.DmLog.w("管理密码已修改");
+            d.dismiss();
+            Toast.makeText(a, "管理密码已修改，请记好新密码", Toast.LENGTH_LONG).show();
+            if (done != null) done.run();
+        }));
+        showKeyboard(d);
+        d.show();
+    }
 
     static void set(Context c, String pw) {
         byte[] r = new byte[16];
@@ -102,7 +148,7 @@ final class HideLock {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确定", null).create();
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (!isAdmin(e.getText().toString())) { e.setText(""); e.setError("管理密码不对"); return; }
+            if (!isAdmin(a, e.getText().toString())) { e.setText(""); e.setError("管理密码不对"); return; }
             d.dismiss();
             clear(a);
             Toast.makeText(a, "已清除隐藏密码，请设置新密码", Toast.LENGTH_LONG).show();

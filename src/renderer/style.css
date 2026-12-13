@@ -284,8 +284,15 @@ body.addwin { display: block; overflow: auto; background: var(--panel); user-sel
 .marquee { position: absolute; display: none; z-index: 2; pointer-events: none; border: 1px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 2px; }
 
-#toast { position: fixed; left: 50%; bottom: 46px; transform: translate(-50%, 20px); max-width: 70%; padding: 10px 16px; border-radius: 8px; background: rgba(30, 34, 44, .92); color: #fff; font-size: 13px; opacity: 0; pointer-events: none; transition: .2s; z-index: 1000; }
+/* 提示：显示在最上面，盖在“关于”等窗口上面（用 popover 放到最顶层） */
+#toast { position: fixed; inset: auto; margin: 0; left: 50%; top: 44px; transform: translate(-50%, -12px); max-width: 70%; padding: 10px 16px; border: 0; border-radius: 8px; background: rgba(30, 34, 44, .92); color: #fff; font-size: 13px; opacity: 0; pointer-events: none; transition: .2s; z-index: 1000; overflow: visible; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+.share-big { display: flex; align-items: center; gap: 12px; width: 100%; margin: 4px 0 6px; padding: 12px 16px; border: 0; border-radius: 12px; background: linear-gradient(135deg, #458fff, #4d38db); color: #fff; text-align: left; cursor: pointer; box-shadow: 0 6px 18px rgba(77, 56, 219, .25); }
+.share-big:hover { filter: brightness(1.06); }
+.share-big svg { width: 26px; height: 26px; stroke: #fff; }
+.share-big b { display: block; font-size: 15px; }
+.share-big small { display: block; opacity: .85; font-size: 12px; }
+body.theme-soft .share-big { background: linear-gradient(135deg, #6bb5a6, #3d8a7e); box-shadow: 0 6px 18px rgba(61, 138, 126, .25); }
 
 /* ===== 1.14 美化 ===== */
 /* 进度条：渐变色、下载中有流动光效 */
@@ -406,3 +413,19 @@ body.theme-soft ::-webkit-scrollbar-track { background: transparent; }
 body.theme-soft .tb:not(.primary) { padding: 0 9px; }
 body.theme-soft #search { flex-basis: 150px; width: 150px; }
 @media (max-width: 1160px) { body.theme-soft .tb:not(.primary) { padding: 0 6px; } }
+
+/* 关于（和 DM-player 一样）：图标、名字、版本居中，下面一行一行 */
+.about-top { text-align: center; padding: 6px 0 12px; }
+.about-top img { width: 72px; height: 72px; }
+.about-top h2 { margin: 8px 0 4px; font-size: 19px; }
+.about-top .ver-pill { display: inline-block; margin: 4px 0; padding: 2px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+.about-top p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.7; }
+.about-rows { margin-top: 10px; border-top: 1px solid var(--line); }
+.about-row { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
+.about-row .grow { flex: 1; min-width: 0; }
+.about-row small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.about-row small.err { color: var(--err); }
+.about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; margin: 12px 0 4px; }
+.about-links button { border: 0; background: none; color: var(--accent); font-size: 12.5px; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+.about-links button:hover { background: var(--accent-soft); }
+.about-note { text-align: center; font-size: 11.5px; margin: 6px 0 0; }

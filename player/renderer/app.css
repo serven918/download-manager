@@ -126,7 +126,7 @@ webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 .btn:hover { background: #f6f7f8; }
 .btn.primary { border: 0; color: #fff; background: linear-gradient(90deg, var(--accent), var(--accent2)); box-shadow: 0 2px 8px rgba(124, 92, 255, .35); }
 .btn.primary:hover { filter: brightness(1.06); }
-#toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 100; max-width: 70%; padding: 10px 18px; border-radius: 10px; background: rgba(32, 33, 36, .92); color: #fff; font-size: 13px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); }
+#toast { position: fixed; left: 50%; top: 88px; transform: translateX(-50%); z-index: 1000; max-width: 70%; padding: 10px 18px; border-radius: 10px; background: rgba(32, 33, 36, .92); color: #fff; font-size: 13px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); }
 #modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(0, 0, 0, .35); }
 .modal-box { width: 420px; max-width: 92vw; padding: 20px 22px 16px; border-radius: 14px; background: #fff; box-shadow: 0 20px 50px rgba(0, 0, 0, .3); }
 .modal-box h3 { margin: 0 0 14px; font-size: 16px; }
@@ -157,6 +157,12 @@ webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 .about-card .logo { width: 72px; height: 72px; }
 .about-card h3 { margin: 10px 0 4px; font-size: 20px; }
 .about-card .ver-pill { display: inline-block; margin: 8px 0 4px; padding: 3px 12px; border-radius: 12px; background: rgba(124, 92, 255, .12); color: #5b3fd6; font-size: 12px; font-weight: 600; }
+.about-card .share-big { display: flex; align-items: center; gap: 12px; width: 100%; margin: 14px 0 0; padding: 12px 16px; border: 0; border-radius: 12px; background: linear-gradient(135deg, #8b5cf6, #ec4899); color: #fff; text-align: left; cursor: pointer; box-shadow: 0 6px 18px rgba(139, 92, 246, .3); font: inherit; }
+.about-card .share-big:hover { filter: brightness(1.06); }
+.about-card .share-big svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 1.8; flex: none; }
+.about-card .share-big b { display: block; font-size: 15px; }
+.about-card .share-big small { display: block; opacity: .85; font-size: 12px; }
+body.theme-soft .about-card .share-big { background: linear-gradient(135deg, #6bb5a6, #3d8a7e); box-shadow: 0 6px 18px rgba(61, 138, 126, .25); }
 .about-card .intro { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .about-card .about-rows { margin-top: 16px; border-top: 1px solid var(--line); text-align: left; }
 .about-card .about-row { display: flex; align-items: center; gap: 10px; padding: 12px 2px; border-bottom: 1px solid var(--line); }
@@ -246,6 +252,11 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 #plSelBar button:hover { background: rgba(255, 255, 255, .26); }
 #plSelBar button.danger { background: #e5484d; }
 #plSelBar button.danger:hover { background: #f2555a; }
+.pli .ck { flex: none; width: 16px; height: 16px; margin-right: 6px; border: 1.5px solid rgba(255, 255, 255, .35); border-radius: 4px; cursor: pointer; display: grid; place-items: center; }
+.pli .ck:hover { border-color: rgba(255, 255, 255, .7); }
+.pli.sel .ck { background: #7c5cff; border-color: #7c5cff; }
+.pli.sel .ck::after { content: ''; width: 8px; height: 4px; margin-top: -2px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg); }
+#plSelBar button { padding: 4px 7px; }
 #plSelBar button:disabled { opacity: .4; cursor: default; background: rgba(255, 255, 255, .1); }
 #plSelBar.none { background: rgba(255, 255, 255, .05); color: #a3a3b5; }
 

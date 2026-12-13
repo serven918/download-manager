@@ -1,7 +1,7 @@
 {
   "name": "dm-player",
   "productName": "DM-player",
-  "version": "1.24.1",
+  "version": "1.25.0",
   "description": "DM-player（DM 播放器）：全能视频播放器 + 仿 Chrome 浏览器，DM 下载器的姊妹软件",
   "main": "main.js",
   "author": "serven918",

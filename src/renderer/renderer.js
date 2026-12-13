@@ -945,8 +945,10 @@ api.onUpdateFailed((m) => {
 // 不打断操作的提示条（几秒后自动消失）
 function toast(text) {
   let el = document.getElementById('toast');
-  if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('popover', 'manual'); document.body.appendChild(el); }
   el.textContent = text;
+  // 放到最顶层：“关于”这类窗口打开时也看得见
+  try { if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); } catch (_) { /* 不支持 popover 时照常显示 */ }
   el.classList.add('show');
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.remove('show'), 4000);

@@ -106,8 +106,9 @@
         <span class="grow"></span>
         <button class="ib small" id="plAdd" title="添加文件">＋</button>
         <button class="ib small" id="plMore" title="更多">⋯</button>
+        <button class="ib small" id="plHide" title="隐藏播放列表（Ctrl+L；点右下角的列表按钮再显示）">»</button>
       </div>
-      <div id="plSelBar" hidden><b id="plSelN"></b><span class="grow"></span><button id="plSelAll">全选</button><button id="plSelRemove">移除</button><button id="plSelTrash" class="danger">删除文件</button><button id="plSelNone">取消</button></div>
+      <div id="plSelBar" hidden><b id="plSelN"></b><span class="grow"></span><button id="plSelAll">全选</button><button id="plSelInvert" title="选中的变成不选，没选的变成选中">反选</button><button id="plSelRemove">移除</button><button id="plSelTrash" class="danger">删除文件</button><button id="plSelNone">取消</button></div>
       <input id="plSearch" placeholder="搜索播放列表">
       <div id="plItems"></div>
     </aside>

@@ -400,6 +400,17 @@ app.whenReady().then(async () => {
     await sleep(600);
     const s0b = await js(`({ cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, sel: document.querySelectorAll('#plItems .pli.sel').length })`);
     check(s0b.cur === '第02集.ts' && s0b.sel === 0, `点序号时手抖了一下：照样播放“${s0b.cur}”，没有选中任何项`);
+    // 点左边的勾选框：只选中这一项，不播放；反选
+    const curBefore = await js(`document.querySelector('#plItems .pli.cur .m div')?.textContent`);
+    await js(`document.querySelectorAll('#plItems .pli')[0].querySelector('.ck').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    await sleep(300);
+    const plCk = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, n: document.getElementById('plSelN').textContent, rm: !document.getElementById('plSelRemove').disabled })`);
+    await js(`document.getElementById('plSelInvert').click()`);
+    await sleep(200);
+    const inv = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, total: document.querySelectorAll('#plItems .pli').length, first: document.querySelectorAll('#plItems .pli')[0].classList.contains('sel') })`);
+    check(plCk.sel === 1 && plCk.cur === curBefore && plCk.n === '已选 1 个' && plCk.rm && inv.sel === inv.total - 1 && !inv.first, `点勾选框：只选中这一项（“${plCk.n}”，不会切换播放）；“反选”后选中 ${inv.sel}/${inv.total} 个`);
+    await shot('p-checkbox.png');
+    await js(`document.getElementById('plSelNone').click()`);
     // 右键单个项目：只弹菜单，不进入“已选”
     await js(`setTimeout(() => window.__mnuClosed = 1, 0); document.querySelectorAll('#plItems .pli')[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))`);
     await sleep(700);
@@ -430,6 +441,14 @@ app.whenReady().then(async () => {
     await sleep(200);
     const s2 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, mq: window.__mq })`);
     check(s2.mq === 1 && s2.sel === before, `在列表空白处按下拖动圈选：拖出方框，选中 ${s2.sel}/${before} 个`);
+    // 隐藏播放列表，点右下角的列表按钮再显示
+    await js(`document.getElementById('plHide').click()`);
+    await sleep(300);
+    const hid = await js(`document.getElementById('playlist').classList.contains('hide')`);
+    await js(`document.getElementById('cList').click()`);
+    await sleep(300);
+    const shown = await js(`!document.getElementById('playlist').classList.contains('hide')`);
+    check(hid && shown, '播放列表右上角“»”：一键隐藏；点右下角的列表按钮再显示');
     // 只留下中间两个，按 Delete 移除
     await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[1].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); })()`);
     await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
@@ -581,6 +600,13 @@ app.whenReady().then(async () => {
     await sleep(400);
     const shareP = require('electron').clipboard.readText();
     check(/DM-player/.test(shareP) && /github\.com\/serven918\/download-manager\/tree\/main\/release/.test(shareP), `关于 → 分享软件：复制了介绍和下载地址`);
+    // 分享：在“关于”最显眼的位置（简介下面的大按钮）；点了提示显示在最上面，不被“关于”挡住
+    const shareTop = await js(`(() => { const b = document.querySelector('#updBox .share-big'), rows = document.querySelector('#updBox .about-rows'); return !!b && b.getBoundingClientRect().bottom <= rows.getBoundingClientRect().top + 1; })()`);
+    await js(`document.querySelector('#updBox [data-a=share]').click()`);
+    await sleep(400);
+    const tst = await js(`(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { text: t.textContent, hidden: t.hidden, y: Math.round(r.top), onTop: t.contains(top) }; })()`);
+    check(shareTop && !tst.hidden && tst.onTop && tst.y < 150 && /已复制/.test(tst.text), `关于：分享是最上面的大按钮；点了提示“${tst.text}”显示在最上面（离顶部 ${tst.y} 像素），没被挡住`);
+    await shot('p-about-share.png');
     await js(`document.querySelector('#updBox [data-a=log]').click()`);
     await sleep(800);
     const logF = path.join(require('electron').app.getPath('downloads'), 'DM-player日志.txt');

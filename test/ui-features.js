@@ -562,6 +562,16 @@ app.whenReady().then(async () => {
   await js(`window.idw.setSettings({ autoStart: false })`);
   await sleep(300);
   check(asBox.has && asBox.checked === false && asOn === true && global.__autoStart === false, `设置里有“${asBox.label.slice(0, 12)}…”开关（默认关）；打开 / 关闭会写入 / 移除系统开机启动项`);
+  // 关于：和 DM-player 一样的样式；分享是最显眼的大按钮，点了提示显示在最上面，不被“关于”挡住
+  await js(`document.getElementById('btnAbout').click()`);
+  await sleep(400);
+  const abx = await js(`(() => { const d = document.getElementById('aboutDialog'), b = document.getElementById('btnShare'), rows = d.querySelector('.about-rows'); return { open: d.open, top: !!d.querySelector('.about-top img') && /^v\\d/.test(document.getElementById('aboutVer').textContent), shareFirst: b.getBoundingClientRect().bottom <= rows.getBoundingClientRect().top + 1, big: b.classList.contains('share-big') }; })()`);
+  await js(`document.getElementById('btnShare').click()`);
+  await sleep(500);
+  const abTst = await js(`(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(); return { text: t.textContent, y: Math.round(r.top), top: t.matches(':popover-open'), show: t.classList.contains('show') }; })()`);
+  check(abx.open && abx.top && abx.shareFirst && abx.big && abTst.top && abTst.show && abTst.y < 120 && /已复制/.test(abTst.text), `关于：和 DM-player 一样居中显示图标和版本，分享是最上面的大按钮；点了提示“${abTst.text}”显示在最上面（离顶部 ${abTst.y} 像素），盖在“关于”上面`);
+  await shot(win, 'm-about.png');
+  await js(`document.getElementById('aboutDialog').close()`);
   // 导出日志
   const logF = await js(`window.idw.exportLog()`);
   const logT = fs.existsSync(logF) ? fs.readFileSync(logF, 'utf8') : '';

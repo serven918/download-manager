@@ -309,6 +309,7 @@ const player = (() => {
   $('#wUrl').onclick = () => askUrl();
   $('#plAdd').onclick = () => openDialog(null, false);
   $('#plMore').onclick = plMenu;
+  $('#plHide').onclick = () => { togglePlaylist(); toast('播放列表已隐藏，点右下角的列表按钮（或 Ctrl+L）再显示'); };
   $('#plSearch').oninput = renderList;
 
   async function openDialog(kind, play = true) {
@@ -611,6 +612,7 @@ const player = (() => {
   $('#plSelRemove').onclick = () => removeMany([...sel], false);
   $('#plSelTrash').onclick = () => removeMany([...sel], true);
   $('#plSelAll').onclick = () => { list.forEach((x, k) => { if (visible(k)) sel.add(x.url); }); paintSel(); };
+  $('#plSelInvert').onclick = () => { list.forEach((x, k) => { if (!visible(k)) return; if (sel.has(x.url)) sel.delete(x.url); else sel.add(x.url); }); paintSel(); };
   $('#plSelNone').onclick = () => { sel.clear(); paintSel(); };
   // 圈选：在列表空白处或序号上按住鼠标拖
   (() => {
@@ -683,8 +685,12 @@ const player = (() => {
       d.className = 'pli' + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
       d.dataset.i = i;
       const pos = store.get('pos.' + it.url, 0), dur = store.get('dur.' + it.url, 0);
-      d.innerHTML = `<span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : i + 1}</span><div class="m"><div title="${esc(it.name)}">${esc(it.name)}</div><small>${it.remote ? '网络视频' : fmtSize(it.size)}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
-      d.onclick = (e) => selClick(i, e); // 单击播放，Ctrl 逐个多选，Shift 连选
+      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : i + 1}</span><div class="m"><div title="${esc(it.name)}">${esc(it.name)}</div><small>${it.remote ? '网络视频' : fmtSize(it.size)}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
+      d.onclick = (e) => {
+        // 点左边的勾选框：只选中 / 取消选中这一项，不播放
+        if (e.target.closest('.ck')) { if (sel.has(it.url)) sel.delete(it.url); else sel.add(it.url); anchor = i; paintSel(); return; }
+        selClick(i, e); // 单击播放，Ctrl 逐个多选，Shift 连选
+      };
       // 右键：在多选的项上 → 批量菜单；否则只弹这一项的菜单，不进入“已选”
       d.oncontextmenu = (e) => { e.preventDefault(); if (!sel.has(it.url)) { sel.clear(); paintSel(); } itemMenu(i); };
       d.draggable = true;

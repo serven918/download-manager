@@ -34,6 +34,15 @@ public final class AboutActivity extends Activity {
         Button upBtn = Ui.button(this, "检查更新", true);
         upBtn.setOnClickListener(v -> Actions.checkUpdate(this, upState));
         rowView(card, "检查更新", upState, upBtn);
+        // 分享：关于里最显眼的位置
+        Button share = Ui.button(this, "分享 DM 给朋友（微信、QQ 等）", true);
+        share.setOnClickListener(v -> {
+            String text = "Download Manager（DM）：多线程下载器，网页里的视频、文件一键下载，自带浏览器和播放器。\n"
+                    + "安卓版、电脑版、DM-player 都可以在这里下载：\nhttps://github.com/serven918/download-manager/tree/main/release";
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "推荐 Download Manager（DM）");
+            startActivity(Intent.createChooser(send, "分享 DM"));
+        });
+        card.addView(share, Ui.margins(Ui.lp(-1, Ui.dp(this, 48)), this, 0, 8, 0, 4));
 
         card = section(box, "主题与外观");
         String[][] themes = {{"classic", "经典", "蓝色顶栏、白色卡片"}, {"soft", "清新", "灰绿底色、大圆角卡片、悬浮底栏"}};
@@ -84,14 +93,6 @@ public final class AboutActivity extends Activity {
         row(card, "隐私政策", "DM 不收集、不上传你的任何数据", null, 0, help("legal.html", "隐私政策", "privacy"));
         row(card, "侵权投诉指引", null, null, 0, help("legal.html", "侵权投诉指引", "complaint"));
         row(card, "客服中心", null, null, 0, help("legal.html", "客服中心", "service"));
-
-        card = section(box, "分享");
-        row(card, "分享软件", "把 DM 推荐给朋友（微信、QQ 等）", null, 0, v -> {
-            String text = "Download Manager（DM）：多线程下载器，网页里的视频、文件一键下载，自带浏览器和播放器。\n"
-                    + "安卓版、电脑版、DM-player 都可以在这里下载：\nhttps://github.com/serven918/download-manager/tree/main/release";
-            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "推荐 Download Manager（DM）");
-            startActivity(Intent.createChooser(send, "分享 DM"));
-        });
 
         card = section(box, "遇到问题");
         row(card, "导出日志", "记录了下载、删除等操作和出错，只存在手机上；发给开发者方便查原因", null, 0, v -> exportLog());

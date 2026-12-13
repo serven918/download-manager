@@ -300,9 +300,9 @@ async function showAbout() {
   box.innerHTML = `<div class="upd-card about-card"><img class="logo" src="assets/icon.png" alt="">
     <h3>DM-player</h3><div class="ver-pill">v${esc(v)}</div>
     <p class="intro">视频播放器 + 浏览器。DM（Download Manager）的姊妹软件，<br>网页里的视频可以直接播放、交给 DM 多线程下载。</p>
+    <button class="share-big" data-a="share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span><b>分享 DM-player 给朋友</b><small>复制介绍和下载地址，粘贴到微信、QQ 发出去</small></span></button>
     <div class="about-rows">
       <div class="about-row"><div class="grow">检查更新<span class="sub updmsg">打开软件时会自动检查，也可以立即检查</span></div><button class="btn primary" data-a="update">检查更新</button></div>
-      <div class="about-row"><div class="grow">分享软件<span class="sub">复制介绍和下载地址，粘贴到微信、QQ 发给朋友</span></div><button class="btn" data-a="share">分享</button></div>
       <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
       <div class="about-row"><div class="grow">开发者<span class="sub">serven918</span></div></div>
     </div>
