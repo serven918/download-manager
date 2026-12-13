@@ -272,7 +272,7 @@ function showUpdate(r, forced) {
     }
   };
 }
-/** 关于 DM-player（播放器主页面右上角）：版本、简介、检查更新 */
+/** 关于 DM-player（标题栏右边，最小化按钮左边）：版本、简介、检查更新 */
 async function showAbout() {
   let box = $('#updBox');
   if (!box) { box = document.createElement('div'); box.id = 'updBox'; document.body.appendChild(box); }
@@ -302,7 +302,7 @@ async function showAbout() {
     showUpdate(r, false);
   };
 }
-$('#wAbout').onclick = (e) => { e.stopPropagation(); showAbout(); };
+$('#tbAbout').onclick = () => showAbout();
 
 let updDone = false;
 window.dmp.onUpdateProgress((p) => {

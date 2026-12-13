@@ -133,6 +133,7 @@
         <label class="field small">同时下载任务数<input id="sConcurrent" type="number" min="1" max="10"></label>
         <label class="field small">全局限速 KB/s<input id="sLimit" type="number" min="0" placeholder="0 = 不限"></label>
       </div>
+      <label class="check"><input type="checkbox" id="sAutoStart"> 开机时自动启动 DM（在后台运行，只显示在右下角托盘里，不弹出窗口）</label>
       <label class="check"><input type="checkbox" id="sNotify"> 下载完成时弹出通知</label>
       <label class="check"><input type="checkbox" id="sShutdownAlways"> 下载全部完成后自动关闭电脑（每次都生效；关机前有 60 秒倒计时，可以取消）</label>
       <p class="muted small-note">只想这一次下载完关机？点主界面工具栏上的“完成后关机”即可。</p>

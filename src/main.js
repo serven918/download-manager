@@ -972,6 +972,18 @@ function migrateFromIDW() {
   }
 }
 
+/** 开机启动：写进系统的开机启动项；开机启动时带 --hidden，只在托盘里，不弹窗口 */
+let lastAutoStart = null;
+function applyAutoStart(on) {
+  on = !!on;
+  if (on === lastAutoStart) return;
+  lastAutoStart = on;
+  log.w('开机启动：' + (on ? '打开' : '关闭'));
+  if (process.env.IDW_TEST) { global.__autoStart = on; return; }
+  if (!app.isPackaged) return; // 开发时不改系统设置
+  try { app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args: ['--hidden'] }); } catch (e) { log.w('设置开机启动失败', e); }
+}
+
 app.whenReady().then(() => {
   log.init(app, 'DM');
   migrateFromIDW();
@@ -987,8 +999,10 @@ app.whenReady().then(() => {
     if (win && !win.isDestroyed()) win.webContents.send('tasks:update', list);
     if (floatVisible()) floatWin.webContents.send('tasks:update', list);
   });
+  applyAutoStart(manager.settings.autoStart);
   let lastFloatMode = manager.settings.floatMode;
   manager.on('settings', (s) => {
+    applyAutoStart(s.autoStart);
     if (s.floatMode === lastFloatMode) return; // 只在悬浮窗模式改变时处理
     lastFloatMode = s.floatMode;
     if (s.floatMode === 'never') hideFloat();

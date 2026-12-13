@@ -523,13 +523,12 @@ app.whenReady().then(async () => {
     await js(`openSpecial('dm://settings')`);
     await sleep(400);
     check(!(await js(`!!document.querySelector('.page.active [data-act=update]')`)), '设置里不再有“关于 / 检查更新”');
-    await js(`activate(tabs[0])`);
-    await sleep(300);
-    const wa = await js(`(() => { const b = document.getElementById('wAbout'); const r = b.getBoundingClientRect(); return { show: r.width > 0 && getComputedStyle(document.getElementById('welcome')).display !== 'none', text: b.textContent.trim() }; })()`);
-    await js(`document.getElementById('wAbout').click()`);
+    const wa = await js(`(() => { const b = document.getElementById('tbAbout'); const r = b.getBoundingClientRect(); const o = navigator.windowControlsOverlay && navigator.windowControlsOverlay.getTitlebarAreaRect(); const ctrl = o && o.width ? Math.round(o.x + o.width) : innerWidth - 140; return { gap: Math.round(ctrl - r.right), w: r.width, text: b.textContent.trim(), inTitle: !!b.closest('#titlebar') }; })()`);
+    check(wa.inTitle && wa.w > 0 && wa.gap >= 0 && wa.gap <= 12, `“关于”在标签栏右边、紧挨着最小化按钮左边（离窗口按钮 ${wa.gap} 像素，不压住）`);
+    await js(`document.getElementById('tbAbout').click()`);
     await sleep(400);
     const ab = await js(`({ title: document.querySelector('#updBox h3')?.textContent, ver: document.querySelector('#updBox .ver-pill')?.textContent })`);
-    check(wa.text === '关于' && ab.title === 'DM-player' && /^v\d/.test(ab.ver || ''), `播放器主页面右上角“关于”：打开后显示 ${ab.title} ${ab.ver}`);
+    check(wa.text === '关于' && ab.title === 'DM-player' && /^v\d/.test(ab.ver || ''), `点“关于”：打开后显示 ${ab.title} ${ab.ver}`);
     await shot('p-about.png');
     await js(`document.querySelector('#updBox [data-a=log]').click()`);
     await sleep(800);

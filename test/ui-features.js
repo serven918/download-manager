@@ -489,6 +489,14 @@ app.whenReady().then(async () => {
   check(fw.isVisible() && fAfter.mini && fAfter.w === 56 && fAfter.h === 56, `关掉 DM 后悬浮窗还是小圆图标（${fAfter.w}×${fAfter.h}），不会变成扁椭圆`);
   await shot(fw, 'f-float-after-close.png');
 
+  // 开机启动开关
+  const asBox = await js(`(() => { const b = document.getElementById('sAutoStart'); return { has: !!b, checked: b && b.checked, label: b && b.parentElement.textContent.trim() }; })()`);
+  await js(`window.idw.setSettings({ autoStart: true })`);
+  await sleep(300);
+  const asOn = global.__autoStart;
+  await js(`window.idw.setSettings({ autoStart: false })`);
+  await sleep(300);
+  check(asBox.has && asBox.checked === false && asOn === true && global.__autoStart === false, `设置里有“${asBox.label.slice(0, 12)}…”开关（默认关）；打开 / 关闭会写入 / 移除系统开机启动项`);
   // 导出日志
   const logF = await js(`window.idw.exportLog()`);
   const logT = fs.existsSync(logF) ? fs.readFileSync(logF, 'utf8') : '';

@@ -585,6 +585,7 @@ function openSettings() {
   $('#sThreads').value = s.threads;
   $('#sConcurrent').value = s.maxConcurrent;
   $('#sLimit').value = s.speedLimitKB || '';
+  $('#sAutoStart').checked = !!s.autoStart;
   $('#sNotify').checked = s.notifyOnComplete;
   $('#sShutdownAlways').checked = !!s.shutdownAlways;
   $('#sAllowExt').checked = !!s.allowExtChange;
@@ -622,6 +623,7 @@ $('#settingsForm').addEventListener('submit', async () => {
     threads: Number($('#sThreads').value),
     maxConcurrent: Number($('#sConcurrent').value),
     speedLimitKB: Number($('#sLimit').value) || 0,
+    autoStart: $('#sAutoStart').checked,
     notifyOnComplete: $('#sNotify').checked,
     shutdownAlways: $('#sShutdownAlways').checked,
     allowExtChange: $('#sAllowExt').checked,

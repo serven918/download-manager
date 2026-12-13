@@ -21,6 +21,7 @@ const DEFAULT_SETTINGS = {
   clipboardSmart: true,
   silentBrowserAdd: false,
   notifyOnComplete: true,
+  autoStart: false, // 开机时自动启动（在托盘里，不弹窗口）
   shutdownAlways: false, // 每次下载全部完成后自动关机
   deleteFilesDefault: false,
   allowExtChange: false,

@@ -575,7 +575,7 @@ function renderSettings(el) {
     ${row('清除浏览数据', 'Cookie、缓存、历史记录', '<button class="btn" data-act="clear">清除…</button>')}
     ${row('不屏蔽广告的网站', (settings.adAllow || []).join('、') || '没有', '<button class="btn" data-act="allow">管理…</button>')}
   </div>
-  <p class="muted" style="text-align:center;margin:18px 0 0;font-size:12px">版本和检查更新在播放器主页面右上角的“关于”里</p></div>`;
+  <p class="muted" style="text-align:center;margin:18px 0 0;font-size:12px">版本、检查更新和导出日志在窗口右上角的“关于”里（最小化按钮左边）</p></div>`;
   $$('[data-k]', el).forEach((i) => {
     i.onchange = () => {
       const k = i.dataset.k;
