@@ -592,8 +592,10 @@ public final class PlayerActivity extends Activity {
                         gesture = 1;
                         seekBase = video.getCurrentPosition();
                         seekTarget = seekBase;
-                        // 滑动时先暂停：边播边跳会让解码器忙不过来，画面卡顿
-                        resumeAfterSeek = video.isPlaying();
+                        // 默认：视频照常播放，只显示要跳到的时间，松手再跳（不卡）
+                        // 设置里打开“滑动时预览画面”：先暂停，边滑边看画面
+                        seekPreview = prefs.getBoolean("seekPreview", false);
+                        resumeAfterSeek = seekPreview && video.isPlaying();
                         if (resumeAfterSeek) video.pause();
                         lastX = e.getX();
                         lastMoveAt = System.currentTimeMillis();
@@ -636,7 +638,7 @@ public final class PlayerActivity extends Activity {
                     hint.setVisibility(View.VISIBLE);
                     if (dur > 0) { seek.setProgress((int) ((long) seekTarget * 1000 / dur)); timeCur.setText(fmt(seekTarget)); }
                     // 边滑边看：上一次跳转完成了才跳下一次（不排队），最快每 150 毫秒一次
-                    if (now - lastLiveSeek > 150 && (!seekBusy || now - lastLiveSeek > 1500) && Math.abs(seekTarget - lastLiveTarget) > 300) {
+                    if (seekPreview && now - lastLiveSeek > 150 && (!seekBusy || now - lastLiveSeek > 1500) && Math.abs(seekTarget - lastLiveTarget) > 300) {
                         lastLiveSeek = now;
                         lastLiveTarget = seekTarget;
                         seekBusy = true;
@@ -680,6 +682,7 @@ public final class PlayerActivity extends Activity {
     private int lastLiveTarget = -1;
     private volatile boolean seekBusy;     // 上一次跳转还没完成
     private boolean resumeAfterSeek;       // 滑动前在播放，松手后继续播放
+    private boolean seekPreview;           // 滑动时预览画面（设置里打开）
 
     /** 滑动时的快速定位（跳到最近的关键帧，画面马上更新） */
     private void quickSeek(int ms) {
