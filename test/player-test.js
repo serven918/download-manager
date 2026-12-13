@@ -349,6 +349,38 @@ app.whenReady().then(async () => {
     await shot('b-dd-downloads.png');
     await js(`closeDropdown()`);
 
+    // 15b. 全部下载：按列表从上到下依次下载，文件名 DM1、DM2…
+    await js(`document.getElementById('btnSniff').click()`);
+    await sleep(300);
+    const rowsExt = await js(`[...document.querySelectorAll('#dropdown .dd-media .dd-u')].map(x => x.textContent.split(' ')[0].toLowerCase())`);
+    const hasAll = await js(`!!document.querySelector('#dropdown [data-all=dl]') && !!document.querySelector('#dropdown [data-all=dm]')`);
+    await shot('b-dd-media-all.png');
+    const dlsBefore = await js(`__dmpPanels.dls.size`);
+    await js(`document.querySelector('#dropdown [data-all=dl]').click()`);
+    await sleep(300);
+    const askT = await js(`document.getElementById('mTitle').textContent`);
+    await js(`(() => { const i = document.querySelector('#mBody input'); i.value = 'DM'; document.getElementById('mOk').click(); })()`);
+    let both = false, allDl = [];
+    for (let i = 0; i < 200; i++) {
+      await sleep(50);
+      allDl = await js(`[...__dmpPanels.dls.values()].slice(${dlsBefore}).map(d => ({ name: d.name, state: d.state, file: d.file || '' }))`);
+      if (allDl.filter((d) => d.state === 'running').length > 1) both = true;
+      if (allDl.length >= rowsExt.length && allDl.every((d) => d.state !== 'running')) break;
+    }
+    const want = rowsExt.map((e, i) => `DM${i + 1}.${e === 'm3u8' ? 'ts' : e}`);
+    const got = allDl.map((d) => path.basename(d.file));
+    check(hasAll && /全部下载/.test(askT) && JSON.stringify(got) === JSON.stringify(want) && want.every((f) => fs.existsSync(path.join(dlDir, f))) && !both,
+      `“全部下载”：按列表从上到下依次下载（下完一个再下一个），文件名 ${got.join('、')}`);
+    const dmBefore = toDM.length;
+    await js(`document.getElementById('btnSniff').click()`);
+    await sleep(300);
+    await js(`document.querySelector('#dropdown [data-all=dm]').click()`);
+    await sleep(300);
+    await js(`(() => { const i = document.querySelector('#mBody input'); i.value = 'DM'; document.getElementById('mOk').click(); })()`);
+    for (let i = 0; i < 20 && toDM.length < dmBefore + rowsExt.length; i++) await sleep(250);
+    const dmNames = toDM.slice(dmBefore).map((x) => x.filename);
+    check(JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM${i + 1}.${e === 'm3u8' ? 'mp4' : e}`)), `“全部交给 DM”：按顺序交给 DM，文件名 ${dmNames.join('、')}`);
+
     // 16. 浮在网页上的“下载 APP”推广被隐藏
     const appad = await js(`document.querySelector('.page.active webview').executeJavaScript("getComputedStyle(document.getElementById('appad')).display")`);
     check(appad === 'none', `网页右下角浮动的“下载 APP”推广被屏蔽（display: ${appad}）`);

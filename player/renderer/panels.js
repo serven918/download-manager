@@ -148,9 +148,11 @@ async function downloadWithDM(t, s, i) {
 $('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => {
   const t = active;
   const list = t && isWeb(t) ? [...t.sniffed].reverse() : [];
-  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span></div><div class="dd-list media"></div>
+  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
+    ${list.length > 1 ? '<button class="btn small" data-all="dl" title="按列表从上到下依次下载，文件名自动编号">全部下载</button><button class="btn small" data-all="dm" title="按列表顺序交给 DM 多线程下载，文件名自动编号">全部交给 DM</button>' : ''}</div><div class="dd-list media"></div>
     <div class="dd-foot muted small">“下载”由 DM-player 直接保存；“DM 下载”交给 DM 多线程下载（DM 没开会自动打开）</div>`;
   const el = $('.dd-list', box);
+  box.querySelectorAll('[data-all]').forEach((b) => { b.onclick = () => { closeDropdown(); downloadAll(t, list, b.dataset.all === 'dm'); }; });
   if (!list.length) {
     el.innerHTML = '<div class="dd-empty">这个网页还没有检测到视频或音频。<br>在网页里点播放后，这里会自动出现。</div>';
     return;
@@ -176,11 +178,45 @@ $('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => {
   });
 }, 460);
 
+/**
+ * 全部下载：按列表从上到下依次下载，文件名“名字1、名字2、名字3…”（单个下载时就叫“名字”）。
+ * toDM = true 时按顺序交给 DM；否则 DM-player 自己下载，下完一个再下一个。
+ */
+async function downloadAll(t, list, toDM) {
+  const def = pageTitle(t) || '视频';
+  const r = await ask(toDM ? `全部交给 DM（${list.length} 个）` : `全部下载（${list.length} 个）`,
+    [{ key: 'name', label: `文件名：按列表从上到下依次是“名字1、名字2、名字3…”`, value: def }], '开始下载');
+  if (!r) return;
+  const base = (r.name || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
+  const items = list.map((s, i) => { const m = mediaInfo(s); return { s, m, name: `${base}${i + 1}.${m.hls ? 'mp4' : m.ext}` }; });
+  if (toDM) {
+    let ok = 0;
+    for (const it of items) {
+      if (await window.dmp.sendToDM({ url: it.s.url, referer: it.s.referer || t.url, filename: it.name, kind: it.m.hls ? 'hls' : 'file' })) ok++;
+      else break;
+    }
+    if (ok === items.length) return toast(`已按顺序交给 DM：${base}1 ~ ${base}${items.length}`, 3500);
+    toast(`没能连上 DM（已交 ${ok} 个），剩下的改用 DM-player 自己下载`, 3500);
+    items.splice(0, ok);
+  } else toast(`开始依次下载 ${items.length} 个：${base}1 ~ ${base}${list.length}`, 3500);
+  for (const it of items) {
+    const id = await window.dmp.mediaDownload({ url: it.s.url, referer: it.s.referer || t.url, name: it.name, isHls: it.m.hls });
+    await waitDl(id); // 下完（或失败、取消）再下一个
+  }
+}
+const dlWaiters = new Map();
+function waitDl(id) {
+  const d = dls.get(id);
+  if (d && d.state && d.state !== 'running') return Promise.resolve(d.state);
+  return new Promise((resolve) => dlWaiters.set(id, resolve));
+}
+
 // ================= 下载 =================
 const dls = new Map(); // id -> 下载状态
 window.dmp.onMediaDl((d) => {
   const old = dls.get(d.id) || {};
   dls.set(d.id, { ...old, ...d });
+  if (d.state && d.state !== 'running' && dlWaiters.has(d.id)) { dlWaiters.get(d.id)(d.state); dlWaiters.delete(d.id); }
   if (d.state === 'done' && old.state !== 'done') toast(`下载完成：${d.name}`, 3500);
   if (d.state === 'error') toast(`下载失败：${d.error}`, 4000);
   updateDlButton();
@@ -314,7 +350,7 @@ window.dmp.onUpdateProgress((p) => {
 });
 // 打开软件时发现新版本：提醒并更新（和 DM 一样，需要先更新才能继续用）
 window.dmp.onUpdateAvailable((r) => showUpdate(r, true));
-window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, showAbout, openDM, mediaInfo, get updInfo() { return updInfo; } };
+window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, showAbout, downloadAll, openDM, mediaInfo, get updInfo() { return updInfo; } };
 void NTP;
 
 // ================= 扩展程序 =================

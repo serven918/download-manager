@@ -257,6 +257,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 @keyframes ddin { from { opacity: 0; transform: translateY(-6px); } }
 .dd-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; font-size: 14px; }
 .dd-head .grow, .dd-foot .grow { flex: 1; }
+.dd-head .btn.small { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 13px; }
 .dd-search { margin: 0 12px 8px; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: #f1f3f4; outline: 0; font-size: 13px; user-select: text; }
 .dd-search:focus { background: #fff; box-shadow: 0 0 0 2px #c6dafc; }
 .dd-list { flex: 1; overflow: auto; padding: 0 6px 6px; }
