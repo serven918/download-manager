@@ -70,6 +70,7 @@ public final class BrowserActivity extends Activity {
         WebView web;
         String title = "新窗口";
         String url = HOME;
+        volatile boolean atHome;   // 正在显示 DM 主页（有的手机加载主页时不报告网址变化，不能只看 url）
         String pending;            // 恢复的窗口：切换到它时才加载
         Bitmap thumb;              // 窗口列表里的缩略图
         float speed = 1f;          // 网页视频倍速
@@ -287,6 +288,8 @@ public final class BrowserActivity extends Activity {
             @Override
             public void onPageStarted(WebView v, String u, Bitmap icon) {
                 if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); } t.blocked = 0; }
+                if (u.startsWith("http") || u.startsWith("file")) t.atHome = false; // 打开了真正的网页
+                else if (t.atHome && !isHome(u)) u = HOME;
                 t.url = u;
                 if (isHome(u)) t.title = "主页";
                 if (t == cur) {
@@ -298,6 +301,7 @@ public final class BrowserActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String u) {
+                if (t.atHome && !u.startsWith("http")) u = HOME; // 主页（data 网址）
                 t.url = u;
                 if (!isHome(u)) {
                     if (prefs.getBoolean("videoGesture", true)) {
@@ -319,6 +323,8 @@ public final class BrowserActivity extends Activity {
             public void doUpdateVisitedHistory(WebView v, String u, boolean isReload) {
                 // 网页不刷新整页就换了网址（例如选集、切换标签）：地址栏、书签星标、窗口名一起更新
                 if (u == null || u.equals(t.url) || isHome(u)) return;
+                if (t.atHome && !u.startsWith("http")) return;
+                if (u.startsWith("http")) t.atHome = false;
                 t.url = u;
                 String title = v.getTitle();
                 if (title != null && !title.isEmpty() && !title.startsWith("http")) t.title = title;
@@ -602,7 +608,10 @@ public final class BrowserActivity extends Activity {
     }
 
     // ================= 地址栏、书签星标 =================
-    private static boolean isHome(String u) { return u == null || u.startsWith(HOME) || u.startsWith("about:blank"); }
+    /** 这个窗口正在显示 DM 主页 */
+    private static boolean onHome(Tab t) { return t.atHome || isHome(t.url); }
+
+    private static boolean isHome(String u) { return u == null || u.startsWith(HOME) || u.startsWith("about:blank") || u.startsWith("data:text/html"); }
 
     private void refreshBar() {
         if (cur == null) return;
@@ -679,16 +688,16 @@ public final class BrowserActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void editSite(int i) { h.post(() -> { if (t == cur && isHome(t.url)) siteActions(i); }); }
+        public void editSite(int i) { h.post(() -> { if (t == cur && onHome(t)) siteActions(i); }); }
 
         @JavascriptInterface
-        public void editSites() { h.post(() -> { if (t == cur && isHome(t.url)) manageSites(); }); }
+        public void editSites() { h.post(() -> { if (t == cur && onHome(t)) manageSites(); }); }
 
         @JavascriptInterface
-        public void addSite() { h.post(() -> { if (t == cur && isHome(t.url)) addSite(); }); }
+        public void addSite() { h.post(() -> { if (t == cur && onHome(t)) addSite(); }); }
 
         @JavascriptInterface
-        public void editBookmarks() { h.post(() -> { if (t == cur && isHome(t.url)) manageBookmarks(); }); }
+        public void editBookmarks() { h.post(() -> { if (t == cur && onHome(t)) manageBookmarks(); }); }
     }
 
     // ================= 广告拦截 =================
@@ -984,6 +993,7 @@ public final class BrowserActivity extends Activity {
         final List<Map<String, Object>> cand = new ArrayList<>();
         for (Map<String, Object> m : bm) if (!have.contains(String.valueOf(m.get("url")))) cand.add(m);
         if (cand.isEmpty()) {
+            Toast.makeText(this, bm.isEmpty() ? "还没有书签（网页里点地址栏的 ☆ 收藏），先手动输入网址" : "书签里的网站都已经在主页上了，可以手动输入网址", Toast.LENGTH_LONG).show();
             editPair("添加网站", "", "https://", (n, u) -> { l.add(item(n.isEmpty() ? u : n, u)); saveList("sites", l); afterListChange(); });
             return;
         }
@@ -1103,6 +1113,11 @@ public final class BrowserActivity extends Activity {
         t.url = HOME;
         t.title = "主页";
         synchronized (t.sniffed) { t.sniffed.clear(); }
+        // 先记下“在主页”，地址栏也马上清掉上一个网站的网址
+        t.atHome = true;
+        t.url = HOME;
+        t.title = "主页";
+        if (t == cur) refreshBar();
         t.web.loadDataWithBaseURL(HOME, sb.toString(), "text/html", "utf-8", null);
         if (t == cur) refreshBar();
     }
