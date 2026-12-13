@@ -82,6 +82,11 @@ public final class PrefsActivity extends Activity {
         toggle(c, "屏蔽广告", "拦截广告、弹窗广告、跟踪统计，隐藏广告位", "adblock", true);
         Set<String> allow = p.getStringSet("adAllow", new HashSet<String>());
         action(c, "不屏蔽广告的网站", allow.isEmpty() ? "没有" : allow.size() + " 个：" + join(allow), this::manageAllow);
+        List<com.dm.core.ExtRules.Set> ers = com.dm.core.ExtRules.list();
+        int erOn = 0, erCount = 0;
+        for (com.dm.core.ExtRules.Set s : ers) if (s.enabled) { erOn++; erCount += s.count; }
+        action(c, "广告拦截扩展（AdGuard 等）", ers.isEmpty() ? "导入电脑上用的广告拦截扩展（.crx），用它的拦截规则去广告"
+                : erOn + " 个已启用，共 " + erCount + " 条拦截规则", this::manageExtRules);
         toggle(c, "拦截网页自动弹出的新窗口", "只有你点了链接才打开新窗口", "blockPopups", true);
         choice(c, "网页要打开其他应用时", "例如网页里的“打开 App”", "openApps", "ask",
                 new String[]{"ask", "never"}, new String[]{"先问我", "一律不打开"});
@@ -287,6 +292,65 @@ public final class PrefsActivity extends Activity {
     private int loadCount(String key) {
         Object o = com.dm.core.Json.parse(p.getString(key, "[]"));
         return o instanceof List ? ((List<?>) o).size() : 0;
+    }
+
+    // ---------- 广告拦截扩展：只用扩展里的拦截规则（安卓网页组件不能运行 Chrome 扩展） ----------
+    private static final int PICK_CRX = 7301;
+
+    private void manageExtRules() {
+        final List<com.dm.core.ExtRules.Set> l = com.dm.core.ExtRules.list();
+        String[] items = new String[l.size()];
+        for (int i = 0; i < items.length; i++) {
+            com.dm.core.ExtRules.Set s = l.get(i);
+            items[i] = (s.enabled ? "✓ " : "○ ") + s.name + (s.version.isEmpty() ? "" : " v" + s.version) + " · " + s.count + " 条规则" + (s.enabled ? "" : "（已关闭）");
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("广告拦截扩展")
+                .setNeutralButton("导入 .crx / .zip…", (d, w) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                    try { startActivityForResult(i, PICK_CRX); } catch (Exception e) { toast("打不开文件选择"); }
+                })
+                .setPositiveButton("关闭", null);
+        if (items.length == 0) {
+            b.setMessage("手机上的网页组件不能运行 Chrome 扩展，但可以导入广告拦截扩展（例如 AdGuard）里的拦截规则，由 DM 浏览器按规则拦广告。\n\n"
+                    + "怎么获得扩展文件：在 DM 浏览器里打开 crxsoso.com，搜索扩展后下载 .crx，DM 会问你是否导入；也可以把电脑上的 .crx 传到手机，再点下面的“导入”。");
+        } else {
+            b.setItems(items, (d, w) -> {
+                com.dm.core.ExtRules.Set s = l.get(w);
+                new AlertDialog.Builder(this).setTitle(s.name)
+                        .setItems(new String[]{s.enabled ? "关闭（暂时不用它的规则）" : "打开", "删除"}, (d2, w2) -> {
+                            if (w2 == 0) com.dm.core.ExtRules.setEnabled(s.id, !s.enabled);
+                            else com.dm.core.ExtRules.remove(s.id);
+                            toast(w2 == 0 ? (s.enabled ? "已关闭" : "已打开") : "已删除");
+                            render();
+                        }).show();
+            });
+        }
+        b.show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK_CRX || res != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri uri = data.getData();
+        toast("正在导入…");
+        new Thread(() -> {
+            String msg;
+            try {
+                java.io.File f = new java.io.File(getCacheDir(), "import-ext.crx");
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                    byte[] buf = new byte[65536];
+                    for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                }
+                com.dm.core.ExtRules.Set s = com.dm.core.ExtRules.importFile(f);
+                f.delete();
+                msg = "已导入“" + s.name + "”：" + s.count + " 条拦截规则，打开网页就生效";
+            } catch (Throwable e) {
+                msg = "导入失败：" + e.getMessage();
+            }
+            final String m = msg;
+            runOnUiThread(() -> { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); render(); });
+        }).start();
     }
 
     private void manageAllow() {

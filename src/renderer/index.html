@@ -26,6 +26,12 @@
   <symbol id="i-sweep" viewBox="0 0 24 24"><path d="M4 20l7-7M9 11l4 4M13 7l4 4-6 6-4-4z"/></symbol>
 </svg>
 
+<div id="titlebar">
+  <img src="../assets/icon.png" alt=""><span>Download Manager</span>
+  <div class="grow"></div>
+  <!-- 关于：在最小化按钮左边（和 DM-player 一样） -->
+  <button class="tb-about" id="btnAbout" title="关于 DM：版本、检查更新、导出日志、用户协议、隐私政策……"><svg><use href="#i-info"/></svg>关于</button>
+</div>
 <header class="toolbar">
   <div class="brand" title="Download Manager"><img src="../assets/icon.png" alt=""><span>DM</span></div>
   <button class="tb primary" id="btnAdd" title="新建任务 (Ctrl+N)"><svg><use href="#i-add"/></svg><span>新建任务</span></button>
@@ -41,7 +47,6 @@
   <div class="grow"></div>
   <input id="search" type="search" placeholder="搜索文件名">
   <button class="tb" id="btnSettings" title="设置"><svg><use href="#i-gear"/></svg><span>设置</span></button>
-  <button class="tb" id="btnAbout" title="关于 DM：版本、检查更新、用户协议、隐私政策……"><svg><use href="#i-info"/></svg><span>关于</span></button>
 </header>
 
 <div class="main">
@@ -50,6 +55,7 @@
     <button class="filter" data-filter="active"><svg><use href="#i-down"/></svg>正在下载<b id="cnt-active">0</b></button>
     <button class="filter" data-filter="unfinished"><svg><use href="#i-clock"/></svg>未完成<b id="cnt-unfinished">0</b></button>
     <button class="filter" data-filter="done"><svg><use href="#i-check"/></svg>已完成<b id="cnt-done">0</b></button>
+    <button class="filter" data-filter="trash" title="删除过的任务：可以重新下载；在这里再删除就永久删除"><svg><use href="#i-trash"/></svg>已删除<b id="cnt-trash">0</b></button>
     <div class="side-title">分类</div>
     <button class="filter" data-filter="cat:video">视频<b id="cnt-video">0</b></button>
     <button class="filter" data-filter="cat:audio">音乐<b id="cnt-audio">0</b></button>
@@ -68,7 +74,7 @@
       <table id="list">
         <thead><tr>
           <th class="c-name">文件名</th><th class="c-size">大小</th><th class="c-prog">进度</th>
-          <th class="c-speed">速度</th><th class="c-eta">剩余时间</th><th class="c-state">状态</th><th class="c-date">添加时间</th>
+          <th class="c-speed">速度</th><th class="c-eta">剩余时间</th><th class="c-state">状态</th><th class="c-date" id="thDate">添加时间</th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -340,7 +346,7 @@
   <form method="dialog">
     <h2>删除任务</h2>
     <p id="delText"></p>
-    <label class="check"><input type="checkbox" id="delFiles"> 同时删除已下载完成的文件</label>
+    <label class="check" id="delFilesRow"><input type="checkbox" id="delFiles"> 同时删除已下载完成的文件</label>
     <div class="actions">
       <button type="button" class="btn" id="delCancel">取消</button>
       <button type="submit" class="btn danger" id="delOk">删除</button>

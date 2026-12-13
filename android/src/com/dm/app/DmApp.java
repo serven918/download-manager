@@ -33,6 +33,8 @@ public final class DmApp extends Application {
             if (prev != null) prev.uncaughtException(th, ex);
         });
         Ui.loadTheme(this); // 经典 / 清新 风格
+        // 导入的广告拦截扩展规则（规则多时读取要几百毫秒，放到后台）
+        new Thread(() -> com.dm.core.ExtRules.init(new java.io.File(getFilesDir(), "extrules")), "dm-extrules").start();
         // 清新风格：每个界面打开时叠加清新主题（弹窗、开关、勾选框跟着换颜色）
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) {

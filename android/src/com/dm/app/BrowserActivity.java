@@ -341,6 +341,14 @@ public final class BrowserActivity extends Activity {
                     t.blocked++;
                     return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                 }
+                // 导入的广告拦截扩展（例如 AdGuard）的拦截规则
+                if (!r.isForMainFrame() && adBlockOn(t.url) && u.startsWith("http")) {
+                    String accept = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Accept") : null;
+                    if (com.dm.core.ExtRules.shouldBlock(u, t.url, com.dm.core.ExtRules.guessType(u, accept, false))) {
+                        t.blocked++;
+                        return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                }
                 if (prefs.getBoolean("sniff", true) && u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
                     synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, ref != null ? ref : t.url); }
@@ -402,7 +410,11 @@ public final class BrowserActivity extends Activity {
                         .setCancelable(false).show();
             }
         });
-        web.setDownloadListener((u, ua, disposition, mime, length) -> sendToDm(u, URLUtil.guessFileName(u, disposition, mime), t.url));
+        web.setDownloadListener((u, ua, disposition, mime, length) -> {
+            String fn = URLUtil.guessFileName(u, disposition, mime);
+            if (fn.toLowerCase(Locale.ROOT).endsWith(".crx") || "application/x-chrome-extension".equalsIgnoreCase(mime)) { offerImportCrx(u, fn, t.url); return; }
+            sendToDm(u, fn, t.url);
+        });
         web.setOnLongClickListener(v -> onLongPress(t));
         if (url != null) {
             if (isHome(url)) showHome(t); else web.loadUrl(url);
@@ -740,6 +752,36 @@ public final class BrowserActivity extends Activity {
         String title = cur.web.getTitle();
         if (title != null && !title.isEmpty() && PlayerActivity.isMedia(filename != null ? filename : url.replaceAll("[?#].*$", ""))) i.putExtra(Intent.EXTRA_SUBJECT, cleanTitle(title));
         startActivity(i);
+    }
+
+    /** 网页里下载 Chrome 扩展（例如在 crxsoso.com）：问是否导入它的广告拦截规则 */
+    private void offerImportCrx(String url, String fn, String page) {
+        new AlertDialog.Builder(this).setTitle("导入扩展的拦截规则？")
+                .setMessage("“" + fn + "”是 Chrome 扩展。手机上的网页组件不能运行扩展，但广告拦截类扩展（例如 AdGuard）里的拦截规则可以导入，由 DM 浏览器按规则拦广告。")
+                .setNegativeButton("取消", null)
+                .setNeutralButton("当普通文件下载", (d, w) -> sendToDm(url, fn, page))
+                .setPositiveButton("导入", (d, w) -> {
+                    Toast.makeText(this, "正在下载并导入…", Toast.LENGTH_SHORT).show();
+                    new Thread(() -> {
+                        String msg;
+                        java.io.File f = new java.io.File(getCacheDir(), "import-ext.crx");
+                        try {
+                            java.net.HttpURLConnection c = com.dm.core.Http.open(url, headersFor(url, page), null);
+                            try (java.io.InputStream in = c.getInputStream(); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                                byte[] buf = new byte[65536];
+                                for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                            }
+                            com.dm.core.ExtRules.Set s = com.dm.core.ExtRules.importFile(f);
+                            msg = "已导入“" + s.name + "”：" + s.count + " 条拦截规则，刷新网页就生效（浏览器设置 → 广告拦截扩展 里可以管理）";
+                        } catch (Throwable e) {
+                            com.dm.core.DmLog.e("导入扩展失败 " + fn, e);
+                            msg = "导入失败：" + e.getMessage();
+                        }
+                        f.delete();
+                        final String m = msg;
+                        runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+                    }).start();
+                }).show();
     }
 
     static String cleanTitle(String t) {

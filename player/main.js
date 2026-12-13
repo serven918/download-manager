@@ -235,6 +235,24 @@ async function sendToDM({ url, filename, referer, ses, kind }) {
   return false;
 }
 
+/** 一次交一批给 DM（“全部交给 DM”）：DM 按顺序全部加进下载列表。DM 没开就先打开 */
+async function sendBatchToDM({ items, referer }) {
+  const ses = session.fromPartition(PARTITION);
+  let cookies = '';
+  try { cookies = (await ses.cookies.get({ url: items[0].url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
+  const body = { items: items.map((x) => ({ url: x.url, filename: x.filename, kind: x.kind })), referrer: referer || '', cookies, userAgent: ses.getUserAgent(), source: 'video' };
+  const done = (how) => { log.w(`一次交给 DM ${items.length} 个${how}`, log.host(items[0].url), items[0].filename); return true; };
+  if (await postToDM(body)) return done('');
+  if (!(await launchDM(false))) { log.w('全部交给 DM 失败：打不开 DM'); return false; }
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    if (await postToDM(body)) return done('（先打开了 DM）');
+  }
+  log.w('全部交给 DM 失败：DM 打开后 15 秒内没有响应');
+  return false;
+}
+ipcMain.handle('send-batch-to-dm', (_e, o) => sendBatchToDM(o || {}));
+
 // ---------- 打开 DM 下载器 ----------
 function postShow() {
   return new Promise((resolve) => {

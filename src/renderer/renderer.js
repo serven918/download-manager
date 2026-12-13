@@ -5,6 +5,8 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
 let tasks = [];
+let trash = []; // 已删除的任务
+const inTrash = () => filter === 'trash';
 let settings = {};
 let filter = 'all';
 let query = '';
@@ -12,7 +14,7 @@ const selected = new Set();
 let anchorId = null;
 const rows = new Map();
 
-const STATE_TEXT = { queued: '排队中', downloading: '下载中', paused: '已暂停', done: '已完成', error: '出错' };
+const STATE_TEXT = { queued: '排队中', downloading: '下载中', paused: '已暂停', done: '已完成', error: '出错', deleted: '已删除' };
 const CATS = {
   video: 'mp4 mkv avi mov wmv flv webm m4v ts rmvb 3gp',
   audio: 'mp3 flac wav aac m4a ogg wma ape opus',
@@ -60,7 +62,7 @@ function fmtDate(ms) {
 
 function matches(t) {
   if (query && !t.filename.toLowerCase().includes(query)) return false;
-  if (filter === 'all') return true;
+  if (filter === 'all' || filter === 'trash') return true;
   if (filter === 'active') return t.state === 'downloading' || t.state === 'queued';
   if (filter === 'unfinished') return t.state !== 'done';
   if (filter === 'done') return t.state === 'done';
@@ -105,12 +107,18 @@ function updateRow(tr, t) {
   const st = tr.querySelector('.st');
   st.textContent = STATE_TEXT[t.state] || t.state;
   st.className = 'st ' + t.state;
-  tr.querySelector('.dt').textContent = fmtDate(t.createdAt);
+  tr.querySelector('.dt').textContent = fmtDate(t.state === 'deleted' ? t.deletedAt : t.createdAt);
+  if (t.state === 'deleted') {
+    tr.title = `${t.filename}\n删除于 ${fmtDate(t.deletedAt)} · 点“重新下载”可以重新下载`;
+    tr.querySelector('.bar i').style.width = '0%';
+    tr.querySelector('.bar em').textContent = '';
+  }
 }
 
 function render() {
   const tbody = $('#list tbody');
-  const visible = tasks.filter(matches);
+  const src = inTrash() ? trash : tasks;
+  const visible = src.filter(matches);
   const ids = new Set(visible.map((t) => t.id));
   for (const [id, tr] of rows) if (!ids.has(id)) { tr.remove(); rows.delete(id); }
   let prev = null;
@@ -122,7 +130,7 @@ function render() {
     if (expected !== tr) tbody.insertBefore(tr, expected);
     prev = tr;
   }
-  for (const id of [...selected]) if (!tasks.some((t) => t.id === id)) selected.delete(id);
+  for (const id of [...selected]) if (!src.some((t) => t.id === id)) selected.delete(id);
   $('#empty').classList.toggle('show', visible.length === 0);
 
   const count = (f) => tasks.filter(f).length;
@@ -130,6 +138,10 @@ function render() {
   $('#cnt-active').textContent = count((t) => t.state === 'downloading' || t.state === 'queued');
   $('#cnt-unfinished').textContent = count((t) => t.state !== 'done');
   $('#cnt-done').textContent = count((t) => t.state === 'done');
+  $('#cnt-trash').textContent = trash.length;
+  const ep = $('#empty').querySelectorAll('p');
+  ep[0].textContent = inTrash() ? '“已删除”是空的' : '还没有下载任务';
+  ep[1].textContent = inTrash() ? '删除的任务会放到这里，可以重新下载；在这里再删除就永久删除' : '点击“新建任务”，或复制一个下载链接，或在浏览器里点下载';
   for (const c of ['video', 'audio', 'archive', 'program', 'document']) $('#cnt-' + c).textContent = count((t) => catOf(t.filename) === c);
 
   const downloading = tasks.filter((t) => t.state === 'downloading');
@@ -143,11 +155,22 @@ function render() {
 }
 
 function selectedTasks() {
-  return tasks.filter((t) => selected.has(t.id));
+  return (inTrash() ? trash : tasks).filter((t) => selected.has(t.id));
 }
 
 function updateToolbar() {
   const sel = selectedTasks();
+  // 在“已删除”里：开始 → 重新下载，删除 → 永久删除，清除已完成 → 清空已删除
+  const tr = inTrash();
+  $('#btnStart span').textContent = tr ? '重新下载' : '开始';
+  $('#btnStart').title = tr ? '重新下载选中的任务（回到任务列表，从头开始下载）' : '开始';
+  $('#btnDelete span').textContent = tr ? '永久删除' : '删除';
+  $('#btnClear span').textContent = tr ? '清空已删除' : '清除已完成';
+  $('#btnPause').style.display = tr ? 'none' : ''; // .tb 是 flex，hidden 属性不起作用
+  const dth = $('#thDate');
+  if (dth) dth.textContent = tr ? '删除时间' : '添加时间';
+  if (tr) { $('#btnStart').disabled = sel.length === 0; $('#btnDelete').disabled = sel.length === 0; $('#btnClear').disabled = !trash.length; return; }
+  $('#btnClear').disabled = false;
   $('#btnStart').disabled = !sel.some((t) => t.state === 'paused' || t.state === 'error');
   $('#btnPause').disabled = !sel.some((t) => t.state === 'downloading' || t.state === 'queued');
   $('#btnDelete').disabled = sel.length === 0;
@@ -155,7 +178,7 @@ function updateToolbar() {
 
 // ---------- 详情：分段进度图 ----------
 function renderDetail() {
-  const t = tasks.find((x) => x.id === anchorId && selected.has(x.id)) || selectedTasks()[0];
+  const t = inTrash() ? null : (tasks.find((x) => x.id === anchorId && selected.has(x.id)) || selectedTasks()[0]);
   const cv = $('#segCanvas');
   const w = cv.clientWidth;
   const dpr = window.devicePixelRatio || 1;
@@ -237,7 +260,7 @@ $('#list tbody').addEventListener('mousedown', (e) => {
   const id = tr.dataset.id;
   if (e.button === 2 && selected.has(id)) return;
   if (e.shiftKey && anchorId) {
-    const vis = tasks.filter(matches).map((t) => t.id);
+    const vis = (inTrash() ? trash : tasks).filter(matches).map((t) => t.id);
     const [a, b] = [vis.indexOf(anchorId), vis.indexOf(id)].sort((x, y) => x - y);
     if (!e.ctrlKey) selected.clear();
     vis.slice(a, b + 1).forEach((x) => selected.add(x));
@@ -314,6 +337,7 @@ $('#tableWrap').addEventListener('mousedown', (e) => {
 $('#list tbody').addEventListener('dblclick', (e) => {
   const tr = e.target.closest('tr');
   if (!tr) return;
+  if (inTrash()) { restoreFromTrash([tr.dataset.id]); return; }
   const t = tasks.find((x) => x.id === tr.dataset.id);
   if (!t) return;
   if (t.state === 'done') api.openFile(t.id);
@@ -323,12 +347,18 @@ $('#list tbody').addEventListener('dblclick', (e) => {
 
 const ids = () => [...selected];
 $('#btnAdd').onclick = () => api.newTask();
-$('#btnStart').onclick = () => api.start(ids());
+$('#btnStart').onclick = () => (inTrash() ? restoreFromTrash(ids()) : api.start(ids()));
+async function restoreFromTrash(list) {
+  if (!list.length) return;
+  await api.trashRestore(list);
+  selected.clear();
+  toast(list.length === 1 ? '已重新开始下载，任务回到“全部任务”' : `已重新开始下载 ${list.length} 个任务，回到“全部任务”`);
+}
 $('#btnPause').onclick = () => api.pause(ids());
 $('#btnDelete').onclick = () => askDelete(ids());
 $('#btnStartAll').onclick = () => api.startAll();
 $('#btnPauseAll').onclick = () => api.pauseAll();
-$('#btnClear').onclick = () => askClearCompleted();
+$('#btnClear').onclick = () => (inTrash() ? askEmptyTrash() : askClearCompleted());
 $('#btnSettings').onclick = openSettings;
 $('#btnAbout').onclick = () => $('#aboutDialog').showModal(); // 主界面上的“关于 DM”
 document.querySelectorAll('[data-help]').forEach((b) => { b.onclick = () => api.help(b.dataset.help || undefined); }); // 设置 → 帮助
@@ -373,7 +403,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); api.newTask(); }
   else if (e.ctrlKey && e.key.toLowerCase() === 'a') {
     e.preventDefault();
-    tasks.filter(matches).forEach((t) => selected.add(t.id));
+    (inTrash() ? trash : tasks).filter(matches).forEach((t) => selected.add(t.id));
     render();
   }
 });
@@ -381,7 +411,7 @@ document.addEventListener('keydown', (e) => {
 // 右键菜单
 $('#list tbody').addEventListener('contextmenu', (e) => {
   e.preventDefault();
-  if (!selected.size) return;
+  if (!selected.size || inTrash()) return; // 已删除里用工具栏的“重新下载 / 永久删除”
   const sel = selectedTasks();
   const one = sel.length === 1 ? sel[0] : null;
   ctxMenu.querySelector('[data-act=open]').disabled = !(one && one.state === 'done');
@@ -424,25 +454,56 @@ function askClearCompleted() {
   const n = tasks.filter((t) => t.state === 'done').length;
   if (!n) return;
   clearMode = true;
+  trashMode = '';
+  $('#delFilesRow').hidden = false;
   $('#deleteDialog h2').textContent = '清除已完成';
   $('#delText').textContent = `从列表中清除 ${n} 个已完成的任务？`;
   $('#delFiles').checked = !!settings.deleteFilesDefault;
   $('#delOk').textContent = '清除';
   $('#deleteDialog').showModal();
 }
+let trashMode = ''; // 'purge' 永久删除选中 / 'empty' 清空已删除
+function askEmptyTrash() {
+  if (!trash.length) return;
+  trashMode = 'empty';
+  clearMode = false;
+  $('#deleteDialog h2').textContent = '清空已删除';
+  $('#delText').textContent = `永久删除“已删除”里的全部 ${trash.length} 个任务？删除后不能再重新下载（已下载的文件不受影响）。`;
+  $('#delFilesRow').hidden = true;
+  $('#delOk').textContent = '永久删除';
+  $('#deleteDialog').showModal();
+}
 function askDelete(list) {
   if (!list.length) return;
   clearMode = false;
+  trashMode = '';
+  $('#delFilesRow').hidden = false;
+  if (inTrash()) {
+    trashMode = 'purge';
+    pendingDelete = list;
+    $('#deleteDialog h2').textContent = '永久删除';
+    $('#delText').textContent = (list.length === 1 ? `永久删除“${trash.find((t) => t.id === list[0])?.filename}”？` : `永久删除选中的 ${list.length} 个任务？`) + '删除后不能再重新下载（已下载的文件不受影响）。';
+    $('#delFilesRow').hidden = true;
+    $('#delOk').textContent = '永久删除';
+    $('#deleteDialog').showModal();
+    return;
+  }
   $('#deleteDialog h2').textContent = '删除任务';
   $('#delOk').textContent = '删除';
   pendingDelete = list;
   const n = list.length;
-  $('#delText').textContent = n === 1 ? `确定删除“${tasks.find((t) => t.id === list[0])?.filename}”？` : `确定删除选中的 ${n} 个任务？`;
+  $('#delText').textContent = (n === 1 ? `确定删除“${tasks.find((t) => t.id === list[0])?.filename}”？` : `确定删除选中的 ${n} 个任务？`) + '删除后可以在左边“已删除”里重新下载。';
   $('#delFiles').checked = !!settings.deleteFilesDefault; // 记住上次的选择
   $('#deleteDialog').showModal();
 }
 $('#delCancel').onclick = () => $('#deleteDialog').close();
 $('#deleteDialog form').addEventListener('submit', async () => {
+  if (trashMode) {
+    if (trashMode === 'empty') api.trashEmpty(); else api.trashPurge(pendingDelete);
+    trashMode = '';
+    selected.clear();
+    return;
+  }
   const del = $('#delFiles').checked;
   if (clearMode) api.clearCompleted(del);
   else api.remove(pendingDelete, del);
@@ -640,8 +701,18 @@ $('#settingsForm').addEventListener('submit', async () => {
 });
 
 /** 界面风格：经典 / 清新（选了马上生效，不用重启） */
-function applyTheme() { document.body.classList.toggle('theme-soft', settings.theme === 'soft'); }
-$('#sTheme').addEventListener('change', (e) => document.body.classList.toggle('theme-soft', e.target.value === 'soft')); // 选的时候先预览
+function applyTheme() { document.body.classList.toggle('theme-soft', settings.theme === 'soft'); syncOverlay(); }
+$('#sTheme').addEventListener('change', (e) => { document.body.classList.toggle('theme-soft', e.target.value === 'soft'); syncOverlay(); }); // 选的时候先预览
+/** 右上角系统按钮（最小化、最大化、关闭）的底色和图标颜色跟着标题栏 */
+function syncOverlay() {
+  const hex = (c) => { const m = String(c).match(/\d+(\.\d+)?/g); return m && m.length >= 3 ? '#' + m.slice(0, 3).map((x) => Math.round(+x).toString(16).padStart(2, '0')).join('') : null; };
+  const tb = getComputedStyle($('#titlebar'));
+  const transparent = /rgba\(.*,\s*0\)|transparent/.test(tb.backgroundColor);
+  const color = transparent ? '#e6eeec' : hex(tb.backgroundColor);
+  const symbolColor = hex(getComputedStyle(document.body).color);
+  if (color && symbolColor && api.setOverlay) api.setOverlay({ color, symbolColor });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncOverlay);
 
 function renderStatus() {
   $('#sbLimit').textContent = settings.speedLimitKB ? `限速 ${fmtBytes(settings.speedLimitKB * 1024)}/s` : '';
@@ -651,6 +722,8 @@ function renderStatus() {
 
 // ---------- 启动 ----------
 api.onUpdate((list) => { tasks = list; render(); updProgress(list); });
+api.onTrash((list) => { trash = list; render(); });
+api.trashList().then((l) => { trash = l; render(); });
 window.addEventListener('resize', renderDetail);
 (async () => {
   const ver = await api.version();

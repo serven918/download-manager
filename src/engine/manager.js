@@ -42,6 +42,7 @@ class Manager extends EventEmitter {
     super();
     this.dataDir = dataDir;
     this.tasksFile = path.join(dataDir, 'tasks.json');
+    this.trashFile = path.join(dataDir, 'trash.json'); // 已删除的任务（可以重新下载；在“已删除”里再删就永久删除）
     this.settingsFile = path.join(dataDir, 'settings.json');
     fs.mkdirSync(dataDir, { recursive: true });
 
@@ -72,6 +73,8 @@ class Manager extends EventEmitter {
     }
 
     this.tasks = this.readJson(this.tasksFile, []);
+    this.trash = this.readJson(this.trashFile, []);
+    if (!Array.isArray(this.trash)) this.trash = [];
     for (const t of this.tasks) {
       if (t.state === 'downloading') t.state = 'queued';
       t.speed = 0;
@@ -240,10 +243,64 @@ class Manager extends EventEmitter {
         try { fs.unlinkSync(path.join(t.dir, t.filename)); } catch (_) { /* ignore */ }
       }
       this.tasks = this.tasks.filter((x) => x.id !== id);
+      this.toTrash(t);
     }
     this.dirty = true;
     this.save(true);
+    this.saveTrash();
     this.emitUpdate();
+  }
+
+  // ---------- 已删除 ----------
+  /** 删除的任务放进“已删除”（只留重新下载需要的信息，最多 500 个） */
+  toTrash(t) {
+    const keep = { id: t.id, url: t.url, dir: t.dir, filename: t.filename, kind: t.kind || 'file', headers: t.headers, threads: t.threads,
+      size: t.size > 0 ? t.size : t.sizeHint || -1, wasState: t.state, createdAt: t.createdAt, deletedAt: Date.now() };
+    if (t.dash && t.dash.urls) keep.dash = { urls: t.dash.urls };
+    this.trash = [keep, ...this.trash.filter((x) => x.id !== t.id)].slice(0, 500);
+  }
+  saveTrash() {
+    try { this.writeJson(this.trashFile, this.trash); } catch (_) { /* ignore */ }
+    this.emit('trash', this.trashSnapshot());
+  }
+  trashSnapshot() {
+    return this.trash.map((x) => ({ id: x.id, url: x.url, dir: x.dir, filename: x.filename, kind: x.kind, size: x.size, downloaded: 0,
+      state: 'deleted', wasState: x.wasState, createdAt: x.createdAt, deletedAt: x.deletedAt, speed: 0, eta: -1 }));
+  }
+  /** 从“已删除”里重新下载：回到任务列表，从头开始下载（同名文件还在时自动改名） */
+  restoreFromTrash(ids) {
+    ids = [].concat(ids);
+    const back = [];
+    for (const id of ids) {
+      const x = this.trash.find((y) => y.id === id);
+      if (!x) continue;
+      this.trash = this.trash.filter((y) => y.id !== id);
+      const t = { id: this.tasks.some((y) => y.id === x.id) ? crypto.randomUUID() : x.id, url: x.url, dir: x.dir, filename: x.filename, kind: x.kind, headers: x.headers, threads: x.threads,
+        state: 'queued', segments: [], downloaded: 0, error: '', createdAt: Date.now(), completedAt: 0, speed: 0, eta: -1 };
+      if (x.dash) t.dash = x.dash;
+      if (fs.existsSync(path.join(t.dir, t.filename))) t.filename = uniqueFilename(t.dir, t.filename, this.reservedPaths(t));
+      this.tasks.unshift(t);
+      back.push(t.id);
+      this.emit('log', `从已删除里重新下载 [${t.id}] ${t.filename}`, t);
+    }
+    this.dirty = true;
+    this.save(true);
+    this.saveTrash();
+    this.pump();
+    this.emitUpdate();
+    return back;
+  }
+  /** 在“已删除”里再删：永久删除（只删记录，已下载的文件不动） */
+  purgeTrash(ids) {
+    const set = new Set([].concat(ids));
+    this.trash = this.trash.filter((x) => !set.has(x.id));
+    this.emit('log', `永久删除 ${set.size} 个已删除的任务`);
+    this.saveTrash();
+  }
+  emptyTrash() {
+    this.emit('log', `清空已删除（${this.trash.length} 个）`);
+    this.trash = [];
+    this.saveTrash();
   }
 
   // 重命名：已完成的改磁盘上的文件；没完成的连临时文件一起改
@@ -342,9 +399,11 @@ class Manager extends EventEmitter {
         try { fs.unlinkSync(path.join(t.dir, t.filename)); } catch (_) { /* 已被移走 */ }
       }
     }
+    for (const t of this.tasks) if (t.state === 'done') this.toTrash(t);
     this.tasks = this.tasks.filter((t) => t.state !== 'done');
     this.dirty = true;
     this.save(true);
+    this.saveTrash();
     this.emitUpdate();
   }
 

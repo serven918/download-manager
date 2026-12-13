@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "DM 下载助手（Download Manager）",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "description": "把浏览器下载交给 Download Manager（DM）多线程加速；嗅探网页视频，一键下载",
   "icons": {
     "16": "icons/icon16.png",

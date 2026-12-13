@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('dmp', {
   extPopup: call('ext-popup'),
   extAction: call('ext-action'),
   exportLog: call('export-log'),
+  sendBatchToDM: call('send-batch-to-dm'),
   onExtChanged: on('ext-changed'),
   mediaDownload: call('media-download'),
   mediaCancel: call('media-cancel'),

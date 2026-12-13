@@ -51,6 +51,16 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .grow { flex: 1; }
 button { font: inherit; color: inherit; }
 
+/* 自绘标题栏：拖动窗口、双击最大化；右边留出系统按钮的位置 */
+#titlebar { flex: none; height: 34px; display: flex; align-items: center; gap: 8px; padding-left: 12px; background: var(--panel); -webkit-app-region: drag; }
+#titlebar img { width: 16px; height: 16px; }
+#titlebar span { color: var(--muted); font-size: 12px; }
+.tb-about { -webkit-app-region: no-drag; flex-shrink: 0; white-space: nowrap; display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 12px 0 9px; border: 0; border-radius: 13px; background: none; color: var(--text); font-size: 12.5px; cursor: pointer;
+  margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 140px)) + 6px); }
+.tb-about:hover { background: var(--row-hover); }
+.tb-about svg { width: 16px; height: 16px; }
+body.theme-soft #titlebar { background: transparent; }
+
 /* 工具栏 */
 .toolbar {
   display: flex; align-items: center; gap: 2px;

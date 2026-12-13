@@ -6,6 +6,11 @@ const invoke = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
 
 contextBridge.exposeInMainWorld('idw', {
   list: invoke('tasks:list'),
+  trashList: invoke('trash:list'),
+  trashRestore: invoke('trash:restore'),
+  trashPurge: invoke('trash:purge'),
+  trashEmpty: invoke('trash:empty'),
+  onTrash: (fn) => ipcRenderer.on('trash:update', (_e, list) => fn(list)),
   add: invoke('tasks:add'),
   start: invoke('tasks:start'),
   pause: invoke('tasks:pause'),
@@ -26,6 +31,7 @@ contextBridge.exposeInMainWorld('idw', {
   copy: invoke('clipboard:write'),
   version: invoke('app:version'),
   exportLog: invoke('app:exportLog'),
+  setOverlay: invoke('app:setOverlay'),
   newTask: invoke('app:newTask'),
   fitWindow: (h) => ipcRenderer.send('win:fit', h),
   help: invoke('app:help'),

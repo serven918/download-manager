@@ -42,6 +42,9 @@ function createWindow() {
     icon: ICON,
     backgroundColor: '#f5f6f8',
     autoHideMenuBar: true,
+    // 自绘标题栏（和 DM-player 一样）：右上角系统按钮左边放“关于”
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#ffffff', symbolColor: '#1d2129', height: 34 },
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -734,6 +737,25 @@ function startExtensionServer() {
       req.on('end', () => {
         try {
           const d = JSON.parse(body);
+          // 一次交一批（DM-player 的“全部交给 DM”）：每个带编好号的文件名，按顺序直接加进下载列表
+          if (Array.isArray(d.items)) {
+            const headers = {};
+            if (d.referrer) headers.Referer = d.referrer;
+            if (d.cookies) headers.Cookie = d.cookies;
+            if (d.userAgent) headers['User-Agent'] = d.userAgent;
+            const items = d.items.filter((x) => x && /^https?:\/\//i.test(x.url || '')).slice(0, 500);
+            if (!items.length) throw new Error('bad url');
+            for (const x of items) {
+              const kind = x.kind === 'hls' ? 'hls' : undefined;
+              const t = manager.add({ url: x.url, filename: String(x.filename || '').slice(0, 200) || undefined, headers, kind });
+              log.w(`一次交来一批：新建任务 [${t.id}] ${t.filename} 网站=${log.host(t.url)}`);
+            }
+            showWindow();
+            notify('已添加下载', `${items.length} 个文件，按顺序下载`);
+            res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, added: items.length }));
+            return;
+          }
           const urls = (Array.isArray(d.urls) ? d.urls : [d.url]).filter((u) => /^https?:\/\//i.test(u || '')).slice(0, 2000);
           if (!urls.length) throw new Error('bad url');
           const headers = {};
@@ -815,6 +837,11 @@ async function askOpenCompleted(task) {
 // ---------- IPC ----------
 function registerIpc() {
   ipcMain.handle('tasks:list', () => manager.snapshot());
+  // 已删除：重新下载、永久删除、清空
+  ipcMain.handle('trash:list', () => manager.trashSnapshot());
+  ipcMain.handle('trash:restore', (_e, ids) => manager.restoreFromTrash(ids));
+  ipcMain.handle('trash:purge', (_e, ids) => manager.purgeTrash(ids));
+  ipcMain.handle('trash:empty', () => manager.emptyTrash());
   ipcMain.handle('app:newTask', () => openAddWindow({ urls: [] }));
   // 窗口按内容调整高度（不同电脑字体、缩放不同，固定高度会被截断）
   ipcMain.on('win:fit', (e, contentHeight) => {
@@ -906,6 +933,12 @@ function registerIpc() {
   ipcMain.handle('shutdown:now', () => doShutdown());
   ipcMain.handle('shutdown:cancel', () => { if (manager.settings.shutdownAlways) powerOff.suppress = true; setShutdown(false); if (powerOff.win && !powerOff.win.isDestroyed()) powerOff.win.close(); });
   ipcMain.handle('app:version', () => app.getVersion());
+  // 标题栏右上角系统按钮的颜色跟着风格变
+  ipcMain.handle('app:setOverlay', (_e, o) => {
+    if (!win || win.isDestroyed() || !o) return;
+    const ok = (c) => /^#[0-9a-f]{6}$/i.test(c);
+    if (ok(o.color) && ok(o.symbolColor)) { try { win.setTitleBarOverlay({ color: o.color, symbolColor: o.symbolColor, height: 34 }); } catch (_) { /* 系统不支持 */ } }
+  });
   // 导出日志：存到“下载”文件夹并打开所在位置
   ipcMain.handle('app:exportLog', () => {
     const tasks = manager.tasks.map((t) => `[${t.id}] ${t.filename} 状态=${t.state} 类型=${t.kind} 已下=${t.downloaded} 大小=${t.size} 网站=${log.host(t.url)}${t.error ? ' 错误=' + t.error : ''}`).join('\n');
@@ -993,6 +1026,7 @@ app.whenReady().then(() => {
   }
   installElectronNet(); // 下载走 Chromium 网络栈：系统代理、系统证书
   manager = new Manager(path.join(app.getPath('userData'), 'data'), path.join(app.getPath('downloads'), 'DM'));
+  manager.on('trash', (list) => { if (win && !win.isDestroyed()) win.webContents.send('trash:update', list); });
   manager.on('log', (msg, t) => log.w(msg + (t ? ' 网站=' + log.host(t.url) : '')));
   manager.on('update', (list) => {
     checkShutdown();

@@ -489,6 +489,66 @@ app.whenReady().then(async () => {
   check(fw.isVisible() && fAfter.mini && fAfter.w === 56 && fAfter.h === 56, `关掉 DM 后悬浮窗还是小圆图标（${fAfter.w}×${fAfter.h}），不会变成扁椭圆`);
   await shot(fw, 'f-float-after-close.png');
 
+  // 标题栏：“关于”在最小化按钮左边（和 DM-player 一样）
+  win.show();
+  await sleep(500);
+  const tbAb = await js(`(() => { const b = document.getElementById('btnAbout'); const r = b.getBoundingClientRect(); const o = navigator.windowControlsOverlay && navigator.windowControlsOverlay.getTitlebarAreaRect(); const ctrl = o && o.width ? Math.round(o.x + o.width) : innerWidth - 140; return { gap: Math.round(ctrl - r.right), inTitle: !!b.closest('#titlebar'), inToolbar: !!b.closest('.toolbar'), text: b.textContent.trim() }; })()`);
+  check(tbAb.inTitle && !tbAb.inToolbar && tbAb.text === '关于' && tbAb.gap >= 0 && tbAb.gap <= 12, `“关于”在标题栏右边、紧挨着最小化按钮左边（离窗口按钮 ${tbAb.gap} 像素）`);
+
+  // 已删除：删除的任务放进“已删除”，可以重新下载；在这里再删就永久删除
+  // 在“全部任务”里选中一个已完成的，点“删除”并勾上“同时删除已下载完成的文件”
+  await js(`document.querySelector('[data-filter=all]').click()`);
+  await sleep(200);
+  const lst = await js(`window.idw.list()`);
+  const victim = lst.find((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));
+  const vFile = path.join(victim.dir, victim.filename);
+  const hadFile = fs.existsSync(vFile);
+  await js(`(() => { const tr = document.querySelector('#list tbody tr[data-id="${victim.id}"]'); tr.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); })()`);
+  await sleep(200);
+  await js(`document.getElementById('btnDelete').click()`);
+  await sleep(300);
+  await js(`document.getElementById('delFiles').checked = true; document.getElementById('delOk').click()`);
+  await sleep(800);
+  check(hadFile && !fs.existsSync(vFile), `在“全部任务”里删除并勾选“同时删除文件”：文件 ${victim.filename} 已删掉`);
+  await js(`document.querySelector('[data-filter=trash]').click()`);
+  await sleep(300);
+  const tv = await js(`({ rows: [...document.querySelectorAll('#list tbody tr')].map(r => r.querySelector('.nm').textContent), cnt: document.getElementById('cnt-trash').textContent, start: document.querySelector('#btnStart span').textContent, del: document.querySelector('#btnDelete span').textContent, clear: document.querySelector('#btnClear span').textContent, pauseHidden: document.getElementById('btnPause').style.display === 'none', dateTh: document.getElementById('thDate').textContent, pct: document.querySelector('#list tbody tr .bar em')?.textContent, st: document.querySelector('#list tbody tr .st')?.textContent })`);
+  check(tv.rows.includes(victim.filename) && Number(tv.cnt) >= 1 && tv.start === '重新下载' && tv.del === '永久删除' && tv.clear === '清空已删除' && tv.pauseHidden && tv.st === '已删除' && tv.dateTh === '删除时间' && tv.pct === '',
+    `左边“已删除”：删掉的“${victim.filename}”在里面；工具栏变成“${tv.start} / ${tv.del} / ${tv.clear}”`);
+  await shot(win, 'm-trash.png');
+  await js(`(() => { const tr = [...document.querySelectorAll('#list tbody tr')].find(r => r.querySelector('.nm').textContent === ${JSON.stringify(victim.filename)}); tr.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); tr.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()`);
+  await sleep(200);
+  await js(`document.getElementById('btnStart').click()`);
+  await sleep(800);
+  const afterRestore = await js(`({ inList: (window.__tasksNow = null, true), trash: document.getElementById('cnt-trash').textContent })`);
+  const lst2 = await js(`window.idw.list()`);
+  check(lst2.some((t) => t.url === victim.url && t.state !== 'deleted') && Number(afterRestore.trash) === Number(tv.cnt) - 1, `选中后点“重新下载”：回到任务列表重新下载，“已删除”少了一个（${tv.cnt} → ${afterRestore.trash}）`);
+  // 再删一次，然后在“已删除”里永久删除
+  const again = lst2.find((t) => t.url === victim.url);
+  await js(`window.idw.remove([${JSON.stringify(again.id)}], false)`);
+  await sleep(500);
+  const n1 = Number(await js(`document.getElementById('cnt-trash').textContent`));
+  await js(`(() => { const tr = [...document.querySelectorAll('#list tbody tr')][0]; tr.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); tr.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()`);
+  await sleep(200);
+  await js(`document.getElementById('btnDelete').click()`);
+  await sleep(300);
+  const purgeDlg = await js(`({ title: document.querySelector('#deleteDialog h2').textContent, filesHidden: document.getElementById('delFilesRow').hidden })`);
+  await js(`document.getElementById('delOk').click()`);
+  await sleep(500);
+  const n2 = Number(await js(`document.getElementById('cnt-trash').textContent`));
+  check(purgeDlg.title === '永久删除' && purgeDlg.filesHidden && n2 === n1 - 1, `在“已删除”里删除：弹出“${purgeDlg.title}”确认，删除后数量 ${n1} → ${n2}`);
+  await js(`document.querySelector('[data-filter=all]').click()`);
+  await sleep(200);
+
+  // 一次交来一批（DM-player 的“全部交给 DM”）：按顺序全部加进列表，文件名照用
+  const before3 = (await js(`window.idw.list()`)).length;
+  await new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', headers: { 'X-IDW': '1', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); });
+    rq.end(JSON.stringify({ items: [1, 2, 3].map((i) => ({ url: `http://127.0.0.1:18998/files/batch-${i}.bin`, filename: `DM${i}.bin` })), referrer: 'http://example.com/', source: 'video' })); });
+  await sleep(800);
+  const after3 = await js(`window.idw.list()`);
+  const added3 = after3.slice(0, after3.length - before3).reverse().map((t) => t.filename);
+  check(JSON.stringify(added3) === JSON.stringify(['DM1.bin', 'DM2.bin', 'DM3.bin']), `一次交来 3 个（全部交给 DM）：按顺序全部加进列表，文件名 ${added3.join('、')}`);
+
   // 开机启动开关
   const asBox = await js(`(() => { const b = document.getElementById('sAutoStart'); return { has: !!b, checked: b && b.checked, label: b && b.parentElement.textContent.trim() }; })()`);
   await js(`window.idw.setSettings({ autoStart: true })`);
