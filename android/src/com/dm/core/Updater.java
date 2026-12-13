@@ -47,7 +47,20 @@ public final class Updater {
         return r;
     }
 
+    /**
+     * 读仓库里的文件。先走 GitHub API（没有缓存，刚发布的新版本马上能读到），
+     * 读不到再用 raw.githubusercontent.com（这个有几分钟的缓存，可能还是旧版本号）
+     */
     private static String get(String path) throws IOException {
+        if (RAW.startsWith("https://raw.githubusercontent.com/")) {
+            String repo = RAW.substring("https://raw.githubusercontent.com/".length()); // serven918/download-manager/main
+            int k = repo.lastIndexOf('/');
+            String api = "https://api.github.com/repos/" + repo.substring(0, k) + "/contents/" + path + "?ref=" + repo.substring(k + 1) + "&t=" + System.currentTimeMillis();
+            java.util.Map<String, String> h = new java.util.HashMap<>();
+            h.put("Accept", "application/vnd.github.raw");
+            h.put("Cache-Control", "no-cache");
+            try { return read(Http.open(api, h, null)); } catch (IOException ignored) { /* API 次数用完等：改用 raw */ }
+        }
         java.util.Map<String, String> h = new java.util.HashMap<>();
         h.put("Cache-Control", "no-cache");
         HttpURLConnection c;
@@ -57,6 +70,10 @@ public final class Updater {
             if (e.status == 404) throw new IOException("GitHub 上找不到更新信息（仓库可能还是私有的，需要设为公开）");
             throw e;
         }
+        return read(c);
+    }
+
+    private static String read(HttpURLConnection c) throws IOException {
         try (InputStream in = c.getInputStream()) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];

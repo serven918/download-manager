@@ -277,6 +277,15 @@ public final class PlayerActivity extends Activity {
 
         // 触摸穿透：控制栏空白处交给手势层
         ctl.setClickable(false);
+        // 画面铺到导航栏下面，但播放按钮、进度条要让开导航栏，不然点不到
+        final int bl = bottom.getPaddingLeft(), bt = bottom.getPaddingTop(), br = bottom.getPaddingRight(), bb = bottom.getPaddingBottom();
+        final int tl = top.getPaddingLeft(), tt = top.getPaddingTop(), tr = top.getPaddingRight(), tb = top.getPaddingBottom();
+        ctl.setOnApplyWindowInsetsListener((v, ins) -> {
+            int l = ins.getSystemWindowInsetLeft(), r = ins.getSystemWindowInsetRight(), b = ins.getSystemWindowInsetBottom(), t = ins.getSystemWindowInsetTop();
+            bottom.setPadding(bl + l, bt, br + r, bb + b);
+            top.setPadding(tl + l, tt + t, tr + r, tb);
+            return ins;
+        });
 
         setContentView(root);
         updateSpeedText();
@@ -807,9 +816,21 @@ public final class PlayerActivity extends Activity {
 
     /** 只隐藏顶部状态栏；手机底部的 Home、返回（导航条）一直保留，随时可以用 */
     @SuppressWarnings("deprecation")
+    /**
+     * 播放时：隐藏状态栏；底部导航栏变透明，画面一直铺到屏幕最下面，
+     * 看着像没有导航栏，但 Home、返回键（或手势条）还在、还能用
+     */
     private void immersive() {
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-        getWindow().setNavigationBarColor(Color.BLACK);
+        android.view.Window w = getWindow();
+        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) { w.setNavigationBarContrastEnforced(false); w.setStatusBarContrastEnforced(false); }
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; // 刘海屏也铺满
+            w.setAttributes(lp);
+        }
     }
 
     @Override
