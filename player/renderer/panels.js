@@ -91,7 +91,7 @@ $('#btnBm').onclick = () => openDropdown($('#btnBm'), (box) => {
   const web = isWeb(active) && active.wv;
   box.innerHTML = `<div class="dd-head"><b>书签</b><span class="grow"></span>${web ? '<button class="dd-link" data-a="star"></button>' : ''}</div>
     <input class="dd-search" placeholder="搜索书签"><div class="dd-list"></div>
-    <div class="dd-foot"><button class="dd-link" data-a="all">书签管理器（Ctrl+Shift+O）</button></div>`;
+    <div class="dd-foot"><button class="dd-link" data-a="all">书签管理器（Ctrl+Shift+O）</button><span class="grow"></span><button class="dd-link" data-a="import">导入书签…</button></div>`;
   const list = $('.dd-list', box), input = $('.dd-search', box);
   const draw = () => {
     const q = input.value.trim().toLowerCase();
@@ -110,6 +110,7 @@ $('#btnBm').onclick = () => openDropdown($('#btnBm'), (box) => {
     draw();
   };
   $('[data-a=all]', box).onclick = () => { closeDropdown(); openSpecial(BOOKMARKS); };
+  $('[data-a=import]', box).onclick = () => { closeDropdown(); importBookmarks(); };
 });
 
 // ================= 本页的视频和音频 =================
@@ -303,7 +304,7 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
     const r = document.createElement('div');
     r.className = 'dd-row';
     r.title = x.description;
-    r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : isAdBlocker(x) && x.unsupported.length ? '⚠ 拦截功能用不了（用工具栏的盾牌去广告）' : x.popup ? '点一下打开' + (x.unsupported && x.unsupported.length ? '（部分功能可能用不了）' : '') : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
+    r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : isAdBlocker(x) && x.unsupported.length && !x.rules ? '⚠ 拦截功能可能用不了' : x.popup ? '点一下打开' + (x.unsupported && x.unsupported.length ? '（部分功能可能用不了）' : '') : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
     r.onclick = async () => {
       const rr = $('#btnExt').getBoundingClientRect();
       closeDropdown();
@@ -325,10 +326,11 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
 function isAdBlocker(x) { return /广告|拦截|ad ?block|adguard|ublock|ghostery|privacy badger/i.test(x.name + ' ' + x.description); }
 /** 扩展用到了 DM-player 不支持的浏览器功能时的说明：广告拦截类说清楚用不了，其他的只说部分功能 */
 function extWarn(x) {
-  if (!x.unsupported || !x.unsupported.length) return '';
+  const ok = x.rules ? `<div class="ext-ok">✓ 已启用它的 ${x.rules} 条拦截规则</div>` : '';
+  if (!x.unsupported || !x.unsupported.length) return ok;
   const list = esc(x.unsupported.slice(0, 4).join('、')) + (x.unsupported.length > 4 ? ' 等' : '');
-  if (isAdBlocker(x)) return `<div class="ext-warn">⚠ 拦截广告的功能用不了：它靠的浏览器功能（${list}）DM-player 不支持，弹出窗口和设置页也可能是空白。去广告请用工具栏的盾牌（DM-player 自带广告拦截）。</div>`;
-  return `<div class="ext-warn">部分功能可能用不了：DM-player 不支持它用到的 ${list}（例如右键菜单）。网页里的主要功能通常还能用，打开一个网页试试就知道。</div>`;
+  if (isAdBlocker(x) && !x.rules) return `<div class="ext-warn">⚠ 拦截广告的功能可能用不了：它用到的 ${list} DM-player 不支持。去广告也可以用工具栏的盾牌（DM-player 自带广告拦截）。</div>`;
+  return ok + `<div class="ext-warn">少数功能可能用不了：DM-player 不支持它用到的 ${list}。</div>`;
 }
 
 /** chrome://extensions 页面 */
@@ -336,7 +338,6 @@ async function renderExtensions(el) {
   el.innerHTML = `<div class="listpage extpage"><h2>扩展程序</h2>
     <div class="ext-actions">
       <button class="btn primary" data-a="import">从 Chrome / Edge 导入</button>
-      <button class="btn" data-a="store">从 Chrome 网上应用店安装</button>
       <button class="btn" data-a="unpacked">加载已解压的扩展程序</button>
       <button class="btn" data-a="crx">安装 .crx / .zip 文件</button>
       <button class="btn" data-a="crxsoso">去 crxsoso.com 找扩展</button>
@@ -344,12 +345,6 @@ async function renderExtensions(el) {
     <p class="muted small">国内打不开 Chrome 网上应用店时：点“去 crxsoso.com 找扩展”，在扩展页面点下载 .crx（或离线包 .zip 后用“安装 .crx / .zip 文件”），DM-player 会问你是否安装。<br>DM-player 的浏览器和 Chrome 用同一个内核，大部分扩展（广告拦截、翻译、脚本、主题网页工具等）可以直接用；少数依赖 Chrome 专有功能的扩展可能只能用一部分。</p>
     <div class="ext-grid"></div></div>`;
   $('[data-a=import]', el).onclick = importFromChrome;
-  $('[data-a=store]', el).onclick = async () => {
-    const r = await ask('从 Chrome 网上应用店安装', [{ key: 'url', label: '粘贴扩展页面的网址（chromewebstore.google.com/detail/…）或扩展 ID', placeholder: 'https://chromewebstore.google.com/detail/…' }], '安装');
-    if (!r || !r.url) return;
-    toast('正在下载扩展…', 6000);
-    report(await window.dmp.extStore(r.url));
-  };
   $('[data-a=unpacked]', el).onclick = async () => report(await window.dmp.extLoadUnpacked());
   $('[data-a=crx]', el).onclick = async () => report(await window.dmp.extInstallCrx());
   // 国内打不开 Chrome 网上应用店：在扩展网站上点下载 .crx，DM-player 会自动安装

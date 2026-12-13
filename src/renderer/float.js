@@ -22,6 +22,8 @@ function render(list) {
   }
   const pct = total > 0 ? (done / total) * 100 : 0;
   ball.classList.toggle('idle', active.length === 0);
+  idle = active.length === 0;
+  updateMini();
   if (active.length) {
     document.getElementById('speed').textContent = '↓ ' + fmtSpeed(speed);
     document.getElementById('sub').textContent =
@@ -32,6 +34,20 @@ function render(list) {
     document.getElementById('sub').textContent = queued ? `${queued} 个任务排队中` : '拖链接到这里下载';
   }
 }
+// 不下载时收缩成小圆块；鼠标移上去、拖链接过来时展开
+let idle = true, hover = false, dragOver = false, miniTimer = 0;
+function updateMini() {
+  const want = idle && !hover && !dragOver;
+  clearTimeout(miniTimer);
+  const apply = () => { ball.classList.toggle('mini', want); api.floatMini(want); };
+  if (want) miniTimer = setTimeout(apply, 800); else apply(); // 收起稍等一下，展开立刻
+}
+ball.addEventListener('mouseenter', () => { hover = true; updateMini(); });
+ball.addEventListener('mouseleave', () => { hover = false; updateMini(); });
+document.addEventListener('dragenter', () => { dragOver = true; updateMini(); });
+document.addEventListener('drop', () => { dragOver = false; setTimeout(updateMini, 1500); });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) { dragOver = false; updateMini(); } });
+
 api.onUpdate(render);
 api.list().then(render);
 

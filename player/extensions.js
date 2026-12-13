@@ -9,7 +9,9 @@ const os = require('os');
 
 let ses = null;
 // DM-player 的内核（Electron）支持的扩展功能；用到其他功能的扩展可能打不开或不起作用（例如 AdGuard 的规则拦截）
-const SUPPORTED = new Set(['storage', 'unlimitedStorage', 'tabs', 'activeTab', 'scripting', 'webRequest', 'webRequestBlocking', 'management', 'i18n', 'runtime', 'extension', 'webNavigation']);
+const compat = require('./ext-compat');
+// contextMenus 等由 ext-compat 补上（不会出错），declarativeNetRequest 的拦截规则由 DM-player 执行
+const SUPPORTED = new Set(['declarativeNetRequest', 'declarativeNetRequestWithHostAccess', 'declarativeNetRequestFeedback', 'contextMenus', 'alarms', 'storage', 'unlimitedStorage', 'tabs', 'activeTab', 'scripting', 'webRequest', 'webRequestBlocking', 'management', 'i18n', 'runtime', 'extension', 'webNavigation']);
 const dir = () => path.join(app.getPath('userData'), 'extensions');
 const listFile = () => path.join(app.getPath('userData'), 'extensions.json');
 let list = []; // [{ id(安装目录名), path, enabled, from }]
@@ -39,11 +41,15 @@ function iconOf(p, m) {
 
 async function loadOne(item) {
   if (loaded.has(item.id)) return loaded.get(item.id);
+  // 装在 DM-player 里的扩展：补上缺的接口，读它的拦截规则
+  if (path.resolve(item.path).startsWith(path.resolve(dir()))) { try { compat.patch(item.path); } catch (_) { /* ignore */ } }
   const ext = await api().loadExtension(item.path, { allowFileAccess: true });
   loaded.set(item.id, ext);
+  compat.loadRules(item.id, item.path).catch(() => {});
   return ext;
 }
 async function unloadOne(item) {
+  compat.unloadRules(item.id);
   const ext = loaded.get(item.id);
   if (!ext) return;
   try { api().removeExtension(ext.id); } catch (_) { /* ignore */ }
@@ -54,6 +60,14 @@ async function init(session) {
   ses = session;
   try { list = JSON.parse(fs.readFileSync(listFile(), 'utf8')); } catch (_) { list = []; }
   list = list.filter((x) => fs.existsSync(path.join(x.path, 'manifest.json')));
+  // 以前同一个扩展可能装了两份（文件夹名是随机的）：同名同版本的只留最新装的那个
+  const seen = new Set();
+  for (const it of [...list].reverse()) {
+    let sig = it.id;
+    try { const mm = readManifest(it.path); sig = (mm.key || mm.name) + '@' + mm.version; } catch (_) { /* ignore */ }
+    if (seen.has(sig)) { list = list.filter((x) => x !== it); try { fs.rmSync(it.path, { recursive: true, force: true }); } catch (_) { /* ignore */ } }
+    else seen.add(sig);
+  }
   for (const it of list) if (it.enabled) { try { await loadOne(it); } catch (e) { it.error = e.message; } }
 }
 
@@ -71,12 +85,22 @@ function info() {
     const unsupported = [...new Set([...(m.permissions || []), ...(m.optional_permissions || [])].filter((p) => typeof p === 'string' && !SUPPORTED.has(p) && !/[:/*]/.test(p)))];
     return {
       key: it.id, id: ext ? ext.id : '', name: m.name || it.id, version: m.version || '', description: m.description || '', mv: m.manifest_version,
-      enabled: !!it.enabled, from: it.from || '', icon: iconData, popup: act.default_popup || '', options: opt, error: it.error || '', path: it.path, unsupported,
+      enabled: !!it.enabled, rules: compat.ruleCount(it.id), from: it.from || '', icon: iconData, popup: act.default_popup || '', options: opt, error: it.error || '', path: it.path, unsupported,
     };
   });
 }
 
 /** 把一个扩展文件夹复制进来并加载 */
+/**
+ * 扩展的 ID：和 Chrome 一样由 manifest 里的公钥算出来（同一个扩展每次都一样）；
+ * 没有公钥时用名字算。同一个扩展再装一次会替换旧的，不会出现两份。
+ */
+function extId(m) {
+  const src = m.key ? Buffer.from(String(m.key), 'base64') : Buffer.from('dm-player:' + (m.name || 'ext'));
+  const hex = require('crypto').createHash('sha256').update(src).digest('hex').slice(0, 32);
+  return hex.replace(/[0-9a-f]/g, (c) => String.fromCharCode(97 + parseInt(c, 16))); // 0-f → a-p
+}
+
 /** 扩展的文件可能在压缩包里的一层子文件夹里：找到 manifest.json 所在的文件夹 */
 function findRoot(dir, depth = 0) {
   if (fs.existsSync(path.join(dir, 'manifest.json'))) return dir;
@@ -93,8 +117,7 @@ async function install(src, from, key) {
   if (!src) throw new Error('里面没有 manifest.json，不是扩展程序');
   const m = readManifest(src);
   // 文件夹名只用英文和数字：路径里有中文时，加载扩展会报“找不到文件夹”
-  key = String(key || '').replace(/[^A-Za-z0-9_-]+/g, '');
-  if (!key) key = 'ext_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  key = extId(m); // 同一个扩展不管从哪装，文件夹都一样：再装就是替换
   const dest = path.join(dir(), key);
   // 已装过同一个（同一个来源 id）：先卸掉旧的
   const old = list.find((x) => x.id === key);

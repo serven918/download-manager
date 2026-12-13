@@ -416,7 +416,8 @@ function renderHistory(el) {
   draw();
 }
 function renderBookmarks(el) {
-  el.innerHTML = '<div class="listpage"><h2>书签</h2><div class="bar"><input placeholder="搜索书签"><button class="btn">添加书签…</button></div><div class="list"></div></div>';
+  el.innerHTML = '<div class="listpage"><h2>书签</h2><div class="bar"><input placeholder="搜索书签"><button class="btn">添加书签…</button><button class="btn" data-a="import">导入书签…</button></div><div class="list"></div></div>';
+  $('[data-a=import]', el).onclick = importBookmarks;
   const input = $('input', el), list = $('.list', el);
   const draw = () => {
     const q = input.value.trim().toLowerCase();
@@ -490,6 +491,27 @@ function renderNtp(el, t) {
     };
     box.appendChild(add);
   }
+}
+
+/** 导入书签：从电脑上的 Chrome / Edge，或者浏览器导出的书签文件（.html） */
+async function importBookmarks(pick) {
+  const src = await window.dmp.bmSources();
+  const items = src.map((x, i) => ({ id: 'b' + i, label: `从 ${x.browser}${x.profile === 'Default' ? '' : '（' + x.profile + '）'} 导入（${x.count} 个书签）` }));
+  items.push({ type: 'separator' }, { id: 'html', label: '从书签文件导入（.html，浏览器“导出书签”得到的）…' });
+  const id = typeof pick === 'string' ? pick : await window.dmp.popupMenu(items);
+  if (!id) return;
+  let list;
+  if (id === 'html') {
+    list = await window.dmp.bmReadHtml();
+    if (!list) return;
+    if (list.error) return toast('读不了这个文件：' + list.error);
+  } else list = await window.dmp.bmRead(src[Number(id.slice(1))].file);
+  const have = new Set(bookmarks().map((b) => b.url));
+  const fresh = [];
+  for (const b of list) if (!have.has(b.url)) { have.add(b.url); fresh.push({ title: b.title, url: b.url }); }
+  if (!fresh.length) return toast(list.length ? `${list.length} 个书签都已经有了` : '没有找到书签');
+  setBookmarks([...bookmarks(), ...fresh]);
+  toast(`已导入 ${fresh.length} 个书签${list.length > fresh.length ? `（${list.length - fresh.length} 个已经有了，跳过）` : ''}`, 3500);
 }
 
 /** 从书签里选几个加到新标签页的快捷方式（已经有的标出来） */

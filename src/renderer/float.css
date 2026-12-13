@@ -22,3 +22,7 @@ html, body {
   background: rgba(21, 163, 91, .95); font-size: 14px; font-weight: 700; border-radius: 25px;
 }
 .ball.over .drop { display: flex; }
+/* 收缩：只剩图标的小圆块 */
+.ball.mini { padding: 0; justify-content: center; border-radius: 50%; }
+.ball.mini .info, .ball.mini .bar { display: none; }
+.ball.mini img { width: 28px; height: 28px; }

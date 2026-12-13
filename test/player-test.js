@@ -16,20 +16,45 @@ process.env.DMP_TEST = '1';
 
 // 假的 Chrome：装了一个扩展（往网页里加标记，带弹出窗口）
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
-function makeExt(dir, name, mark) {
+function makeExt(dir, name, mark, rich) {
   fs.mkdirSync(path.join(dir, '_locales', 'zh_CN'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: '__MSG_n__', version: '1.2.3', description: '__MSG_d__', default_locale: 'zh_CN',
-    action: { default_popup: 'popup.html' }, content_scripts: [{ matches: ['<all_urls>'], js: ['cs.js'], run_at: 'document_end' }] }));
+  const man = { manifest_version: 3, name: '__MSG_n__', version: '1.2.3', description: '__MSG_d__', default_locale: 'zh_CN',
+    action: { default_popup: 'popup.html' }, content_scripts: [{ matches: ['<all_urls>'], js: ['cs.js'], run_at: 'document_end' }] };
+  let cs = `document.documentElement.dataset.${mark} = '1';`;
+  if (rich) {
+    // 像沉浸式翻译、AdGuard 那样：后台一启动就用右键菜单、图标角标、定时器（Electron 没有这些），还带拦截规则
+    Object.assign(man, { permissions: ['storage', 'contextMenus', 'alarms', 'declarativeNetRequest'], background: { service_worker: 'bg/sw.js', type: 'module' },
+      declarative_net_request: { rule_resources: [{ id: 'r1', enabled: true, path: 'rules.json' }, { id: 'r2', enabled: false, path: 'off.json' }] } });
+    fs.mkdirSync(path.join(dir, 'bg'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'bg', 'sw.js'), `chrome.contextMenus.create({ id: 'x', title: '翻译', contexts: [chrome.contextMenus.ContextType.SELECTION] });
+chrome.contextMenus.onClicked.addListener(() => {});
+chrome.action.setBadgeText({ text: '1' });
+chrome.alarms.create('tick', { periodInMinutes: 60 });
+chrome.declarativeNetRequest.updateDynamicRules({ addRules: [] }).then(() => {});
+chrome.runtime.onMessage.addListener((m, s, reply) => { reply('pong:' + typeof chrome.notifications.create); });`);
+    fs.writeFileSync(path.join(dir, 'rules.json'), JSON.stringify([
+      { id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: '/track-zz.js', resourceTypes: ['script'] } },
+      { id: 2, priority: 1, action: { type: 'block' }, condition: { urlFilter: '||127.0.0.1^*/img-zz', resourceTypes: ['image'] } },
+      { id: 3, priority: 2, action: { type: 'allow' }, condition: { urlFilter: '/img-zz-ok', resourceTypes: ['image'] } }]));
+    fs.writeFileSync(path.join(dir, 'off.json'), JSON.stringify([{ id: 1, action: { type: 'block' }, condition: { urlFilter: '/files/' } }]));
+    cs += `chrome.runtime.sendMessage('ping', (r) => { document.documentElement.dataset.${mark}Reply = String(r); });`;
+  }
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(man));
   fs.writeFileSync(path.join(dir, '_locales', 'zh_CN', 'messages.json'), JSON.stringify({ n: { message: name }, d: { message: '测试用的扩展' } }));
-  fs.writeFileSync(path.join(dir, 'cs.js'), `document.documentElement.dataset.${mark} = '1';`);
+  fs.writeFileSync(path.join(dir, 'cs.js'), cs);
   fs.writeFileSync(path.join(dir, 'popup.html'), '<meta charset="utf-8"><body style="width:220px;height:90px;margin:0;font:14px sans-serif"><b>扩展弹窗</b></body>');
 }
 const chromeDir = path.join(tmp, 'chrome');
 makeExt(path.join(chromeDir, 'Default', 'Extensions', EXT_ID, '1.2.3_0'), '网页标记助手', 'markA');
 process.env.DMP_CHROME_DIR = chromeDir;
+// 假的 Chrome 书签：书签栏里两个、文件夹里一个
+fs.writeFileSync(path.join(chromeDir, 'Default', 'Bookmarks'), JSON.stringify({ roots: {
+  bookmark_bar: { type: 'folder', name: '书签栏', children: [{ type: 'url', name: '哔哩哔哩', url: 'https://www.bilibili.com/' }, { type: 'url', name: 'GitHub', url: 'https://github.com/' },
+    { type: 'folder', name: '工具', children: [{ type: 'url', name: '翻译', url: 'https://fanyi.baidu.com/' }, { type: 'url', name: '本地页', url: 'chrome://settings' }] }] },
+  other: { type: 'folder', name: '其他书签', children: [] } } }));
 // 假的网上应用店：返回 crx3 文件
 const storeExt = path.join(tmp, 'store-ext');
-makeExt(storeExt, '应用店扩展', 'markB');
+makeExt(storeExt, '应用店扩展', 'markB', true);
 require('child_process').execFileSync('python3', ['-c', `import zipfile,os,sys
 z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED)
 for r,d,f in os.walk(sys.argv[1]):
@@ -60,7 +85,17 @@ const site = http.createServer((req, res) => {
     return res.end(`<!doctype html><title>示例剧集 第5集 - 测试站</title><body style="font-family:sans-serif">
       <h2>示例剧集 第5集</h2><video id="v" src="/media/ep5.mp4" controls muted autoplay width="480"></video>
       <p><a id="dl" href="/files/setup.zip">下载 setup.zip</a> · <a id="ep6" href="#ep6" onclick="history.pushState({},'', '/play/ep6');document.title='示例剧集 第6集 - 测试站';return false">第6集</a></p>
-      <script src="http://localhost:${site.address().port}/ads/banner.js"></script></body>`);
+      <script src="http://localhost:${site.address().port}/ads/banner.js"></script>
+      </body>`);
+  }
+  if (u === '/ext-page') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('<!doctype html><title>扩展测试页</title><body><script src="/track-zz.js"></script><img id="i1" src="/img-zz.png"><img id="i2" src="/img-zz-ok.png"></body>');
+  }
+  if (u === '/track-zz.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end("document.documentElement.dataset.track='1'"); }
+  if (u.startsWith('/img-zz')) {
+    res.writeHead(200, { 'Content-Type': 'image/png' });
+    return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
   }
   if (u.startsWith('/media/')) {
     const buf = fs.readFileSync(path.join(media, '第01集.mp4'));
@@ -363,6 +398,13 @@ app.whenReady().then(async () => {
     await sleep(2500);
     const marks = await js(`document.querySelector('.page.active webview').executeJavaScript("[document.documentElement.dataset.markA, document.documentElement.dataset.markB]")`);
     check(marks[0] === '1' && marks[1] === '1', `导入的扩展在网页里运行了（两个扩展的内容脚本都生效：${JSON.stringify(marks)}）`);
+    await js(`navigate('http://127.0.0.1:${site.address().port}/ext-page', active)`);
+    await sleep(2500);
+    const rich = await js(`document.querySelector('.page.active webview').executeJavaScript("({ reply: document.documentElement.dataset.markBReply, track: document.documentElement.dataset.track, i1: document.getElementById('i1').naturalWidth, i2: document.getElementById('i2').naturalWidth })")`);
+    check(rich.reply === 'pong:function', `扩展后台用了 DM-player 没有的接口（右键菜单、角标、定时器）也照常运行，能和网页通信（${rich.reply}）`);
+    check(!rich.track && rich.i1 === 0 && rich.i2 === 1, `扩展的拦截规则生效：拦掉脚本和图片，放行规则也生效（${JSON.stringify(rich)}）`);
+    const extInfo = (await js('window.dmp.extList()')).find((x) => x.name === '应用店扩展');
+    check(extInfo && extInfo.rules === 3 && !extInfo.unsupported.length, `扩展页显示“已启用它的 ${extInfo && extInfo.rules} 条拦截规则”，不再提示用不了`);
     await js(`document.getElementById('btnExt').click()`);
     await sleep(500);
     const exRows = await js(`[...document.querySelectorAll('#dropdown .dd-row .dd-t')].map(x => x.textContent)`);
@@ -411,15 +453,30 @@ app.whenReady().then(async () => {
     // 24. 在扩展网站（例如 crxsoso.com）点下载 .crx：自动装进 DM-player
     const extBefore = (await js('window.dmp.extList()')).length;
     await js(`active.wv.executeJavaScript("var a=document.createElement('a');a.href='/crx/translator.crx';a.download='沉浸式翻译.crx';document.body.appendChild(a);a.click();")`);
-    let extAfter = extBefore;
-    for (let i = 0; i < 20 && extAfter === extBefore; i++) { await sleep(500); extAfter = (await js('window.dmp.extList()')).length; }
-    check(extAfter === extBefore + 1, `在网页里下载 .crx：自动装进 DM-player（扩展 ${extBefore} 个 → ${extAfter} 个）`);
+    // 这个 .crx 和前面从“应用店”装的是同一个扩展：装好后替换旧的，不会出现两份
+    let toastText = '';
+    for (let i = 0; i < 20 && !/已安装扩展/.test(toastText); i++) { await sleep(500); toastText = await js(`document.getElementById('toast').textContent`); }
+    const extAfter = (await js('window.dmp.extList()')).length;
+    check(/已安装扩展“应用店扩展”/.test(toastText), `在网页里下载 .crx：自动装进 DM-player（${toastText}）`);
+    check(extAfter === extBefore, `同一个扩展再装一次：替换旧的，不会出现两份（${extBefore} 个 → ${extAfter} 个）`);
+
+    // 25. 导入书签：从 Chrome
+    const bmBefore = await js('bookmarks().length');
+    const srcs = await js('window.dmp.bmSources()');
+    await js(`importBookmarks('b0')`);
+    await sleep(500);
+    const bmAfter = await js('bookmarks().map(b => b.title)');
+    check(srcs.length >= 1 && srcs[0].count === 3 && bmAfter.length === bmBefore + 3 && bmAfter.includes('翻译'), `导入书签：从 Chrome 读到 ${srcs[0] && srcs[0].count} 个书签（含文件夹里的），导入后共 ${bmAfter.length} 个`);
+    await js(`importBookmarks('b0')`);
+    await sleep(300);
+    check((await js('bookmarks().length')) === bmAfter.length, '再导入一次：已经有的书签不重复');
 
     // 19. 设置里检查更新：发现新版本，下载安装包
     await js(`openSpecial('dm://settings')`);
     await sleep(400);
     await js(`document.querySelector('.page.active [data-act=update]').click()`);
-    await sleep(1500);
+    const t0u = Date.now();
+    for (let i = 0; i < 40 && !(await js(`!!document.getElementById('updBox') && !document.getElementById('updBox').hidden && /9\\.9\\.9/.test(document.querySelector('#updBox h3')?.textContent || '')`)); i++) await sleep(250);
     const up = await js(`({ show: !!document.getElementById('updBox') && !document.getElementById('updBox').hidden, title: document.querySelector('#updBox h3')?.textContent, notes: document.querySelectorAll('#updBox li').length })`);
     check(up.show && /9\.9\.9/.test(up.title) && up.notes === 2, `设置 → 检查更新：发现“${up.title}”，显示 ${up.notes} 条更新内容`);
     await shot('b-update.png');

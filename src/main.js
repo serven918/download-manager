@@ -373,6 +373,7 @@ let floatWin = null;
 const FLOAT_W = 196;
 const FLOAT_H = 56;
 
+const floatMini = { on: false, right: true };
 function floatBounds() {
   const saved = manager.settings.floatPos;
   if (saved) {
@@ -405,7 +406,7 @@ function createFloat() {
   floatWin.setAlwaysOnTop(true, 'floating');
   floatWin.setVisibleOnAllWorkspaces(true);
   floatWin.loadFile(path.join(__dirname, 'renderer', 'float.html'));
-  floatWin.on('closed', () => { floatWin = null; });
+  floatWin.on('closed', () => { floatWin = null; floatMini.on = false; });
 }
 
 function showFloat() {
@@ -913,7 +914,18 @@ function registerIpc() {
   ipcMain.handle('float:moved', () => {
     if (!floatVisible()) return;
     const [x, y] = floatWin.getPosition();
-    manager.updateSettings({ floatPos: { x, y } });
+    // 收缩时靠右收的：保存展开时的位置
+    manager.updateSettings({ floatPos: { x: floatMini.on && floatMini.right ? x - (FLOAT_W - FLOAT_H) : x, y } });
+  });
+  // 不下载时收缩成只有图标的小圆块；靠屏幕右边时向右收，靠左时向左收
+  ipcMain.handle('float:mini', (_e, on) => {
+    if (!floatVisible() || !!on === floatMini.on) return;
+    const b = floatWin.getBounds();
+    const wa = screen.getDisplayMatching(b).workArea;
+    if (on) floatMini.right = b.x + b.width / 2 > wa.x + wa.width / 2;
+    const dx = floatMini.right ? FLOAT_W - FLOAT_H : 0;
+    floatWin.setBounds({ x: on ? b.x + dx : b.x - dx, y: b.y, width: on ? FLOAT_H : FLOAT_W, height: FLOAT_H });
+    floatMini.on = !!on;
   });
   ipcMain.handle('float:openMain', () => showWindow());
   ipcMain.handle('float:menu', () => floatContextMenu());

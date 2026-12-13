@@ -471,6 +471,17 @@ app.whenReady().then(async () => {
   await fw.webContents.executeJavaScript(`document.getElementById('ball').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
   await sleep(800);
   check(win.isVisible() && fw.isVisible(), '双击悬浮窗打开主界面（“一直显示”模式下悬浮窗保留）');
+  // 不下载时收缩成小图标，鼠标移上去展开
+  await js(`window.idw.pauseAll()`);
+  for (let i = 0; i < 20 && fw.getBounds().width > 60; i++) await sleep(300);
+  const miniW = fw.getBounds().width;
+  await fw.webContents.executeJavaScript(`document.getElementById('ball').dispatchEvent(new MouseEvent('mouseenter'))`);
+  await sleep(500);
+  const fullW = fw.getBounds().width;
+  check(miniW === 56 && fullW === 196, `悬浮窗：不下载时收缩成小图标（宽 ${miniW}），鼠标移上去展开（宽 ${fullW}）`);
+  await fw.webContents.executeJavaScript(`document.getElementById('ball').dispatchEvent(new MouseEvent('mouseleave'))`);
+  await sleep(1200);
+  await shot(fw, 'f-float-mini.png');
 
   console.log(results.every(Boolean) ? '全部通过' : '有失败');
   app.exit(results.every(Boolean) ? 0 : 1);

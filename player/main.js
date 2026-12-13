@@ -131,6 +131,15 @@ function setupBrowserSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(['fullscreen', 'clipboard-sanitized-write', 'pointerLock'].includes(perm)));
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, cb) => {
+    // 扩展的拦截规则（例如 AdGuard 的广告规则）
+    let pageUrl = '';
+    try { const wc = details.webContentsId != null ? webContents.fromId(details.webContentsId) : null; pageUrl = details.resourceType === 'mainFrame' ? '' : (wc ? wc.getURL() : '') || details.referrer || ''; } catch (_) { /* ignore */ }
+    const extHit = require('./ext-compat').check(details.url, pageUrl, details.resourceType);
+    if (extHit === 'block') {
+      blockedCount.set(details.webContentsId, (blockedCount.get(details.webContentsId) || 0) + 1);
+      return cb({ cancel: true });
+    }
+    if (extHit === 'upgrade') return cb({ redirectURL: details.url.replace(/^http:/, 'https:') });
     if (details.resourceType !== 'mainFrame' && settings.adblock) {
       const host = pageHostOf(details);
       if (!adAllowed(host) && adblock.isAd(details.url, host)) {
@@ -273,6 +282,56 @@ ipcMain.on('win-drag', (_e, what) => {
   } else if (what === 'move' && winDrag) {
     win.setPosition(Math.round(p.x - winDrag.dx), Math.round(p.y - winDrag.dy));
   } else if (what === 'end') winDrag = null;
+});
+// ---------- 导入书签：Chrome / Edge 本地的书签文件，或浏览器导出的 .html 书签文件 ----------
+function bookmarkFiles() {
+  const local = process.env.LOCALAPPDATA || path.join(require('os').homedir(), 'AppData', 'Local');
+  const roots = [['Chrome', path.join(local, 'Google', 'Chrome', 'User Data')], ['Edge', path.join(local, 'Microsoft', 'Edge', 'User Data')]];
+  if (process.env.DMP_CHROME_DIR) roots.unshift(['Chrome', process.env.DMP_CHROME_DIR]); // 测试用
+  const out = [];
+  for (const [browser, root] of roots) {
+    let profs = [];
+    try { profs = fs.readdirSync(root).filter((p) => p === 'Default' || /^Profile \d+$/.test(p)); } catch (_) { continue; }
+    for (const p of profs) { const f = path.join(root, p, 'Bookmarks'); if (fs.existsSync(f)) out.push({ browser, profile: p, file: f }); }
+  }
+  return out;
+}
+function flattenChrome(node, out, folder) {
+  if (!node) return;
+  if (node.type === 'url' && /^https?:/i.test(node.url || '')) out.push({ title: node.name || node.url, url: node.url, folder });
+  for (const c of node.children || []) flattenChrome(c, out, node.type === 'folder' && node.name ? node.name : folder);
+}
+function readChromeBookmarks(file) {
+  const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const out = [];
+  for (const r of Object.values(j.roots || {})) flattenChrome(r, out, '');
+  return out;
+}
+/** 浏览器“导出书签”得到的 .html 文件（Netscape 书签格式） */
+function readHtmlBookmarks(file) {
+  const html = fs.readFileSync(file, 'utf8');
+  const out = [];
+  const re = /<A\s[^>]*HREF="([^"]+)"[^>]*>([\s\S]*?)<\/A>/gi;
+  let m;
+  const dec = (s) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+  while ((m = re.exec(html))) if (/^https?:/i.test(m[1])) out.push({ title: dec(m[2]) || m[1], url: dec(m[1]) });
+  return out;
+}
+ipcMain.handle('bm-sources', () => bookmarkFiles().map((x) => {
+  let n = 0;
+  try { n = readChromeBookmarks(x.file).length; } catch (_) { /* ignore */ }
+  return { ...x, count: n };
+}).filter((x) => x.count > 0));
+ipcMain.handle('bm-read', (_e, file) => {
+  // 只读上面列出来的浏览器书签文件
+  if (!bookmarkFiles().some((x) => x.file === file)) return [];
+  try { return readChromeBookmarks(file); } catch (_) { return []; }
+});
+ipcMain.handle('bm-read-html', async () => {
+  const r = await dialog.showOpenDialog(win, { title: '选择导出的书签文件', properties: ['openFile'], filters: [{ name: '书签文件', extensions: ['html', 'htm', 'json'] }] });
+  if (r.canceled) return null;
+  const f = r.filePaths[0];
+  try { return /\.json$/i.test(f) ? readChromeBookmarks(f) : readHtmlBookmarks(f); } catch (e) { return { error: e.message }; }
 });
 ipcMain.handle('set-overlay', (_e, o) => { try { win.setTitleBarOverlay({ color: o.color, symbolColor: o.symbolColor, height: 40 }); } catch (_) { /* 不是 Windows */ } });
 ipcMain.handle('open-dm', async () => {

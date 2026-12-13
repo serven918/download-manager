@@ -189,19 +189,26 @@ public final class TaskManager {
     }
 
     public void remove(List<String> ids, boolean deleteFiles) {
-        pause(ids);
+        // 先从列表里拿掉（马上就看不到了），再停下载线程：连不上服务器的任务停下来可能要等很久，不能让人以为删不掉
         List<Task> gone = new ArrayList<>();
+        List<Engine> stops = new ArrayList<>();
         synchronized (this) {
             for (String id : ids) {
                 Task t = find(id);
                 if (t == null) continue;
                 tasks.remove(t);
+                t.removed = true;
+                t.pauseTo = Task.PAUSED;
                 gone.add(t);
+                Engine e = active.get(id);
+                if (e != null) stops.add(e);
             }
             dirty = true;
         }
         fire();
         save();
+        for (Engine e : stops) e.stop();
+        waitStopped(ids);
         // 删除临时文件、分片文件夹（可能有上千个分片）和下载好的文件：不占着锁
         for (Task t : gone) {
             new File(t.dir, t.filename + ".dm").delete();
@@ -334,6 +341,12 @@ public final class TaskManager {
             }
             boolean completed = false, failedNow = false;
             synchronized (TaskManager.this) {
+                if (t.removed) {
+                    // 下载中被删掉的任务：线程结束就行，不再改状态、不通知
+                    active.remove(t.id);
+                    pump();
+                    return;
+                }
                 if (err instanceof FileDownloader.IsHls) {
                     // 链接其实是 m3u8 视频流：换引擎重来
                     t.kind = "hls";

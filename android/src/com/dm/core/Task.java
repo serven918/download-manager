@@ -36,6 +36,7 @@ public final class Task {
     public volatile double eta = -1;
     public volatile int activeConnections;
     public volatile String pauseTo;
+    public volatile boolean removed; // 已经从列表里删掉（线程可能还没停）
 
     public synchronized Map<String, Object> toMap() {
         Map<String, Object> m = new LinkedHashMap<>();

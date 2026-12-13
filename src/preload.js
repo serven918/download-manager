@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('idw', {
   onExtStatus: (fn) => ipcRenderer.on('ext:status', (_e, s) => fn(s)),
   floatMove: (dx, dy) => ipcRenderer.send('float:move', dx, dy),
   floatMoved: invoke('float:moved'),
+  floatMini: invoke('float:mini'),
   floatOpenMain: invoke('float:openMain'),
   floatMenu: invoke('float:menu'),
   floatDrop: invoke('float:drop'),
