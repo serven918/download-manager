@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>多平台下载</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="multi.css">
+</head>
+<body>
+<div class="mp">
+  <h1>多平台下载 <small>抖音 · TikTok · 小红书 · B站 · Instagram · YouTube</small></h1>
+
+  <section class="card">
+    <textarea id="text" rows="4" placeholder="粘贴分享链接或分享文字，例如：https://v.douyin.com/xxxx/ 复制此链接，打开抖音……"></textarea>
+    <div class="row">
+      <button class="btn" id="paste">粘贴</button>
+      <button class="btn" id="clear">清空</button>
+      <span class="grow"></span>
+      <button class="btn" id="settingsBtn">设置</button>
+      <button class="btn primary" id="parse">解析</button>
+    </div>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <div class="res-head"><b id="title"></b><span class="tag" id="ptag"></span></div>
+    <div class="muted" id="status"></div>
+    <div id="items"></div>
+    <div class="row" id="nameRow" hidden>
+      <label class="grow">文件名<input id="name" type="text"></label>
+    </div>
+    <div class="row" id="dlRow" hidden>
+      <span class="muted small" id="modeNote"></span>
+      <span class="grow"></span>
+      <button class="btn" id="showPage" title="显示正在打开的网页：没自动播放时可以点播放，或关掉弹窗">显示网页</button>
+      <button class="btn primary" id="download">下载</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="sec-title">平台登录状态</div>
+    <div id="logins"></div>
+    <p class="muted small">登录状态根据多平台下载自己的浏览器数据判断（只在电脑上判断，不联网）。未登录时部分作品可能解析不到；点平台打开登录页，登录后关掉登录窗口即可。</p>
+  </section>
+
+  <section class="card">
+    <div class="sec-title">最近的下载</div>
+    <div id="jobs"></div>
+  </section>
+</div>
+
+<dialog id="setDlg">
+  <form method="dialog">
+    <h2>多平台下载设置</h2>
+    <label class="check"><input type="checkbox" id="sAuto"> 自动粘贴并解析（打开窗口时，剪贴板里有分享链接就自动解析）</label>
+    <label class="check"><input type="checkbox" id="sAvc"> 同清晰度优先 H.264（兼容性更好）</label>
+    <label class="check"><input type="checkbox" id="sByPlat"> 按平台分文件夹（下载目录 / 多平台 / 抖音、B站……）</label>
+    <label class="field">默认保存模式（B站这种画面和声音分开的）<select id="sMode"></select></label>
+    <div class="field">风控冷却时间（平台拒绝下载时暂停，过这么久自动继续，最多重试 3 次）<div id="sCool" class="cool"></div></div>
+    <div class="row"><span class="grow"></span><button class="btn" value="cancel">取消</button><button class="btn primary" id="sSave" value="ok">保存</button></div>
+  </form>
+</dialog>
+<script src="multi.js"></script>
+</body>
+</html>

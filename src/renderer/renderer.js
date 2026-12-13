@@ -323,6 +323,7 @@ $('#list tbody').addEventListener('dblclick', (e) => {
 
 const ids = () => [...selected];
 $('#btnAdd').onclick = () => api.newTask();
+$('#btnMulti').onclick = () => api.openMulti(); // 多平台下载
 $('#btnStart').onclick = () => api.start(ids());
 $('#btnPause').onclick = () => api.pause(ids());
 $('#btnDelete').onclick = () => askDelete(ids());

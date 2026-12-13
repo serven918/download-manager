@@ -1,0 +1,35 @@
+body { overflow: auto; background: var(--bg); }
+.mp { max-width: 820px; margin: 0 auto; padding: 18px 18px 30px; }
+.mp h1 { font-size: 20px; margin: 4px 2px 14px; }
+.mp h1 small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+body.theme-soft .card { border: 0; border-radius: 22px; }
+.card textarea { width: 100%; font-family: inherit; font-size: 13px; border-radius: 10px; }
+.row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.row .grow, .grow { flex: 1; }
+.row label.grow { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.row label.grow input { font-size: 13px; }
+.small { font-size: 12px; }
+.res-head { display: flex; align-items: center; gap: 8px; font-size: 15px; margin-bottom: 4px; }
+.tag { font-size: 11px; color: #fff; padding: 2px 8px; border-radius: 6px; background: #64748b; white-space: nowrap; }
+.tag.douyin { background: #161823; } .tag.tiktok { background: #0ea5a4; } .tag.xiaohongshu { background: #ff2442; }
+.tag.bilibili { background: #fb7299; } .tag.youtube { background: #e11; } .tag.instagram { background: linear-gradient(90deg, #f58529, #c13584); }
+#items { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+#items label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+#items label:hover { background: var(--row-hover); }
+.sec-title { font-weight: 600; margin-bottom: 6px; }
+.lg { display: flex; align-items: center; padding: 9px 2px; border-top: 1px solid var(--line); cursor: pointer; }
+.lg:first-child { border-top: 0; }
+.lg .st { margin-left: auto; color: var(--muted); }
+.lg .st.on { color: var(--accent); font-weight: 600; }
+.lg .x { margin-left: 10px; font-size: 12px; color: var(--muted); border: 0; background: none; cursor: pointer; }
+.job { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-top: 1px solid var(--line); }
+.job:first-child { border-top: 0; }
+.job .n { font-weight: 600; }
+.job .s { font-size: 12px; color: var(--muted); }
+.job .s.done { color: var(--ok); } .job .s.error { color: var(--err); }
+.job .acts { margin-left: auto; display: flex; gap: 6px; }
+.job .acts button { font-size: 12px; }
+.cool { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 12px; margin-top: 6px; }
+.cool label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.cool select { flex: 1; }
