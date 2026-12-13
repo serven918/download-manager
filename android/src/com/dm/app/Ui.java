@@ -152,6 +152,86 @@ public final class Ui {
         return new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x14000000), g, mask);
     }
 
+    /** 底部弹出面板的一项：图标 + 文字 + 点了做什么 */
+    public static final class SheetItem {
+        final String label;
+        final int icon, color;
+        final Runnable run;
+        public SheetItem(String label, int icon, int color, Runnable run) { this.label = label; this.icon = icon; this.color = color; this.run = run; }
+    }
+
+    /**
+     * 底部弹出面板：上面是标题和说明，下面是每行 4 个的圆形彩色图标（像手机系统的分享面板）
+     */
+    public static android.app.Dialog sheet(Activity a, String title, String subtitle, java.util.List<SheetItem> items) {
+        android.app.Dialog d = new android.app.Dialog(a);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = col(a);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.WHITE);
+        float r = dp(a, 22);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        box.setBackground(bg);
+        box.setPadding(dp(a, 16), dp(a, 10), dp(a, 16), dp(a, 18));
+        // 顶部小横条
+        View handle = new View(a);
+        handle.setBackground(round(0xFFDADDE3, dp(a, 3)));
+        LinearLayout.LayoutParams hl = lp(dp(a, 40), dp(a, 5));
+        hl.gravity = Gravity.CENTER_HORIZONTAL;
+        box.addView(handle, hl);
+        if (title != null && !title.isEmpty()) {
+            TextView t = text(a, title, 16, TEXT, true);
+            t.setSingleLine();
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            box.addView(t, margins(lp(-1, -2), a, 6, 14, 6, 0));
+        }
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView s = text(a, subtitle, 12, MUTED, false);
+            s.setSingleLine();
+            s.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            box.addView(s, margins(lp(-1, -2), a, 6, 3, 6, 0));
+        }
+        LinearLayout row = null;
+        for (int i = 0; i < items.size(); i++) {
+            final SheetItem it = items.get(i);
+            if (i % 4 == 0) {
+                row = row(a);
+                row.setGravity(Gravity.TOP);
+                box.addView(row, margins(lp(-1, -2), a, 0, i == 0 ? 16 : 10, 0, 0));
+            }
+            LinearLayout cell = col(a);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(0, dp(a, 6), 0, dp(a, 6));
+            cell.setBackground(ripple(a));
+            android.widget.ImageView ic = new android.widget.ImageView(a);
+            ic.setImageResource(it.icon);
+            ic.setColorFilter(Color.WHITE);
+            ic.setPadding(dp(a, 13), dp(a, 13), dp(a, 13), dp(a, 13));
+            GradientDrawable c = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{lighten(it.color), it.color});
+            c.setShape(GradientDrawable.OVAL);
+            ic.setBackground(c);
+            ic.setElevation(dp(a, 2));
+            cell.addView(ic, lp(dp(a, 50), dp(a, 50)));
+            TextView l = text(a, it.label, 12, TEXT, false);
+            l.setGravity(Gravity.CENTER);
+            l.setMaxLines(2);
+            cell.addView(l, margins(lp(-2, -2), a, 2, 7, 2, 0));
+            cell.setOnClickListener(v -> { d.dismiss(); it.run.run(); });
+            row.addView(cell, lp(0, -2, 1));
+        }
+        if (row != null) for (int k = items.size() % 4; k > 0 && k < 4; k++) row.addView(new View(a), lp(0, 1, 1));
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setWindowAnimations(android.R.style.Animation_InputMethod); // 从下往上滑出
+        }
+        d.show();
+        return d;
+    }
+
     /** 白底 + 点按水波纹 */
     public static android.graphics.drawable.Drawable ripple(Context c) {
         return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),

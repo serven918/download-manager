@@ -199,6 +199,18 @@ public final class Util {
     }
 
     /** 从一段文字里找出下载地址（剪贴板、分享来的文字） */
+    /** 一个地址：有 http(s):// 的原样返回；像 github.com/a/b.exe 这样没写开头的自动补上 https://；不像地址返回 null */
+    public static String normalizeUrl(String s) {
+        if (s == null) return null;
+        s = s.trim().replaceAll("^[<\"'(（“]+|[>\"')）”,，。;；]+$", "");
+        if (s.isEmpty()) return null;
+        if (s.matches("(?i)^https?://\\S+$")) return s;
+        if (s.startsWith("//")) return "https:" + s;
+        if (s.matches("(?i)^(localhost|\\d{1,3}(\\.\\d{1,3}){3})(:\\d+)?(/\\S*)?$")) return "http://" + s;
+        if (s.matches("(?i)^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,24}(:\\d+)?(/\\S*)?$")) return "https://" + s;
+        return null;
+    }
+
     public static java.util.List<String> findUrls(String text) {
         java.util.List<String> out = new java.util.ArrayList<>();
         if (text == null) return out;

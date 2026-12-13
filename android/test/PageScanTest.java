@@ -28,6 +28,8 @@ public class PageScanTest {
     ok(!AdBlock.isAd("https://www.bilibili.com/video/BV1xx", "www.bilibili.com") && !AdBlock.isAd("https://upos-sz-mirror.bilivideo.com/x.m4s", "www.bilibili.com"), "哔哩哔哩网页和视频分片不拦");
     ok(!AdBlock.isAd("https://www.read.com/shadow/load.js", "www.news.com") && !AdBlock.isAd("https://cdn.x.com/header.css", "www.y.com"), "名字里带 ad 的普通文件不误拦（shadow、load、header）");
     ok(AdBlock.JS.contains("adsbygoogle") && AdBlock.JS.startsWith("(function(){"), "隐藏广告位的样式脚本");
+    ok("https://github.com/serven918/download-manager/raw/main/release/DM-player-Setup-1.16.0.exe".equals(Util.normalizeUrl("github.com/serven918/download-manager/raw/main/release/DM-player-Setup-1.16.0.exe")), "没写 https:// 的地址自动补上");
+    ok("https://a.com/x.zip".equals(Util.normalizeUrl("https://a.com/x.zip")) && "http://192.168.1.5:8080/f.bin".equals(Util.normalizeUrl("192.168.1.5:8080/f.bin")) && Util.normalizeUrl("你好") == null && Util.normalizeUrl("abc") == null, "已有开头的不变、局域网地址补 http://、普通文字不当成地址");
     byte[] ts = new byte[400]; ts[0]=0x47; ts[188]=0x47; File f=new File(d,"ts"); try(FileOutputStream o=new FileOutputStream(f)){o.write(ts);} ok(Util.extFromMagic(f).equals("ts"), "按内容识别 .ts");
   }
 }

@@ -78,6 +78,10 @@ public final class PrefsActivity extends Activity {
             action(c, "自定义主页网址", p.getString("homeUrl", "未设置"), () -> askText("自定义主页网址", "homeUrl", "https://"));
         }
 
+        c = card("主页与书签");
+        action(c, "主页的常用网站", "添加、修改、删除百度、哔哩哔哩等常用网站，或恢复默认", () -> startActivity(new Intent(this, BrowserActivity.class).putExtra("action", "sites").addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+        action(c, "书签管理", "打开、改名、删除书签", () -> startActivity(new Intent(this, BrowserActivity.class).putExtra("action", "bookmarks").addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+
         c = card("广告与隐私");
         toggle(c, "屏蔽广告", "拦截广告、弹窗广告、跟踪统计，隐藏广告位", "adblock", true);
         Set<String> allow = p.getStringSet("adAllow", new HashSet<String>());

@@ -320,8 +320,10 @@ const player = (() => {
   }
   async function askUrl() {
     const r = await ask('打开网址', [{ key: 'url', label: '视频地址（mp4、m3u8、flv 等）', placeholder: 'https://' }], '播放');
-    if (r && /^https?:\/\//i.test(r.url)) playUrl({ url: r.url });
-    else if (r) toast('请输入以 http:// 或 https:// 开头的地址');
+    if (!r || !r.url) return;
+    // 没写 http:// 的地址（例如 example.com/a.mp4）自动补上 https://
+    const u = /^https?:\/\//i.test(r.url) ? r.url : /^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(r.url) ? 'https://' + r.url : null;
+    if (u) playUrl({ url: u }); else toast('这不像是一个视频地址');
   }
 
   const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];

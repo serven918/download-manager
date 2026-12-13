@@ -176,7 +176,8 @@ public final class AddActivity extends Activity {
 
     private List<String> parse() {
         List<String> out = new ArrayList<>();
-        for (String s : urls.getText().toString().split("\\s+")) if (s.matches("(?i)^https?://\\S+$") && !out.contains(s)) out.add(s);
+        // 没写 http:// 的地址（例如 github.com/xxx/file.zip）自动补上 https://
+        for (String s : urls.getText().toString().split("\\s+")) { String u = Util.normalizeUrl(s); if (u != null && !out.contains(u)) out.add(u); }
         return out;
     }
 
@@ -294,7 +295,7 @@ public final class AddActivity extends Activity {
         List<String> list = parse();
         if (list.isEmpty()) {
             probe.setTextColor(Ui.ERR);
-            probe.setText("请输入以 http:// 或 https:// 开头的链接");
+            probe.setText("请输入下载地址，例如 github.com/xxx/file.zip 或 https://…");
             return;
         }
         String base = name.getText().toString().trim();

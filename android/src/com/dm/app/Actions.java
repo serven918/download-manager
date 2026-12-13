@@ -159,7 +159,10 @@ public final class Actions {
     }
 
     // ---------- 删除（记住“同时删除文件”的选择） ----------
-    public static void delete(Activity a, List<Task> list) {
+    public static void delete(Activity a, List<Task> list) { delete(a, list, null); }
+
+    /** 删除任务（可选同时删除文件，记住上次的选择）；after：删除后要做的事（例如退出多选） */
+    public static void delete(Activity a, List<Task> list, Runnable after) {
         if (list.isEmpty()) return;
         CheckBox cb = new CheckBox(a);
         cb.setText("同时删除已下载完成的文件");
@@ -184,6 +187,7 @@ public final class Actions {
                             m().updateSettings(p);
                         }
                     });
+                    if (after != null) after.run();
                 })
                 .show();
     }

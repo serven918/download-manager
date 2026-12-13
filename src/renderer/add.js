@@ -87,8 +87,19 @@ function load(payload) {
   else $('#addNow').focus();
 }
 
+/** 一个地址：已有 http(s):// 的原样；像 github.com/a/b.exe 这样没写开头的自动补上 https:// */
+function normalizeUrl(s) {
+  s = String(s || '').trim().replace(/^[<"'(（“]+|[>"')）”,，。;；]+$/g, '');
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('//')) return 'https:' + s;
+  if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/\S*)?$/i.test(s)) return 'http://' + s;
+  if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,24}(:\d+)?(\/\S*)?$/i.test(s)) return 'https://' + s;
+  return null;
+}
+
 function parseUrls() {
-  return [...new Set($('#addUrls').value.split(/\s+/).map((s) => s.trim()).filter((s) => /^https?:\/\//i.test(s)))];
+  return [...new Set($('#addUrls').value.split(/\s+/).map(normalizeUrl).filter(Boolean))];
 }
 
 function onUrlsChanged() {
@@ -147,7 +158,7 @@ async function submit(start) {
   const urls = parseUrls();
   if (!urls.length) {
     $('#addProbe').className = 'probe err';
-    $('#addProbe').textContent = '请输入以 http:// 或 https:// 开头的链接';
+    $('#addProbe').textContent = '请输入下载地址，例如 github.com/xxx/file.zip 或 https://…';
     $('#addUrls').focus();
     return;
   }

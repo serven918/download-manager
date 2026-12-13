@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.net.Uri;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -310,6 +311,15 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         List<String> items = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         items.add("播放"); acts.add(() -> play(it));
+        // 下载这个视频的网页：用 DM 浏览器打开
+        String page = it.task != null ? it.task.headers.get("Referer") : null;
+        if (page != null && page.startsWith("http")) {
+            items.add("用浏览器访问下载页面"); acts.add(() -> openInBrowser(page));
+        } else if (it.task != null && it.task.url.startsWith("http")) {
+            String site = siteOf(it.task.url);
+            items.add("用浏览器访问下载网站（" + Uri.parse(site).getHost() + "）"); acts.add(() -> openInBrowser(site));
+        }
+        if (it.task != null) { items.add("复制下载地址"); acts.add(() -> Actions.copy(this, it.task.url, "下载地址已复制")); }
         items.add("用其他应用打开"); acts.add(() -> {
             try { startActivity(Intent.createChooser(Actions.viewIntent(this, it.file), "打开方式")); } catch (Exception ignored) { }
         });
@@ -325,6 +335,15 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         new AlertDialog.Builder(this).setTitle(it.file.getName()).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
+    private void openInBrowser(String url) {
+        startActivity(new Intent(this, BrowserActivity.class).putExtra("url", url).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
+
+    private static String siteOf(String url) {
+        Uri u = Uri.parse(url);
+        return u.getScheme() + "://" + u.getHost() + "/";
+    }
+
     private void askUrl() {
         EditText in = new EditText(this);
         in.setHint("https://… 视频地址（mp4、m3u8 等）");
@@ -335,9 +354,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         new AlertDialog.Builder(this).setTitle("播放网络视频").setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("播放", (d, w) -> {
-                    List<String> u = Util.findUrls(in.getText().toString());
-                    if (u.isEmpty()) Toast.makeText(this, "请输入以 http:// 或 https:// 开头的地址", Toast.LENGTH_SHORT).show();
-                    else PlayerActivity.playUrl(this, u.get(0), null, new HashMap<String, String>());
+                    String u = Util.normalizeUrl(in.getText().toString()); // 没写 http:// 的自动补上
+                    if (u == null) Toast.makeText(this, "这不像是一个视频地址", Toast.LENGTH_SHORT).show();
+                    else PlayerActivity.playUrl(this, u, null, new HashMap<String, String>());
                 }).show();
     }
 
@@ -349,41 +368,84 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         @Override
         public View getView(int i, View convert, ViewGroup parent) {
             Item it = shown.get(i);
-            LinearLayout row = Ui.row(LibraryActivity.this);
+            LibraryActivity a = LibraryActivity.this;
             boolean sel = selecting && selected.contains(it.file.getAbsolutePath());
-            row.setBackground(Ui.card(LibraryActivity.this, sel ? 0xFFE3EDFF : Color.WHITE));
-            row.setElevation(Ui.dp(LibraryActivity.this, 1));
+            boolean audio = isAudio(it.file.getName());
+            LinearLayout row = Ui.row(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(Ui.card(a, sel ? 0xFFE3EDFF : Color.WHITE));
+            row.setElevation(Ui.dp(a, 1));
+            row.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 10));
             if (selecting) {
-                android.widget.CheckBox cb = new android.widget.CheckBox(LibraryActivity.this);
+                android.widget.CheckBox cb = new android.widget.CheckBox(a);
                 cb.setChecked(sel);
                 cb.setClickable(false);
                 cb.setFocusable(false);
                 row.addView(cb);
             }
-            row.setPadding(Ui.dp(LibraryActivity.this, 14), Ui.dp(LibraryActivity.this, 12), Ui.dp(LibraryActivity.this, 10), Ui.dp(LibraryActivity.this, 12));
-            FrameLayout badge = new FrameLayout(LibraryActivity.this);
-            badge.addView(Ui.extBadge(LibraryActivity.this, it.file.getName()), new FrameLayout.LayoutParams(-1, -1));
-            row.addView(badge, Ui.margins(Ui.lp(Ui.dp(LibraryActivity.this, 40), Ui.dp(LibraryActivity.this, 28)), LibraryActivity.this, 0, 0, 12, 0));
-            LinearLayout mid = Ui.col(LibraryActivity.this);
-            TextView name = Ui.text(LibraryActivity.this, it.file.getName(), 15, Ui.TEXT, true);
-            Ui.ellipsizeMiddle(name);
-            mid.addView(name);
+            // 左边：缩略图（16:9 圆角），右下角时长，下面看过的进度
+            FrameLayout thumbBox = new FrameLayout(a);
+            android.graphics.drawable.GradientDrawable ph = audio
+                    ? Ui.gradient(0xFF8B5CF6, 0xFFEC4899, Ui.dp(a, 10))
+                    : Ui.gradient(0xFF334155, 0xFF1E293B, Ui.dp(a, 10));
+            thumbBox.setBackground(ph);
+            thumbBox.setClipToOutline(true);
+            android.widget.ImageView img = new android.widget.ImageView(a);
+            img.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            thumbBox.addView(img, new FrameLayout.LayoutParams(-1, -1));
+            TextView icon = Ui.text(a, audio ? "♪" : "▶", audio ? 26 : 20, 0xCCFFFFFF, true);
+            icon.setGravity(Gravity.CENTER);
+            thumbBox.addView(icon, new FrameLayout.LayoutParams(-1, -1));
+            TextView dur = Ui.text(a, "", 10, Color.WHITE, true);
+            dur.setPadding(Ui.dp(a, 5), Ui.dp(a, 1), Ui.dp(a, 5), Ui.dp(a, 1));
+            dur.setBackground(Ui.round(0xB3000000, Ui.dp(a, 4)));
+            dur.setVisibility(View.GONE);
+            FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+            dl.setMargins(0, 0, Ui.dp(a, 5), Ui.dp(a, 6));
+            thumbBox.addView(dur, dl);
             int p = pos.getInt("pos:" + it.file.getAbsolutePath(), 0);
-            String info = Util.fmtBytes(it.file.length()) + (p > 0 ? " · 上次看到 " + PlayerActivity.fmt(p) : "");
-            mid.addView(Ui.text(LibraryActivity.this, info, 12, p > 0 ? Ui.ACCENT : Ui.MUTED, false));
+            long total = Thumbs.duration(a, it.file);
+            if (total <= 0) total = pos.getInt("dur:" + it.file.getAbsolutePath(), 0);
+            if (p > 0 && total > 0) {
+                android.widget.ProgressBar pb = new android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+                pb.setMax(1000);
+                pb.setProgressDrawable(Ui.progressDrawable(a, Ui.GRAD_A, 0xFFEC4899, 0x66FFFFFF, 0));
+                pb.setProgress((int) Math.min(1000, (long) p * 1000 / total));
+                thumbBox.addView(pb, new FrameLayout.LayoutParams(-1, Ui.dp(a, 3), Gravity.BOTTOM));
+            }
+            row.addView(thumbBox, Ui.margins(Ui.lp(Ui.dp(a, 118), Ui.dp(a, 66)), a, 0, 0, 12, 0));
+            Thumbs.load(a, it.file, img, dur);
+            img.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> icon.setVisibility(img.getDrawable() != null ? View.GONE : View.VISIBLE));
+
+            // 右边：标题（两行）、大小 · 日期、看到哪里
+            LinearLayout mid = Ui.col(a);
+            TextView name = Ui.text(a, it.file.getName().replaceAll("\\.[^.]+$", ""), 14, Ui.TEXT, true);
+            name.setMaxLines(2);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setLineSpacing(Ui.dp(a, 1), 1f);
+            mid.addView(name);
+            String ext = Util.extOf(it.file.getName()).toUpperCase(java.util.Locale.ROOT);
+            String date = new java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA).format(new java.util.Date(it.file.lastModified()));
+            mid.addView(Ui.text(a, ext + " · " + Util.fmtBytes(it.file.length()) + " · " + date, 11, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), a, 0, 4, 0, 0));
+            if (p > 0) {
+                TextView seen = Ui.text(a, "看到 " + PlayerActivity.fmt(p) + (total > 0 ? " / " + PlayerActivity.fmt(total) : ""), 11, Ui.ACCENT, true);
+                seen.setPadding(Ui.dp(a, 7), Ui.dp(a, 1), Ui.dp(a, 7), Ui.dp(a, 1));
+                seen.setBackground(Ui.pill(0xFFEAF1FF, 0, a));
+                mid.addView(seen, Ui.margins(Ui.lp(-2, -2), a, 0, 5, 0, 0));
+            }
             row.addView(mid, Ui.lp(0, -2, 1));
-            ImageButton playBtn = new ImageButton(LibraryActivity.this);
-            playBtn.setImageResource(R.drawable.ic_more);
-            playBtn.setColorFilter(0xFF8A94A6);
-            playBtn.setBackground(null);
-            playBtn.setFocusable(false);
-            playBtn.setContentDescription("更多");
-            playBtn.setOnClickListener(v -> menu(it)); // 更多：用其他应用打开、分享、从头播放、删除
-            playBtn.setVisibility(selecting ? View.GONE : View.VISIBLE);
-            row.addView(playBtn, Ui.lp(Ui.dp(LibraryActivity.this, 44), Ui.dp(LibraryActivity.this, 44)));
-            LinearLayout wrap = Ui.col(LibraryActivity.this);
+            ImageButton more = new ImageButton(a);
+            more.setImageResource(R.drawable.ic_more);
+            more.setColorFilter(0xFF8A94A6);
+            more.setBackground(null);
+            more.setFocusable(false);
+            more.setContentDescription("更多");
+            more.setOnClickListener(v -> menu(it)); // 更多：访问下载页面、用其他应用打开、分享、从头播放、删除
+            more.setVisibility(selecting ? View.GONE : View.VISIBLE);
+            row.addView(more, Ui.lp(Ui.dp(a, 40), Ui.dp(a, 44)));
+            LinearLayout wrap = Ui.col(a);
             wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            wrap.setPadding(Ui.dp(LibraryActivity.this, 12), Ui.dp(LibraryActivity.this, 5), Ui.dp(LibraryActivity.this, 12), Ui.dp(LibraryActivity.this, 5));
+            wrap.setPadding(Ui.dp(a, 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));
             wrap.addView(row);
             return wrap;
         }

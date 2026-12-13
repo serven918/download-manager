@@ -116,6 +116,15 @@ public final class BrowserActivity extends Activity {
         String start = getIntent().getStringExtra("url");
         if (start == null && getIntent().getData() != null) start = getIntent().getData().toString();
         if (start != null) openInNewTab(start);
+        handleAction(getIntent());
+    }
+
+    /** 浏览器设置里点“常用网站”“书签管理”时跳过来 */
+    private void handleAction(Intent i) {
+        String a = i.getStringExtra("action");
+        if (a == null) return;
+        i.removeExtra("action");
+        h.postDelayed(() -> { if ("sites".equals(a)) manageSites(); else if ("bookmarks".equals(a)) manageBookmarks(); }, 300);
     }
 
     @Override
@@ -123,6 +132,7 @@ public final class BrowserActivity extends Activity {
         super.onNewIntent(intent);
         String start = intent.getStringExtra("url");
         if (start != null) openInNewTab(start);
+        handleAction(intent);
     }
 
     // ================= 界面 =================
@@ -175,6 +185,13 @@ public final class BrowserActivity extends Activity {
             if (progress.getVisibility() == View.VISIBLE) cur.web.stopLoading(); else cur.web.reload();
         });
         bar.addView(reload, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
+        // “书”字书签按钮：打开书签列表
+        TextView bookBtn = Ui.text(this, "书", 14, 0xFFB45309, true);
+        bookBtn.setGravity(Gravity.CENTER);
+        bookBtn.setBackground(Ui.pill(0xFFFEF3C7, 0xFFFCD34D, this));
+        bookBtn.setContentDescription("书签");
+        bookBtn.setOnClickListener(v -> manageBookmarks());
+        bar.addView(bookBtn, Ui.margins(Ui.lp(Ui.dp(this, 30), Ui.dp(this, 30)), this, 2, 0, 6, 0));
         page.addView(bar);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -668,6 +685,9 @@ public final class BrowserActivity extends Activity {
         public void editSites() { h.post(() -> { if (t == cur && isHome(t.url)) manageSites(); }); }
 
         @JavascriptInterface
+        public void addSite() { h.post(() -> { if (t == cur && isHome(t.url)) addSite(); }); }
+
+        @JavascriptInterface
         public void editBookmarks() { h.post(() -> { if (t == cur && isHome(t.url)) manageBookmarks(); }); }
     }
 
@@ -783,46 +803,48 @@ public final class BrowserActivity extends Activity {
     }
 
     // ================= 菜单 =================
+    /** 菜单：底部弹出的图标面板。开关类设置（屏蔽广告、常用网站、清除数据等）都在“浏览器设置”里 */
     private void showMenu() {
         boolean isPage = cur.url != null && cur.url.startsWith("http");
-        List<String> items = new ArrayList<>();
-        List<Runnable> acts = new ArrayList<>();
-        items.add("新窗口"); acts.add(() -> openInNewTab(null));
-        boolean ab = prefs.getBoolean("adblock", true);
-        items.add(ab ? "屏蔽广告：已开启" + (isPage && cur.blocked > 0 ? "（本页已拦截 " + cur.blocked + " 个）" : "") + " · 点击关闭" : "屏蔽广告：已关闭 · 点击开启");
-        acts.add(() -> {
-            prefs.edit().putBoolean("adblock", !ab).apply();
-            Toast.makeText(this, ab ? "已关闭广告拦截" : "已开启广告拦截：拦截广告、弹窗广告和跟踪统计", Toast.LENGTH_SHORT).show();
-            if (isPage) cur.web.reload();
-        });
-        if (isPage && ab) {
-            String host = hostOf(cur.url);
-            boolean allowed = adAllowed(host);
-            items.add(allowed ? "本网站恢复屏蔽广告" : "本网站不屏蔽广告（网页显示不正常时用）");
-            acts.add(() -> {
-                java.util.Set<String> s = new java.util.HashSet<>(prefs.getStringSet("adAllow", new java.util.HashSet<String>()));
-                if (allowed) s.remove(host); else s.add(host);
-                prefs.edit().putStringSet("adAllow", s).apply();
-                Toast.makeText(this, allowed ? "已对 " + host + " 恢复屏蔽广告" : host + " 不再屏蔽广告", Toast.LENGTH_SHORT).show();
-                cur.web.reload();
-            });
-        }
-        items.add("网页视频倍速播放…"); acts.add(this::chooseWebSpeed);
-        if (isPage) { items.add(isBookmarked(cur.url) ? "取消书签" : "加入书签"); acts.add(this::toggleBookmark); }
-        items.add("书签（打开、改名、删除）"); acts.add(this::manageBookmarks);
-        items.add("编辑主页的常用网站"); acts.add(this::manageSites);
-        items.add("历史记录"); acts.add(this::showHistory);
+        List<Ui.SheetItem> it = new ArrayList<>();
+        it.add(new Ui.SheetItem("新窗口", R.drawable.ic_m_tab, 0xFF3B82F6, () -> openInNewTab(null)));
+        it.add(new Ui.SheetItem("书签", R.drawable.ic_m_bookmarks, 0xFFF59E0B, this::manageBookmarks));
+        it.add(new Ui.SheetItem("历史记录", R.drawable.ic_m_history, 0xFF8B5CF6, this::showHistory));
         if (isPage) {
-            items.add("复制网址"); acts.add(() -> Actions.copy(this, cur.url, "网址已复制"));
-            items.add("用 DM 下载本页（找网页里的视频）"); acts.add(() -> sendToDm(cur.url, null, null));
-            items.add("用其他浏览器打开"); acts.add(() -> {
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cur.url))); } catch (Exception ignored) { }
-            });
+            boolean bm = isBookmarked(cur.url);
+            it.add(new Ui.SheetItem(bm ? "取消书签" : "加入书签", R.drawable.ic_m_star, 0xFFEAB308, this::toggleBookmark));
         }
-        items.add("清除浏览数据（Cookie、缓存、历史）"); acts.add(this::clearData);
-        if ("custom".equals(prefs.getString("homeMode", "dm"))) { items.add("DM 主页（常用网站、书签）"); acts.add(() -> showDmHome(cur)); }
-        items.add("浏览器设置"); acts.add(() -> startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "browser")));
-        new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
+        it.add(new Ui.SheetItem("视频倍速", R.drawable.ic_m_speed, 0xFFEC4899, this::chooseWebSpeed));
+        if (isPage) {
+            it.add(new Ui.SheetItem("下载本页视频", R.drawable.ic_m_download, 0xFF10B981, () -> sendToDm(cur.url, null, null)));
+            it.add(new Ui.SheetItem("复制网址", R.drawable.ic_m_copy, 0xFF64748B, () -> Actions.copy(this, cur.url, "网址已复制")));
+            it.add(new Ui.SheetItem("分享网页", R.drawable.ic_m_share, 0xFF0EA5E9, () -> {
+                Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, cur.url).putExtra(Intent.EXTRA_SUBJECT, cur.web.getTitle());
+                startActivity(Intent.createChooser(i, "分享网页"));
+            }));
+            it.add(new Ui.SheetItem("其他浏览器打开", R.drawable.ic_m_open, 0xFF6366F1, () -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(cur.url))); } catch (Exception ignored) { }
+            }));
+            if (prefs.getBoolean("adblock", true)) {
+                String host = hostOf(cur.url);
+                boolean allowed = adAllowed(host);
+                it.add(new Ui.SheetItem(allowed ? "本站恢复拦截" : "本站不拦广告", R.drawable.ic_m_shield, allowed ? 0xFF16A34A : 0xFF94A3B8, () -> {
+                    java.util.Set<String> st = new java.util.HashSet<>(prefs.getStringSet("adAllow", new java.util.HashSet<String>()));
+                    if (allowed) st.remove(host); else st.add(host);
+                    prefs.edit().putStringSet("adAllow", st).apply();
+                    Toast.makeText(this, allowed ? "已对 " + host + " 恢复屏蔽广告" : host + " 不再屏蔽广告", Toast.LENGTH_SHORT).show();
+                    cur.web.reload();
+                }));
+            }
+        }
+        if ("custom".equals(prefs.getString("homeMode", "dm"))) it.add(new Ui.SheetItem("DM 主页", R.drawable.ic_m_home, 0xFF3B82F6, () -> showDmHome(cur)));
+        it.add(new Ui.SheetItem("浏览器设置", R.drawable.ic_m_settings, 0xFF475569, () -> startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "browser"))));
+        String title = isPage ? (cur.web.getTitle() != null && !cur.web.getTitle().isEmpty() ? cur.web.getTitle() : cur.url) : "DM 浏览器";
+        String sub;
+        if (!isPage) sub = tabs.size() + " 个窗口";
+        else if (!prefs.getBoolean("adblock", true)) sub = cur.url + "  ·  广告拦截已关闭";
+        else sub = cur.url + "  ·  " + (adAllowed(hostOf(cur.url)) ? "本站不拦截广告" : "本页已拦截 " + cur.blocked + " 个广告");
+        Ui.sheet(this, title, sub, it);
     }
 
     // ================= 书签、历史、常用网站（保存在手机上） =================
@@ -953,6 +975,35 @@ public final class BrowserActivity extends Activity {
                 .setNegativeButton("关闭", null).show();
     }
 
+    /** 主页“添加”：从书签里挑网站（可以多选），或者手动输入 */
+    private void addSite() {
+        List<Map<String, Object>> bm = loadList("bookmarks");
+        List<Map<String, Object>> l = sites();
+        java.util.Set<String> have = new java.util.HashSet<>();
+        for (Map<String, Object> m : l) have.add(String.valueOf(m.get("url")));
+        final List<Map<String, Object>> cand = new ArrayList<>();
+        for (Map<String, Object> m : bm) if (!have.contains(String.valueOf(m.get("url")))) cand.add(m);
+        if (cand.isEmpty()) {
+            editPair("添加网站", "", "https://", (n, u) -> { l.add(item(n.isEmpty() ? u : n, u)); saveList("sites", l); afterListChange(); });
+            return;
+        }
+        String[] names = new String[cand.size()];
+        final boolean[] checked = new boolean[cand.size()];
+        for (int k = 0; k < names.length; k++) names[k] = String.valueOf(cand.get(k).get("title"));
+        new AlertDialog.Builder(this).setTitle("从书签添加到主页（可多选）")
+                .setMultiChoiceItems(names, checked, (d, w, on) -> checked[w] = on)
+                .setNeutralButton("手动输入网址", (d, w) -> editPair("添加网站", "", "https://", (n, u) -> { l.add(item(n.isEmpty() ? u : n, u)); saveList("sites", l); afterListChange(); }))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("添加", (d, w) -> {
+                    int n = 0;
+                    for (int k = 0; k < checked.length; k++) if (checked[k]) { l.add(item(cleanTitle(String.valueOf(cand.get(k).get("title"))), String.valueOf(cand.get(k).get("url")))); n++; }
+                    if (n == 0) return;
+                    saveList("sites", l);
+                    afterListChange();
+                    Toast.makeText(this, "已添加 " + n + " 个网站到主页", Toast.LENGTH_SHORT).show();
+                }).show();
+    }
+
     private void siteActions(int i) {
         List<Map<String, Object>> l = sites();
         if (i < 0 || i >= l.size()) return;
@@ -1041,7 +1092,7 @@ public final class BrowserActivity extends Activity {
             sb.append("<a href='").append(esc(String.valueOf(st.get(i).get("url")))).append("' oncontextmenu='DM.editSite(").append(i).append(");return false'><b style='background:#")
               .append(String.format(Locale.ROOT, "%06X", color & 0xFFFFFF)).append("'>").append(esc(n.isEmpty() ? "?" : n.substring(0, 1))).append("</b><span>").append(esc(n)).append("</span></a>");
         }
-        sb.append("<a href='#' class='add' onclick='DM.editSites();return false'><b>＋</b><span>添加</span></a></div>");
+        sb.append("<a href='#' class='add' onclick='DM.addSite();return false'><b>＋</b><span>添加</span></a></div>");
         List<Map<String, Object>> bm = loadList("bookmarks");
         if (!bm.isEmpty()) {
             sb.append("<div class='hd'><b>书签</b><a href='#' onclick='DM.editBookmarks();return false'>管理</a></div><div class='l'>");

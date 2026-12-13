@@ -70,18 +70,36 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         subtitle = Ui.text(this, "Download Manager", 12, 0xCCFFFFFF, false);
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
-        ImageButton browser = new ImageButton(this);
-        browser.setImageResource(R.drawable.ic_web);
-        browser.setBackground(null);
-        browser.setContentDescription("DM 浏览器");
-        browser.setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class)));
-        bar.addView(browser, Ui.lp(Ui.dp(this, 48), Ui.dp(this, 48)));
         ImageButton more = new ImageButton(this);
         more.setImageResource(R.drawable.ic_more);
         more.setBackground(null);
         more.setOnClickListener(this::showMenu);
         bar.addView(more, Ui.lp(Ui.dp(this, 48), Ui.dp(this, 48)));
         page.addView(bar);
+        normalBar = bar;
+
+        // 批量删除时的顶栏：已选 N 个 · 已完成 · 全选 · 删除 · 取消
+        LinearLayout sb = Ui.topBar(this, "");
+        sb.removeAllViews();
+        selectBar = sb;
+        selCount = Ui.text(this, "", 18, Color.WHITE, true);
+        sb.addView(selCount, Ui.lp(0, -2, 1));
+        sb.addView(barBtn("已完成", v -> { selected.clear(); for (Task t : shown) if (Task.DONE.equals(t.state)) selected.add(t.id); updateSelect(); }));
+        sb.addView(barBtn("全选", v -> {
+            boolean all = selected.size() == shown.size();
+            selected.clear();
+            if (!all) for (Task t : shown) selected.add(t.id);
+            updateSelect();
+        }));
+        sb.addView(barBtn("删除", v -> {
+            List<Task> l = new ArrayList<>();
+            for (Task t : shown) if (selected.contains(t.id)) l.add(t);
+            if (l.isEmpty()) { android.widget.Toast.makeText(this, "请先勾选要删除的任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            Actions.delete(this, l, () -> setSelecting(false));
+        }));
+        sb.addView(barBtn("取消", v -> setSelecting(false)));
+        sb.setVisibility(View.GONE);
+        page.addView(sb);
 
         // 筛选
         LinearLayout tabBar = Ui.row(this);
@@ -97,6 +115,13 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             tabs.add(t);
             tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
         }
+        tabBar.addView(new View(this), Ui.lp(0, 1, 1));
+        TextView batch = Ui.text(this, "批量删除", 13, 0xFFE5484D, true);
+        batch.setGravity(Gravity.CENTER);
+        batch.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
+        batch.setBackground(Ui.pill(0xFFFFF1F1, 0xFFFFC9C9, this));
+        batch.setOnClickListener(v -> setSelecting(true));
+        tabBar.addView(batch);
         page.addView(tabBar);
         page.addView(Ui.divider(this));
 
@@ -134,13 +159,49 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         setContentView(root);
     }
 
+    // ---------- 批量删除（多选） ----------
+    private boolean selecting;
+    private final java.util.Set<String> selected = new java.util.HashSet<>();
+    private LinearLayout normalBar, selectBar;
+    private TextView selCount;
+
+    private TextView barBtn(String text, View.OnClickListener l) {
+        TextView b = Ui.text(this, text, 14, Color.WHITE, true);
+        b.setPadding(Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 9), Ui.dp(this, 10));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private void setSelecting(boolean on) {
+        if (on && shown.isEmpty()) { android.widget.Toast.makeText(this, "这里没有任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
+        selecting = on;
+        selected.clear();
+        normalBar.setVisibility(on ? View.GONE : View.VISIBLE);
+        selectBar.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (on) android.widget.Toast.makeText(this, "点任务勾选，“已完成”一次选中所有下载完的", android.widget.Toast.LENGTH_SHORT).show();
+        updateSelect();
+    }
+
+    private void toggleSelect(Task t) {
+        if (!selected.remove(t.id)) selected.add(t.id);
+        updateSelect();
+    }
+
+    private void updateSelect() {
+        selCount.setText("已选 " + selected.size() + " 个");
+        adapter.notifyDataSetChanged();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (selecting) { setSelecting(false); return; }
+        super.onBackPressed();
+    }
+
     private void showMenu(View anchor) {
         PopupMenu p = new PopupMenu(this, anchor);
         p.getMenu().add("全部开始");
         p.getMenu().add("全部暂停");
-        p.getMenu().add("DM 浏览器");
-        p.getMenu().add("删除任务…");
-        p.getMenu().add("清除已完成");
         p.getMenu().add("设置");
         p.getMenu().add("使用说明");
         p.getMenu().add("版本更新内容");
@@ -148,9 +209,6 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             String t = item.getTitle().toString();
             if (t.equals("全部开始")) { m.startAll(); DmApp.get().ensureService(); }
             else if (t.equals("全部暂停")) Actions.bg(m::pauseAll);
-            else if (t.equals("DM 浏览器")) startActivity(new Intent(this, BrowserActivity.class));
-            else if (t.equals("删除任务…")) Actions.deletePick(this, shown);
-            else if (t.equals("清除已完成")) Actions.clearCompleted(this);
             else if (t.equals("设置")) startActivity(new Intent(this, SettingsActivity.class));
             else if (t.equals("使用说明")) startActivity(new Intent(this, HelpActivity.class));
             else startActivity(new Intent(this, HelpActivity.class).putExtra("section", "changelog"));
@@ -270,6 +328,10 @@ public final class MainActivity extends Activity implements TaskManager.Listener
                 row.setBackground(Ui.card(MainActivity.this, Color.WHITE));
                 row.setElevation(Ui.dp(MainActivity.this, 1));
                 row.setPadding(Ui.dp(MainActivity.this, 14), Ui.dp(MainActivity.this, 12), Ui.dp(MainActivity.this, 6), Ui.dp(MainActivity.this, 12));
+                h.check = new android.widget.CheckBox(MainActivity.this);
+                h.check.setClickable(false);
+                h.check.setFocusable(false);
+                row.addView(h.check);
                 h.badgeBox = new FrameLayout(MainActivity.this);
                 row.addView(h.badgeBox, Ui.margins(Ui.lp(Ui.dp(MainActivity.this, 40), Ui.dp(MainActivity.this, 28)), MainActivity.this, 0, 0, 12, 0));
                 LinearLayout mid = Ui.col(MainActivity.this);
@@ -316,9 +378,19 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             h.action.setOnLongClickListener(v -> { Actions.menu(MainActivity.this, t); return true; });
             h.del.setOnClickListener(v -> Actions.delete(MainActivity.this, java.util.Collections.singletonList(t)));
             // 点整行：已完成 → 打开文件；其他 → 开始 / 暂停。长按：更多操作
-            h.row.setOnClickListener(v -> Actions.primary(MainActivity.this, t));
-            h.row.setOnLongClickListener(v -> { Actions.menu(MainActivity.this, t); return true; });
-            h.row.setBackground(Ui.card(MainActivity.this, Color.WHITE));
+            h.row.setOnClickListener(v -> { if (selecting) toggleSelect(t); else Actions.primary(MainActivity.this, t); });
+            h.row.setOnLongClickListener(v -> {
+                // 长按：进入批量删除并选中这一项
+                if (!selecting) setSelecting(true);
+                toggleSelect(t);
+                return true;
+            });
+            boolean sel = selecting && selected.contains(t.id);
+            h.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
+            h.check.setChecked(sel);
+            h.action.setVisibility(selecting ? View.GONE : View.VISIBLE);
+            h.del.setVisibility(selecting ? View.GONE : View.VISIBLE);
+            h.row.setBackground(Ui.card(MainActivity.this, sel ? 0xFFE3EDFF : Color.WHITE));
             return convert;
         }
     }
@@ -346,6 +418,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         ProgressBar bar;
         ImageButton action, del;
         LinearLayout row;
+        android.widget.CheckBox check;
     }
 
     // ---------- 权限、更新内容 ----------
