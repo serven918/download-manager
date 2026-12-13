@@ -14,13 +14,39 @@ app.setPath('userData', path.join(tmp, 'user'));
 app.setPath('pictures', path.join(tmp, 'pics'));
 process.env.DMP_TEST = '1';
 
+// 假的 Chrome：装了一个扩展（往网页里加标记，带弹出窗口）
+const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
+function makeExt(dir, name, mark) {
+  fs.mkdirSync(path.join(dir, '_locales', 'zh_CN'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: '__MSG_n__', version: '1.2.3', description: '__MSG_d__', default_locale: 'zh_CN',
+    action: { default_popup: 'popup.html' }, content_scripts: [{ matches: ['<all_urls>'], js: ['cs.js'], run_at: 'document_end' }] }));
+  fs.writeFileSync(path.join(dir, '_locales', 'zh_CN', 'messages.json'), JSON.stringify({ n: { message: name }, d: { message: '测试用的扩展' } }));
+  fs.writeFileSync(path.join(dir, 'cs.js'), `document.documentElement.dataset.${mark} = '1';`);
+  fs.writeFileSync(path.join(dir, 'popup.html'), '<meta charset="utf-8"><body style="width:220px;height:90px;margin:0;font:14px sans-serif"><b>扩展弹窗</b></body>');
+}
+const chromeDir = path.join(tmp, 'chrome');
+makeExt(path.join(chromeDir, 'Default', 'Extensions', EXT_ID, '1.2.3_0'), '网页标记助手', 'markA');
+process.env.DMP_CHROME_DIR = chromeDir;
+// 假的网上应用店：返回 crx3 文件
+const storeExt = path.join(tmp, 'store-ext');
+makeExt(storeExt, '应用店扩展', 'markB');
+require('child_process').execFileSync('python3', ['-c', `import zipfile,os,sys
+z=zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED)
+for r,d,f in os.walk(sys.argv[1]):
+  for x in f: p=os.path.join(r,x); z.write(p, os.path.relpath(p, sys.argv[1]))
+z.close()`, storeExt, path.join(tmp, 'store.zip')]);
+const zipBuf = fs.readFileSync(path.join(tmp, 'store.zip'));
+const crx = Buffer.concat([Buffer.from('Cr24'), Buffer.from([3, 0, 0, 0, 0, 0, 0, 0]), zipBuf]);
+
 const results = [];
 const check = (ok, msg) => { results.push(ok); console.log((ok ? '✓ ' : '✗ ') + msg); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 假的 DM：收到交过来的下载
 const toDM = [];
+const dmPaths = [];
 http.createServer((req, res) => {
+  dmPaths.push(req.url);
   let b = '';
   req.on('data', (c) => (b += c));
   req.on('end', () => { try { toDM.push({ h: req.headers, ...JSON.parse(b) }); } catch (_) { /* ignore */ } res.writeHead(200); res.end('{"ok":true}'); });
@@ -47,12 +73,37 @@ const site = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': buf.length, 'Accept-Ranges': 'bytes' });
     return res.end(buf);
   }
+  if (u === '/media-page') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><title>音乐和视频流 - 测试站</title><body><h2>音乐和视频流</h2>
+      <audio src="/audio/song.mp3" controls autoplay muted></audio>
+      <script>fetch('/hls/index.m3u8')</script>
+      <div id="appad" style="position:fixed;right:10px;bottom:10px;width:120px;height:130px;background:#ffcc00;border-radius:12px;text-align:center">
+        <img src="/files/x.png" width="60"><div>下载 APP</div><span>✕</span></div></body>`);
+  }
+  if (u === '/audio/song.mp3') { const buf = fs.readFileSync(path.join(media, '歌曲.mp3')); res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': buf.length }); return res.end(buf); }
+  if (u.startsWith('/hls/')) {
+    const f = path.join(media, 'hls', path.basename(u.split('?')[0]));
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': f.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t' });
+    return res.end(fs.readFileSync(f));
+  }
+  // 假的 GitHub：DM-player 检查更新
+  if (u.startsWith('/upd/player/package.json')) { res.writeHead(200); return res.end('{"version":"9.9.9"}'); }
+  if (u.startsWith('/upd/player/CHANGELOG.md')) { res.writeHead(200); return res.end('# DM-player 更新日志\n\n## 9.9.9（2026-12-13）\n\n- 新功能甲\n- 新功能乙\n'); }
+  if (u.startsWith('/dl/DM-player-Setup-9.9.9.exe')) { res.writeHead(200, { 'Content-Length': 200000 }); return res.end(Buffer.alloc(200000, 1)); }
+  if (u.startsWith('/crx')) { res.writeHead(200, { 'Content-Type': 'application/x-chrome-extension' }); return res.end(crx); }
   if (u.startsWith('/files/')) { res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="setup.zip"' }); return res.end(Buffer.alloc(1024)); }
   if (u.startsWith('/ads/')) { adHits++; res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end('window.__ad=1'); }
   res.writeHead(404); res.end();
 }).listen(0, '127.0.0.1');
 let adHits = 0;
 
+site.on('listening', () => {
+  process.env.DMP_UPDATE_RAW = `http://127.0.0.1:${site.address().port}/upd`;
+  process.env.DMP_UPDATE_DL = `http://127.0.0.1:${site.address().port}/dl`;
+  process.env.DMP_CRX_URL = `http://127.0.0.1:${site.address().port}/crx`;
+});
 require(path.join(__dirname, '..', 'player', 'main.js'));
 
 app.whenReady().then(async () => {
@@ -169,6 +220,152 @@ app.whenReady().then(async () => {
     await js(`openSpecial('dm://settings')`);
     await sleep(400);
     await shot('b-settings.png');
+
+    // 13. 双击标签页关闭
+    await js(`makeTab('dm://newtab', { background: true })`);
+    await sleep(300);
+    const nTabs = await js(`tabs.length`);
+    await js(`document.querySelector('.tab:last-child').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await sleep(300);
+    check(await js(`tabs.length`) === nTabs - 1, `双击标签页：关闭这个标签页（${nTabs} 个 → ${await js('tabs.length')} 个）`);
+
+    // 14. 地址栏后面的历史记录、书签：下拉打开
+    await js(`navigate('http://127.0.0.1:${site.address().port}/', active.pinned ? null : active)`);
+    await sleep(1500);
+    await js(`document.getElementById('btnHist').click()`);
+    await sleep(300);
+    const hd = await js(`({ open: !document.getElementById('dropdown').hidden, rows: document.querySelectorAll('#dropdown .dd-row').length, groups: [...document.querySelectorAll('#dropdown .dd-group')].map(x => x.textContent) })`);
+    check(hd.open && hd.rows >= 2 && hd.groups.includes('今天'), `点地址栏后面的“历史记录”：下拉列出 ${hd.rows} 条（按今天 / 昨天分组）`);
+    await shot('b-dd-history.png');
+    await js(`document.getElementById('btnBm').click()`);
+    await sleep(300);
+    const bd = await js(`({ rows: [...document.querySelectorAll('#dropdown .dd-row .dd-t')].map(x => x.textContent), star: document.querySelector('#dropdown [data-a=star]')?.textContent })`);
+    check(bd.rows.length === 1 && /第6集/.test(bd.rows[0]) && /收藏本页/.test(bd.star || ''), `点“书签”：下拉列出书签“${bd.rows[0]}”，可以收藏本页`);
+    await shot('b-dd-bookmarks.png');
+    await js(`document.querySelector('#dropdown .dd-row').click()`);
+    await sleep(1200);
+    check(/第6集|ep6/.test(await js('active.url + active.title')), '点下拉里的书签：打开这个网页');
+    await js(`closeDropdown()`);
+
+    // 15. 网页里的视频、音频：DM-player 自己下载（普通文件和 m3u8 视频流）
+    const dlDir = path.join(tmp, 'dl');
+    await js(`saveSettings({ downloadDir: ${JSON.stringify(dlDir)} })`);
+    await js(`navigate('http://127.0.0.1:${site.address().port}/media-page', active)`);
+    await sleep(3000);
+    await js(`document.getElementById('btnSniff').click()`);
+    await sleep(300);
+    const kinds = await js(`[...document.querySelectorAll('#dropdown .dd-media .kind')].map(x => x.textContent)`);
+    check(kinds.includes('音频') && kinds.includes('视频流'), `“视频”按钮下拉列出本页的视频和音频：${kinds.join('、')}`);
+    await shot('b-dd-media.png');
+    await js(`[...document.querySelectorAll('#dropdown .dd-media')].forEach(r => r.querySelector('[data-a=dl]').click())`);
+    let dl = [];
+    for (let i = 0; i < 60; i++) {
+      await sleep(250);
+      dl = await js(`[...__dmpPanels.dls.values()].map(d => ({ state: d.state, file: d.file || '', err: d.error || '' }))`);
+      if (dl.length >= 2 && dl.every((d) => d.state !== 'running')) break;
+    }
+    const files = dl.filter((d) => d.state === 'done').map((d) => d.file);
+    const mp3 = files.find((f) => f.endsWith('.mp3')), ts = files.find((f) => f.endsWith('.ts'));
+    check(mp3 && fs.statSync(mp3).size === fs.statSync(path.join(media, '歌曲.mp3')).size, `下载音频：保存为 ${mp3 ? path.basename(mp3) : '（失败 ' + JSON.stringify(dl) + '）'}，大小和原文件一样（${mp3 ? fs.statSync(mp3).size : 0} / ${fs.statSync(path.join(media, '歌曲.mp3')).size}）`);
+    check(ts && fs.statSync(ts).size === 338400 * 2, `下载 m3u8 视频流：两段合成一个文件 ${ts ? path.basename(ts) + '（' + fs.statSync(ts).size + ' 字节）' : '（失败）'}`);
+    await js(`document.getElementById('btnDl').click()`);
+    await sleep(300);
+    check(await js(`document.querySelectorAll('#dropdown .dd-dl.done').length`) >= 2, '工具栏“下载”按钮：下拉显示下载进度和完成的文件（打开 / 文件夹）');
+    await shot('b-dd-downloads.png');
+    await js(`closeDropdown()`);
+
+    // 16. 浮在网页上的“下载 APP”推广被隐藏
+    const appad = await js(`document.querySelector('.page.active webview').executeJavaScript("getComputedStyle(document.getElementById('appad')).display")`);
+    check(appad === 'none', `网页右下角浮动的“下载 APP”推广被屏蔽（display: ${appad}）`);
+    await shot('b-appad.png');
+
+    // 17. 打开 DM 下载器：DM 已在运行时把窗口显示出来
+    dmPaths.length = 0;
+    await js(`openDM()`);
+    await sleep(800);
+    check(dmPaths.includes('/show'), `菜单“打开 DM 下载器”：通知 DM 显示主窗口（DM 收到 ${dmPaths.join(', ') || '没有请求'}）`);
+
+    // 18. 播放列表：Ctrl 逐个多选、圈选、批量移除
+    await js(`activate(tabs.find(x => x.pinned))`);
+    await js(`player.addItems(${JSON.stringify(['第01集.mp4', '第02集.ts', '第03集.flv', '歌曲.mp3'].map((f) => ({ url: 'file:///' + f, name: f, path: path.join(media, f), size: 1000 })))}, false)`);
+    await sleep(400);
+    const before = await js(`document.querySelectorAll('#plItems .pli').length`);
+    await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); })()`);
+    await sleep(200);
+    const s1 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent })`);
+    check(s1.sel === 2 && s1.bar, `播放列表 Ctrl+单击 逐个多选：选中 2 个，上方出现“${s1.n} · 全选 · 移除 · 删除文件 · 取消”`);
+    await shot('p-multiselect.png');
+    // 圈选：从第一项的序号按下，拖到最后一项
+    await js(`(() => {
+      const p = document.querySelectorAll('#plItems .pli'), a = p[0].querySelector('.n').getBoundingClientRect(), b = p[p.length - 1].getBoundingClientRect();
+      p[0].querySelector('.n').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: a.left + 5, clientY: a.top + 5 }));
+      document.dispatchEvent(new MouseEvent('mousemove', { clientX: a.left + 5, clientY: b.top + b.height / 2 }));
+      window.__mq = document.querySelector('#plItems .marquee') ? 1 : 0;
+    })()`);
+    await sleep(100);
+    await shot('p-marquee.png');
+    await js(`document.dispatchEvent(new MouseEvent('mouseup', {}))`);
+    await sleep(200);
+    const s2 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, mq: window.__mq })`);
+    check(s2.mq === 1 && s2.sel === before, `用鼠标圈选：拖出方框，选中 ${s2.sel}/${before} 个`);
+    // 只留下中间两个，按 Delete 移除
+    await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[1].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); })()`);
+    await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
+    await sleep(300);
+    const after = await js(`document.querySelectorAll('#plItems .pli').length`);
+    check(after === before - 2, `Shift 连选 2 个后按 Delete：从列表移除（${before} 个 → ${after} 个）`);
+
+    // 20. 扩展程序：chrome://extensions，从 Chrome 导入、从网上应用店安装，网页里生效，点图标弹出窗口
+    await js(`activate(tabs[1]); navigate('chrome://extensions', active)`);
+    await sleep(600);
+    const xp = await js(`({ title: active.title, url: active.url, cards: [...document.querySelectorAll('.page.active .ext-name')].map(x => x.textContent) })`);
+    check(xp.url === 'dm://extensions' && xp.cards.some((c) => /DM 下载助手/.test(c)), `地址栏输入 chrome://extensions：打开“${xp.title}”页面，内置“DM 下载助手”`);
+    await js(`__dmpExt.importFromChrome()`);
+    await sleep(500);
+    const imp = await js(`[...document.querySelectorAll('#extImport .imp-row .dd-t')].map(x => x.textContent)`);
+    check(imp.length === 1 && /网页标记助手 1\.2\.3/.test(imp[0]), `从 Chrome 导入：找到 Chrome 里装的“${imp[0]}”`);
+    await shot('b-ext-import.png');
+    await js(`document.querySelector('#extImport [data-a=ok]').click()`);
+    await sleep(1500);
+    await js(`window.dmp.extStore('https://chromewebstore.google.com/detail/test/${EXT_ID.replace(/a/g, 'b')}')`).then(async (r) => {
+      check(r && r.ok && r.name === '应用店扩展', `从 Chrome 网上应用店安装：下载 .crx 解开后装好“${r && (r.name || r.error)}”`);
+    });
+    await js(`render(active)`);
+    await sleep(800);
+    const cards = await js(`[...document.querySelectorAll('.page.active .ext-name')].map(x => x.textContent)`);
+    check(cards.length === 3, `扩展程序页面列出 ${cards.length} 个：${cards.join('、')}`);
+    await shot('b-extensions.png');
+    await js(`navigate('http://127.0.0.1:${site.address().port}/', active)`);
+    await sleep(2500);
+    const marks = await js(`document.querySelector('.page.active webview').executeJavaScript("[document.documentElement.dataset.markA, document.documentElement.dataset.markB]")`);
+    check(marks[0] === '1' && marks[1] === '1', `导入的扩展在网页里运行了（两个扩展的内容脚本都生效：${JSON.stringify(marks)}）`);
+    await js(`document.getElementById('btnExt').click()`);
+    await sleep(500);
+    const exRows = await js(`[...document.querySelectorAll('#dropdown .dd-row .dd-t')].map(x => x.textContent)`);
+    check(exRows.length === 3, `工具栏“扩展程序”按钮：下拉列出 ${exRows.join('、')}`);
+    await shot('b-dd-ext.png');
+    await js(`[...document.querySelectorAll('#dropdown .dd-row')][1].click()`);
+    await sleep(1500);
+    const { BrowserWindow } = require('electron');
+    const pop = BrowserWindow.getAllWindows().find((w) => w !== win && /chrome-extension:\/\/.+\/popup\.html/.test(w.webContents.getURL()));
+    let ptxt = '';
+    if (pop) ptxt = await pop.webContents.executeJavaScript('document.body.innerText');
+    check(pop && /扩展弹窗/.test(ptxt), `点扩展图标：弹出它的小窗口（${pop ? pop.getBounds().width + '×' + pop.getBounds().height + '，' + ptxt : '没有弹出'}）`);
+    if (pop) pop.close();
+
+    // 19. 设置里检查更新：发现新版本，下载安装包
+    await js(`openSpecial('dm://settings')`);
+    await sleep(400);
+    await js(`document.querySelector('.page.active [data-act=update]').click()`);
+    await sleep(1500);
+    const up = await js(`({ show: !!document.getElementById('updBox') && !document.getElementById('updBox').hidden, title: document.querySelector('#updBox h3')?.textContent, notes: document.querySelectorAll('#updBox li').length })`);
+    check(up.show && /9\.9\.9/.test(up.title) && up.notes === 2, `设置 → 检查更新：发现“${up.title}”，显示 ${up.notes} 条更新内容`);
+    await shot('b-update.png');
+    await js(`document.querySelector('#updBox [data-a=go]').click()`);
+    let ut = '';
+    for (let i = 0; i < 30; i++) { await sleep(300); ut = await js(`document.querySelector('#updBox .upd-prog span').textContent`); if (/完成|失败/.test(ut)) break; }
+    check(/下载完成/.test(ut), `点“立即更新”：下载新版安装包（${ut}）`);
+    await shot('b-update-done.png');
   } catch (e) {
     console.log('测试出错：', e && e.stack);
     results.push(false);

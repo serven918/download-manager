@@ -15,6 +15,8 @@ const { installElectronNet } = require('./engine/electron-net');
 // 浏览器扩展通过 dmdl:// 链接唤起 DM（DM 没运行时）
 const PROTOCOL = 'dmdl';
 const launchedByLink = (argv) => argv.some((a) => String(a).toLowerCase().startsWith(PROTOCOL + ':'));
+// dmdl://show：DM-player 里点“打开 DM 下载器”，要把窗口显示出来（dmdl://launch 是扩展的静默唤起）
+const linkWantsShow = (argv) => argv.some((a) => String(a).toLowerCase().startsWith(PROTOCOL + '://show'));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -50,7 +52,7 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => {
-    const quiet = process.argv.includes('--hidden') || launchedByLink(process.argv);
+    const quiet = (process.argv.includes('--hidden') || launchedByLink(process.argv)) && !linkWantsShow(process.argv);
     if (!quiet) win.show();
     const mode = manager.settings.floatMode;
     if (mode === 'always' || (mode === 'onClose' && quiet)) showFloat();
@@ -697,6 +699,12 @@ function startExtensionServer() {
       });
       return;
     }
+    if (req.method === 'POST' && pathOnly === '/show') {
+      // DM-player 的“打开 DM 下载器”：DM 已经在托盘里运行时，把主窗口显示到最前面
+      showWindow();
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      return res.end('{"ok":true}');
+    }
     if (req.method === 'GET' && req.url.startsWith('/help')) {
       // 扩展里点 ? 打开使用说明的对应章节
       const section = new URL(req.url, 'http://x').searchParams.get('s') || 'browser';
@@ -975,6 +983,7 @@ app.whenReady().then(() => {
 
 app.on('second-instance', (_e, argv) => {
   if (argv.includes('--install-extension')) openExtensionGuide(true);
+  else if (linkWantsShow(argv)) showWindow();
   else if (launchedByLink(argv)) { /* 浏览器扩展唤起：已经在运行，什么都不用做 */ }
   else showWindow();
 });

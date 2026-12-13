@@ -30,4 +30,30 @@ function isAd(url, pageHost) {
   return thirdParty && PATH.test(u.pathname);
 }
 
-module.exports = { isAd, CSS };
+// 网页里浮在页面上的“下载 APP / 打开 APP / 安装客户端”推广：CSS 选不到（类名随机），按内容找出来隐藏
+const CLEAN_JS = `(() => {
+  if (window.__dmClean) return; window.__dmClean = 1;
+  const RX = /(下载|打开|安装|前往|启动|去)\\s*(APP|App|app|客户端|应用)|APP\\s*(内|里|中)?\\s*(打开|观看|播放|看)|(下载|安装)\\s*(.{0,6})(APP|App|客户端)|立即下载|扫码下载|免费下载/;
+  const isFloat = (el) => { const p = getComputedStyle(el).position; return p === 'fixed' || p === 'sticky'; };
+  const hide = (el) => { el.style.setProperty('display', 'none', 'important'); el.dataset.dmHidden = '1'; };
+  function scan() {
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.dataset.dmHidden || el.tagName === 'VIDEO' || el.tagName === 'HTML' || el.tagName === 'BODY') continue;
+      if (!isFloat(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const big = r.width * r.height > innerWidth * innerHeight * 0.6;
+      const text = (el.innerText || '').trim();
+      const apk = el.querySelector('a[href*=".apk"], a[href*="itms-apps"], a[href*="/app/download"], a[href*="download-app"]');
+      const ad = (text.length < 80 && RX.test(text)) || (apk && text.length < 200) || (!text && el.querySelector('img') && /app|download|xiazai/i.test(el.outerHTML.slice(0, 2000)));
+      if (ad && !el.querySelector('video')) { hide(el); if (big) document.documentElement.style.overflow = ''; }
+    }
+  }
+  let t = 0;
+  const later = () => { if (!t) t = setTimeout(() => { t = 0; scan(); }, 400); };
+  scan();
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  setTimeout(scan, 1500); setTimeout(scan, 4000);
+})();`;
+
+module.exports = { isAd, CSS, CLEAN_JS };

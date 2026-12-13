@@ -6,6 +6,10 @@ const fs = require('fs');
 const http = require('http');
 const { pathToFileURL, fileURLToPath } = require('url');
 const adblock = require('./adblock');
+const mdl = require('./media-dl');
+const exts = require('./extensions');
+const os = require('os');
+const { spawn, execFile } = require('child_process');
 
 const ICON = path.join(__dirname, 'renderer', 'assets', 'icon.png');
 const PARTITION = 'persist:browser';
@@ -145,7 +149,8 @@ function setupBrowserSession() {
     const isMedia = !isSeg && (/\.(m3u8|mp4|m4v|webm|flv|mkv|mov|mp3|m4a|aac|flac|ogg)$/i.test(pathOnly) || /mpegurl|^video\/(?!mp2t)|^audio\//.test(ct));
     if (!isMedia) return;
     const len = Number((d.responseHeaders && (d.responseHeaders['content-length'] || d.responseHeaders['Content-Length']) || ['0'])[0]);
-    if (!/mpegurl|m3u8/.test(ct + pathOnly) && len > 0 && len < 300 * 1024) return; // 太小的多半是广告或预览
+    const isAudio = /^audio\//.test(ct) || /\.(mp3|m4a|aac|flac|ogg)$/i.test(pathOnly);
+    if (!/mpegurl|m3u8/.test(ct + pathOnly) && len > 0 && len < (isAudio ? 50 : 300) * 1024) return; // 太小的多半是广告、提示音或预览
     let referer = '';
     try { referer = webContents.fromId(d.webContentsId).getURL(); } catch (_) { /* ignore */ }
     win.webContents.send('sniffed', { wcId: d.webContentsId, url: d.url, type: ct, size: len, referer });
@@ -186,14 +191,147 @@ async function sendToDM({ url, filename, referer, ses, kind }) {
   try { cookies = (await (ses || session.fromPartition(PARTITION)).cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
   const body = { urls: [url], filename: filename || '', referrer: referer || '', cookies, userAgent: session.fromPartition(PARTITION).getUserAgent(), kind: kind || '', source: kind ? 'video' : 'browser' };
   if (await postToDM(body)) return true;
-  // DM 没在运行：用 dmdl:// 唤起，最多等 15 秒
-  try { await shell.openExternal('dmdl://launch'); } catch (_) { return false; }
+  // DM 没在运行：先唤起（不弹窗口），最多等 15 秒
+  if (!(await launchDM(false))) return false;
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 500));
     if (await postToDM(body)) return true;
   }
   return false;
 }
+
+// ---------- 打开 DM 下载器 ----------
+function postShow() {
+  return new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port: 6801, path: '/show', method: 'POST', timeout: 1500, headers: { 'X-IDW': '1', 'Content-Length': 0 } }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.end();
+  });
+}
+/** 找 DM 装在哪里：注册表里的安装位置，或默认位置 */
+function findDMExe() {
+  return new Promise((resolve) => {
+    const cands = [path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'DM', 'DM.exe')];
+    if (process.platform !== 'win32') return resolve(null);
+    execFile('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\DM', '/v', 'InstallLocation'], { windowsHide: true }, (err, out) => {
+      const m = !err && /InstallLocation\s+REG_\w+\s+(.+)/.exec(String(out));
+      if (m) cands.unshift(path.join(m[1].trim().replace(/^"|"$/g, ''), 'DM.exe'));
+      resolve(cands.find((c) => fs.existsSync(c)) || null);
+    });
+  });
+}
+/** 打开 DM。show=true 时把 DM 窗口显示出来；返回 'shown' | 'started' | 'missing' */
+async function launchDM(show) {
+  if (show && await postShow()) return 'shown'; // DM 已经在托盘里运行
+  const exe = await findDMExe();
+  if (exe) {
+    try { spawn(exe, show ? [] : ['--hidden'], { detached: true, stdio: 'ignore', windowsHide: false }).unref(); return 'started'; } catch (_) { /* 改用链接 */ }
+  }
+  try { await shell.openExternal(show ? 'dmdl://show' : 'dmdl://launch'); return 'started'; } catch (_) { return 'missing'; }
+}
+ipcMain.handle('open-dm', async () => {
+  if (await postShow()) return 'shown';
+  const exe = await findDMExe();
+  if (!exe && process.platform === 'win32') {
+    // 没装 DM：链接也打不开（Windows 会弹“找不到应用”），直接告诉界面
+    return 'missing';
+  }
+  return launchDM(true);
+});
+
+// ---------- DM-player 自己下载网页里的视频、音频 ----------
+const mediaJobs = new Map(); // id -> { ctrl, file }
+let jobSeq = 0;
+ipcMain.handle('media-download', async (_e, o) => {
+  const id = ++jobSeq;
+  const ses = session.fromPartition(PARTITION);
+  const dir = settings.downloadDir || path.join(app.getPath('downloads'), 'DM-player');
+  const ctrl = new AbortController();
+  const job = { url: o.url, referer: o.referer, ua: ses.getUserAgent(), dir, name: o.name, isHls: !!o.isHls, signal: ctrl.signal };
+  try { job.cookie = (await ses.cookies.get({ url: o.url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
+  const send = (state) => { if (win && !win.isDestroyed()) win.webContents.send('media-dl', { id, name: o.name, url: o.url, ...state }); };
+  job.onProgress = (p) => send({ state: 'running', ...p });
+  mediaJobs.set(id, { ctrl });
+  send({ state: 'running', done: 0 });
+  mdl.download(ses, job).then((file) => {
+    mediaJobs.get(id).file = file;
+    send({ state: 'done', file, name: path.basename(file) });
+  }).catch((e) => send({ state: ctrl.signal.aborted ? 'canceled' : 'error', error: e.message }));
+  return id;
+});
+ipcMain.handle('media-cancel', (_e, id) => { const j = mediaJobs.get(id); if (j) j.ctrl.abort(); });
+ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
+ipcMain.handle('trash-files', async (_e, files) => {
+  let n = 0;
+  for (const f of files || []) { try { if (fs.existsSync(f)) { await shell.trashItem(f); n++; } } catch (_) { /* ignore */ } }
+  return n;
+});
+ipcMain.handle('pick-dir', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('default-dl-dir', () => path.join(app.getPath('downloads'), 'DM-player'));
+
+// ---------- 扩展程序（chrome://extensions） ----------
+ipcMain.handle('ext-list', () => exts.info());
+ipcMain.handle('ext-enable', (_e, key, on) => exts.setEnabled(key, on));
+ipcMain.handle('ext-remove', (_e, key) => exts.remove(key));
+ipcMain.handle('ext-scan', () => exts.scanBrowsers());
+ipcMain.handle('ext-import', (_e, items) => exts.importFromBrowser(items || []));
+ipcMain.handle('ext-store', (_e, text) => exts.installFromStore(text));
+ipcMain.handle('ext-load-unpacked', async () => {
+  const r = await dialog.showOpenDialog(win, { title: '选择扩展程序的文件夹（里面有 manifest.json）', properties: ['openDirectory'] });
+  if (r.canceled) return null;
+  if (!fs.existsSync(path.join(r.filePaths[0], 'manifest.json'))) return { ok: false, error: '这个文件夹里没有 manifest.json，不是扩展程序' };
+  return exts.install(r.filePaths[0], '已解压的文件夹').catch((e) => ({ ok: false, error: e.message }));
+});
+ipcMain.handle('ext-install-crx', async () => {
+  const r = await dialog.showOpenDialog(win, { title: '选择扩展程序文件', properties: ['openFile'], filters: [{ name: '扩展程序', extensions: ['crx', 'zip'] }] });
+  if (r.canceled) return null;
+  return exts.installCrxFile(r.filePaths[0]).catch((e) => ({ ok: false, error: e.message }));
+});
+ipcMain.handle('ext-popup', (_e, key, x, y) => {
+  const b = win.getContentBounds();
+  return exts.openPopup(win, key, b.x + x, b.y + y);
+});
+
+// ---------- 检查更新（GitHub 仓库 serven918/download-manager） ----------
+const updRaw = () => process.env.DMP_UPDATE_RAW || 'https://raw.githubusercontent.com/serven918/download-manager/main'; // 测试时指向本地
+const updDl = () => process.env.DMP_UPDATE_DL || 'https://github.com/serven918/download-manager/raw/main/release';
+async function checkUpdate() {
+  const ses = session.fromPartition(PARTITION);
+  const current = app.getVersion();
+  const get = async (p) => (await mdl.request(ses, `${updRaw()}/${p}?t=${Date.now()}`, { 'Cache-Control': 'no-cache' })).toString('utf8');
+  try {
+    const latest = JSON.parse(await get('player/package.json')).version;
+    const newer = mdl.cmpVer(latest, current) > 0;
+    let notes = [];
+    if (newer) { try { notes = mdl.parseChangelog(await get('player/CHANGELOG.md')).filter((e) => mdl.cmpVer(e.version, current) > 0); } catch (_) { /* 只显示版本号 */ } }
+    return { ok: true, current, latest, newer, notes, exe: `${updDl()}/DM-player-Setup-${latest}.exe` };
+  } catch (e) {
+    return { ok: false, current, error: /HTTP 404/.test(e.message) ? 'GitHub 上找不到更新信息' : '连接 GitHub 失败：' + e.message };
+  }
+}
+ipcMain.handle('check-update', () => checkUpdate());
+let updating = null;
+ipcMain.handle('install-update', async (_e, info) => {
+  if (updating) return { ok: false, error: '正在下载新版本' };
+  const ses = session.fromPartition(PARTITION);
+  const dir = path.join(app.getPath('temp'), 'DM-player-update');
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+  updating = new AbortController();
+  try {
+    const file = await mdl.download(ses, { url: info.exe, dir, name: path.basename(info.exe), signal: updating.signal,
+      onProgress: (p) => { if (win && !win.isDestroyed()) win.webContents.send('update-progress', p); } });
+    if (process.env.DMP_TEST) return { ok: true, file };
+    spawn(file, [], { detached: true, stdio: 'ignore' }).unref(); // 运行安装程序，覆盖安装后会重新打开
+    setTimeout(() => app.quit(), 800);
+    return { ok: true, file };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  } finally { updating = null; }
+});
 
 // 网页里的右键菜单、快捷键、新窗口
 app.on('web-contents-created', (_e, wc) => {
@@ -205,7 +343,10 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('did-start-navigation', (_ev, _u, inPage, isMain) => { if (isMain && !inPage) blockedCount.set(wc.id, 0); });
   wc.on('dom-ready', () => {
     const host = (() => { try { return new URL(wc.getURL()).hostname; } catch (_) { return ''; } })();
-    if (settings.adblock && !adAllowed(host)) wc.insertCSS(adblock.CSS).catch(() => {});
+    if (settings.adblock && !adAllowed(host)) {
+      wc.insertCSS(adblock.CSS).catch(() => {});
+      wc.executeJavaScript(adblock.CLEAN_JS, true).catch(() => {}); // 去掉浮动的“下载 APP”之类的推广
+    }
   });
   // 网页里按的快捷键（Ctrl+T、Ctrl+W、F5、F12…）交给浏览器外壳处理
   wc.on('before-input-event', (ev, input) => {
@@ -366,7 +507,8 @@ ipcMain.handle('popup-menu', (_e, items) => new Promise((resolve) => {
     submenu: it.submenu ? build(it.submenu) : undefined,
     click: it.submenu ? undefined : () => resolve(it.id),
   });
-  Menu.buildFromTemplate(build(items)).popup({ window: win, callback: () => setTimeout(() => resolve(null), 50) });
+  // Windows 上菜单关闭的回调可能比点击先到：多等一会儿，免得点了菜单项没反应
+  Menu.buildFromTemplate(build(items)).popup({ window: win, callback: () => setTimeout(() => resolve(null), 500) });
 }));
 
 // 播放网页视频：给播放器的请求带上来源页、Cookie（很多视频网站要求）
@@ -408,9 +550,19 @@ app.whenReady().then(() => {
   registerFileProtocol();
   setupBrowserSession();
   setupPlayHeaders();
-  createWindow();
+  // 先加载扩展程序，再打开窗口（网页打开时扩展已经就绪）
+  exts.init(session.fromPartition(PARTITION)).catch((e) => console.error('加载扩展失败', e)).finally(() => createWindow());
 });
 app.on('window-all-closed', () => app.quit());
 
 module.exports = { toDmUrl, scanFolder };
 void nativeImage; void fileURLToPath;
+
+// 打开软件时检查更新：有新版本就提醒并更新（网络不通时不影响使用）
+app.whenReady().then(() => {
+  if (!app.isPackaged && !process.env.DMP_TEST_UPDATE) return;
+  setTimeout(async () => {
+    const r = await checkUpdate();
+    if (r.ok && r.newer && win && !win.isDestroyed()) win.webContents.send('update-available', r);
+  }, process.env.DMP_TEST_UPDATE ? 1500 : 5000);
+});

@@ -552,6 +552,109 @@ const player = (() => {
   // ================= 播放列表 =================
   function saveList() { store.set('playlist', list.map((x) => ({ url: x.url, name: x.name, path: x.path, size: x.size, remote: x.remote }))); }
   let dragFrom = -1;
+  // 多选：按住 Ctrl 逐个点、Shift 连选、在空白处或序号上按住鼠标拖出方框圈选
+  const sel = new Set(); // 选中项的 url
+  let anchor = -1;
+  function selClick(i, e) {
+    const u = list[i].url;
+    if (e.ctrlKey || e.metaKey) { if (sel.has(u)) sel.delete(u); else sel.add(u); anchor = i; }
+    else if (e.shiftKey && anchor >= 0) {
+      sel.clear();
+      for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) if (visible(k)) sel.add(list[k].url);
+    } else { sel.clear(); sel.add(u); anchor = i; }
+    paintSel();
+  }
+  const visible = (k) => { const q = $('#plSearch').value.trim().toLowerCase(); return !q || list[k].name.toLowerCase().includes(q); };
+  function paintSel() {
+    for (const d of $$('#plItems .pli')) d.classList.toggle('sel', sel.has(list[Number(d.dataset.i)].url));
+    for (const u of [...sel]) if (!list.some((x) => x.url === u)) sel.delete(u);
+    const n = sel.size;
+    $('#plSelBar').hidden = n < 1;
+    $('#plSelN').textContent = `已选 ${n} 个`;
+    $('#plSelTrash').hidden = !list.some((x) => sel.has(x.url) && x.path);
+  }
+  /** 移除多个；trash=true 时把电脑上的文件也删掉（移到回收站） */
+  async function removeMany(urls, trash) {
+    const set = new Set(urls);
+    const items = list.filter((x) => set.has(x.url));
+    if (!items.length) return;
+    if (trash) {
+      const files = items.filter((x) => x.path).map((x) => x.path);
+      if (!files.length) return toast('选中的都是网络视频，没有可以删除的文件');
+      if (!await confirmBox(`把选中的 ${files.length} 个文件移到回收站？（${items.slice(0, 3).map((x) => x.name).join('、')}${items.length > 3 ? ' 等' : ''}）`, '删除文件')) return;
+    }
+    const cur = list[idx];
+    if (cur && set.has(cur.url)) { destroyEngines(); idx = -1; showWelcome(); }
+    list = list.filter((x) => !set.has(x.url));
+    idx = cur && !set.has(cur.url) ? list.indexOf(cur) : -1;
+    for (const u of urls) sel.delete(u);
+    saveList();
+    renderList();
+    if (trash) {
+      const n = await window.dmp.trashFiles(items.filter((x) => x.path).map((x) => x.path));
+      toast(`已删除 ${n} 个文件（在回收站里可以找回）`);
+    } else toast(`已从列表移除 ${items.length} 个`);
+  }
+  $('#plSelRemove').onclick = () => removeMany([...sel], false);
+  $('#plSelTrash').onclick = () => removeMany([...sel], true);
+  $('#plSelAll').onclick = () => { list.forEach((x, k) => { if (visible(k)) sel.add(x.url); }); paintSel(); };
+  $('#plSelNone').onclick = () => { sel.clear(); paintSel(); };
+  // 圈选：在列表空白处或序号上按住鼠标拖
+  (() => {
+    const box = $('#plItems');
+    let start = null, base = null, rect = null, lastY = 0, timer = 0;
+    const update = () => {
+      const br = box.getBoundingClientRect();
+      const cy = lastY - br.top + box.scrollTop;
+      const y1 = Math.max(0, Math.min(start, cy)), y2 = Math.max(start, cy);
+      rect.style.top = y1 + 'px';
+      rect.style.height = (y2 - y1) + 'px';
+      sel.clear();
+      for (const u of base) sel.add(u);
+      for (const d of $$('.pli', box)) {
+        const top = d.offsetTop, bot = top + d.offsetHeight;
+        if (bot > y1 && top < y2) sel.add(list[Number(d.dataset.i)].url);
+      }
+      paintSel();
+    };
+    box.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const it = e.target.closest('.pli');
+      if (it && !e.target.closest('.n')) return; // 按在名字上是拖动调整顺序
+      e.preventDefault();
+      const br = box.getBoundingClientRect();
+      start = e.clientY - br.top + box.scrollTop;
+      base = e.ctrlKey || e.shiftKey ? new Set(sel) : new Set();
+      rect = document.createElement('div');
+      rect.className = 'marquee';
+      box.appendChild(rect);
+      lastY = e.clientY;
+      let moved = false;
+      const mm = (ev) => {
+        lastY = ev.clientY;
+        if (Math.abs(ev.clientY - e.clientY) > 3) moved = true;
+        if (moved) update();
+      };
+      // 拖到列表上下边缘时自动滚动
+      timer = setInterval(() => {
+        if (!moved) return;
+        const r = box.getBoundingClientRect();
+        if (lastY < r.top + 20) { box.scrollTop -= 14; update(); } else if (lastY > r.bottom - 20) { box.scrollTop += 14; update(); }
+      }, 40);
+      const mu = () => {
+        document.removeEventListener('mousemove', mm);
+        document.removeEventListener('mouseup', mu);
+        clearInterval(timer);
+        rect.remove();
+        if (!moved) {
+          if (it) selClick(Number(it.dataset.i), e); // 只点了一下序号：选中这一项
+          else if (!e.ctrlKey && !e.shiftKey) { sel.clear(); paintSel(); }
+        }
+      };
+      document.addEventListener('mousemove', mm);
+      document.addEventListener('mouseup', mu);
+    });
+  })();
   function renderList() {
     $('#plCount').textContent = list.length ? ` · ${list.length} 个` : '';
     const q = $('#plSearch').value.trim().toLowerCase();
@@ -563,12 +666,13 @@ const player = (() => {
     list.forEach((it, i) => {
       if (q && !it.name.toLowerCase().includes(q)) return;
       const d = document.createElement('div');
-      d.className = 'pli' + (i === idx ? ' cur' : '');
+      d.className = 'pli' + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
+      d.dataset.i = i;
       const pos = store.get('pos.' + it.url, 0), dur = store.get('dur.' + it.url, 0);
       d.innerHTML = `<span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : i + 1}</span><div class="m"><div title="${esc(it.name)}">${esc(it.name)}</div><small>${it.remote ? '网络视频' : fmtSize(it.size)}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
       d.ondblclick = () => load(i);
-      d.onclick = (e) => { if (e.detail === 1 && i !== idx && !video.paused === false) { /* 单击只选中 */ } };
-      d.oncontextmenu = (e) => { e.preventDefault(); itemMenu(i); };
+      d.onclick = (e) => { if (!e.target.closest('.n')) selClick(i, e); }; // 单击选中，Ctrl 逐个多选，Shift 连选
+      d.oncontextmenu = (e) => { e.preventDefault(); if (!sel.has(it.url)) { sel.clear(); sel.add(it.url); anchor = i; paintSel(); } itemMenu(i); };
       d.draggable = true;
       d.ondragstart = (e) => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; };
       d.ondragover = (e) => {
@@ -586,9 +690,13 @@ const player = (() => {
         const after = d.classList.contains('drop-after');
         let to = i + (after ? 1 : 0);
         const curItem = list[idx];
-        const [m] = list.splice(dragFrom, 1);
-        if (dragFrom < to) to--;
-        list.splice(to, 0, m);
+        const dropItem = list[i];
+        // 拖动的是选中的项：选中的几项一起移动
+        const moving = sel.has(list[dragFrom].url) && sel.size > 1 ? list.filter((x) => sel.has(x.url)) : [list[dragFrom]];
+        if (moving.includes(dropItem)) { dragFrom = -1; renderList(); return; }
+        list = list.filter((x) => !moving.includes(x));
+        to = list.indexOf(dropItem) + (after ? 1 : 0);
+        list.splice(to, 0, ...moving);
         idx = list.indexOf(curItem);
         dragFrom = -1;
         saveList();
@@ -597,9 +705,24 @@ const player = (() => {
       box.appendChild(d);
     });
     if (idx < 0) renderRecent();
+    paintSel();
   }
   async function itemMenu(i) {
     const it = list[i];
+    if (sel.size > 1) {
+      const n = sel.size;
+      const id2 = await window.dmp.popupMenu([
+        { id: 'remove', label: `从列表中移除所选 ${n} 个（Delete）` },
+        { id: 'trash', label: `删除所选文件（移到回收站，Shift+Delete）`, enabled: list.some((x) => sel.has(x.url) && x.path) },
+        { type: 'separator' },
+        { id: 'all', label: '全选（Ctrl+A）' }, { id: 'none', label: '取消选择' },
+      ]);
+      if (id2 === 'remove') removeMany([...sel], false);
+      else if (id2 === 'trash') removeMany([...sel], true);
+      else if (id2 === 'all') $('#plSelAll').click();
+      else if (id2 === 'none') $('#plSelNone').click();
+      return;
+    }
     const id = await window.dmp.popupMenu([
       { id: 'play', label: '播放' },
       { id: 'restart', label: '从头播放', enabled: !!store.get('pos.' + it.url, 0) },
@@ -607,6 +730,7 @@ const player = (() => {
       { id: 'copy', label: '复制路径 / 地址' },
       { type: 'separator' },
       { id: 'remove', label: '从列表中移除（Delete）' },
+      { id: 'trash', label: '删除文件（移到回收站）', enabled: !!it.path },
       { id: 'others', label: '移除其他所有' },
     ]);
     if (id === 'play') load(i);
@@ -614,6 +738,7 @@ const player = (() => {
     else if (id === 'folder') window.dmp.showItem(it.path);
     else if (id === 'copy') navigator.clipboard.writeText(it.path || it.url);
     else if (id === 'remove') removeAt(i);
+    else if (id === 'trash') removeMany([it.url], true);
     else if (id === 'others') { list = [it]; idx = i === idx ? 0 : -1; saveList(); renderList(); }
   }
   function removeAt(i) {
@@ -773,6 +898,8 @@ const player = (() => {
   function onKey(e) {
     const k = e.key;
     const ctrl = e.ctrlKey || e.metaKey;
+    if (ctrl && (k === 'a' || k === 'A') && !$('#playlist').classList.contains('hide') && list.length) { e.preventDefault(); $('#plSelAll').click(); return true; } // 全选播放列表
+    if (k === 'Escape' && sel.size) { sel.clear(); paintSel(); return true; }
     if (k === ' ' || k === 'k' || k === 'K') { e.preventDefault(); togglePlay(); return true; }
     if (k === 'ArrowRight' && !ctrl) {
       e.preventDefault();
@@ -807,7 +934,10 @@ const player = (() => {
       case 'x': case 'X': shiftSub(0.5); return true;
       case ',': video.pause(); video.currentTime -= 1 / 30; osd('上一帧'); return true;
       case '.': video.pause(); video.currentTime += 1 / 30; osd('下一帧'); return true;
-      case 'Delete': if (idx >= 0) removeAt(idx); return true;
+      case 'Delete':
+        // 有选中的就删选中的（Shift+Delete 连文件一起删），没有就移除正在播放的
+        if (sel.size) removeMany([...sel], e.shiftKey); else if (idx >= 0) removeAt(idx);
+        return true;
       default:
         if (/^[0-9]$/.test(k) && video.duration) { video.currentTime = (Number(k) / 10) * video.duration; osd(fmtTime(video.currentTime)); return true; }
     }

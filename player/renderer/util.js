@@ -14,7 +14,7 @@ const DEFAULTS = {
   volume: 0.8, muted: false, speed: 1, resume: true, autoNext: true, loopMode: 'list', seekStep: 5,
   holdSpeed: 2, subSize: 100, subColor: '#ffffff', autoSub: true, autoFolder: true, showThumb: true, viz: true,
   // 浏览器
-  search: 'baidu', home: 'ntp', homeUrl: '', adblock: true, sendToDM: true, showBookmarksBar: true, adAllow: [],
+  search: 'baidu', home: 'ntp', homeUrl: '', adblock: true, sendToDM: true, showBookmarksBar: true, adAllow: [], downloadDir: '',
 };
 const SEARCH = {
   baidu: ['百度', 'https://www.baidu.com/s?wd='],
@@ -27,9 +27,9 @@ const settings = { ...DEFAULTS, ...store.get('settings', {}) };
 function saveSettings(patch) {
   Object.assign(settings, patch || {});
   store.set('settings', settings);
-  window.dmp.setSettings({ adblock: settings.adblock, sendToDM: settings.sendToDM, adAllow: settings.adAllow });
+  window.dmp.setSettings({ adblock: settings.adblock, sendToDM: settings.sendToDM, adAllow: settings.adAllow, downloadDir: settings.downloadDir });
 }
-window.dmp.setSettings({ adblock: settings.adblock, sendToDM: settings.sendToDM, adAllow: settings.adAllow });
+window.dmp.setSettings({ adblock: settings.adblock, sendToDM: settings.sendToDM, adAllow: settings.adAllow, downloadDir: settings.downloadDir });
 
 function fmtTime(s) {
   if (!isFinite(s) || s < 0) s = 0;

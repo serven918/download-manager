@@ -1,0 +1,394 @@
+'use strict';
+/* global $, $$, store, settings, saveSettings, fmtSize, esc, toast, confirmBox, tabs, active, isWeb, navigate, makeTab, openSpecial,
+   bookmarks, setBookmarks, toggleStar, clearData, playSniffed, HISTORY, BOOKMARKS, NTP */
+// DM-player 工具栏的下拉面板：历史记录、书签、本页视频和音频、下载；打开 DM；检查更新
+
+// ================= 通用下拉面板 =================
+const dd = $('#dropdown');
+let ddOwner = null;
+function openDropdown(btn, build, width = 380) {
+  if (ddOwner === btn && !dd.hidden) return closeDropdown();
+  ddOwner = btn;
+  dd.innerHTML = '';
+  dd.style.width = width + 'px';
+  build(dd);
+  dd.hidden = false;
+  const r = btn.getBoundingClientRect();
+  dd.style.top = r.bottom + 4 + 'px';
+  dd.style.left = Math.max(8, Math.min(window.innerWidth - width - 8, r.right - width)) + 'px';
+  btn.classList.add('open');
+  const i = $('input', dd);
+  if (i) setTimeout(() => i.focus(), 0);
+}
+function closeDropdown() {
+  dd.hidden = true;
+  if (ddOwner) ddOwner.classList.remove('open');
+  ddOwner = null;
+}
+document.addEventListener('mousedown', (e) => { if (!dd.hidden && !dd.contains(e.target) && !(ddOwner && ddOwner.contains(e.target))) closeDropdown(); });
+// 点到网页里（webview 的点击不会传到外面）或切到别的窗口时也关掉
+document.addEventListener('focusin', (e) => { if (!dd.hidden && e.target.tagName === 'WEBVIEW') closeDropdown(); });
+window.addEventListener('blur', () => setTimeout(() => { if (document.activeElement && document.activeElement.tagName === 'WEBVIEW') closeDropdown(); }, 0));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !dd.hidden) closeDropdown(); });
+
+const hostOf = (u) => { try { return new URL(u).hostname; } catch (_) { return ''; } };
+const favOf = (u) => { const h = hostOf(u); return h ? `https://${h}/favicon.ico` : ''; };
+function when(at) {
+  const d = new Date(at), now = new Date();
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (d.toDateString() === now.toDateString()) return hm;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return '昨天 ' + hm;
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+/** 一行网址：图标、标题、网址、右边的时间和删除按钮 */
+function linkRow(item, right, onDel) {
+  const r = document.createElement('div');
+  r.className = 'dd-row';
+  r.title = item.title + '\n' + item.url;
+  r.innerHTML = `<img class="dd-fav" src="${esc(favOf(item.url))}" alt="" onerror="this.style.visibility='hidden'">
+    <div class="dd-main"><div class="dd-t">${esc(item.title || item.url)}</div><div class="dd-u">${esc(hostOf(item.url) || item.url)}</div></div>
+    ${right ? `<span class="dd-time">${esc(right)}</span>` : ''}<button class="dd-x" title="删除">✕</button>`;
+  r.onclick = (e) => {
+    if (e.target.closest('.dd-x')) return;
+    closeDropdown();
+    if (e.ctrlKey || e.button === 1) makeTab(item.url, { background: true }); else navigate(item.url, active && !active.pinned ? active : null);
+  };
+  r.onauxclick = (e) => { if (e.button === 1) { closeDropdown(); makeTab(item.url, { background: true }); } };
+  $('.dd-x', r).onclick = (e) => { e.stopPropagation(); onDel(); };
+  return r;
+}
+
+// ================= 历史记录 =================
+$('#btnHist').onclick = () => openDropdown($('#btnHist'), (box) => {
+  box.innerHTML = `<div class="dd-head"><b>历史记录</b><span class="grow"></span><button class="dd-link" data-a="clear">清除浏览数据</button></div>
+    <input class="dd-search" placeholder="搜索历史记录"><div class="dd-list"></div>
+    <div class="dd-foot"><button class="dd-link" data-a="all">查看全部历史记录（Ctrl+H）</button></div>`;
+  const list = $('.dd-list', box), input = $('.dd-search', box);
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const h = store.get('history', []);
+    const rows = h.filter((x) => !q || (x.title + x.url).toLowerCase().includes(q)).slice(0, 60);
+    list.innerHTML = rows.length ? '' : '<div class="dd-empty">没有历史记录</div>';
+    let group = '';
+    for (const x of rows) {
+      const g = when(x.at).includes(':') && !when(x.at).startsWith('昨天') ? '今天' : when(x.at).startsWith('昨天') ? '昨天' : '更早';
+      if (g !== group) { group = g; const s = document.createElement('div'); s.className = 'dd-group'; s.textContent = g; list.appendChild(s); }
+      list.appendChild(linkRow(x, when(x.at), () => {
+        store.set('history', store.get('history', []).filter((y) => !(y.url === x.url && y.at === x.at)));
+        draw();
+      }));
+    }
+  };
+  input.oninput = draw;
+  draw();
+  $('[data-a=all]', box).onclick = () => { closeDropdown(); openSpecial(HISTORY); };
+  $('[data-a=clear]', box).onclick = () => { closeDropdown(); clearData(); };
+});
+
+// ================= 书签 =================
+$('#btnBm').onclick = () => openDropdown($('#btnBm'), (box) => {
+  const web = isWeb(active) && active.wv;
+  box.innerHTML = `<div class="dd-head"><b>书签</b><span class="grow"></span>${web ? '<button class="dd-link" data-a="star"></button>' : ''}</div>
+    <input class="dd-search" placeholder="搜索书签"><div class="dd-list"></div>
+    <div class="dd-foot"><button class="dd-link" data-a="all">书签管理器（Ctrl+Shift+O）</button></div>`;
+  const list = $('.dd-list', box), input = $('.dd-search', box);
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const rows = bookmarks().filter((x) => !q || (x.title + x.url).toLowerCase().includes(q));
+    list.innerHTML = rows.length ? '' : `<div class="dd-empty">${q ? '没有找到' : '还没有书签。打开网页后点地址栏里的 ☆ 收藏'}</div>`;
+    for (const x of rows) list.appendChild(linkRow(x, '', () => { setBookmarks(bookmarks().filter((y) => y.url !== x.url)); draw(); }));
+    const st = $('[data-a=star]', box);
+    if (st) st.textContent = bookmarks().some((b) => b.url === active.url) ? '★ 已收藏本页' : '☆ 收藏本页';
+  };
+  input.oninput = draw;
+  draw();
+  const st = $('[data-a=star]', box);
+  if (st) st.onclick = () => {
+    if (!bookmarks().some((b) => b.url === active.url)) { setBookmarks([...bookmarks(), { title: active.title || active.url, url: active.url }]); toast('已添加书签'); }
+    else toggleStar();
+    draw();
+  };
+  $('[data-a=all]', box).onclick = () => { closeDropdown(); openSpecial(BOOKMARKS); };
+});
+
+// ================= 本页的视频和音频 =================
+const AUDIO_EXT = /^(mp3|m4a|aac|flac|ogg|oga|opus|wav|wma)$/i;
+function mediaInfo(s) {
+  const p = s.url.split(/[?#]/)[0];
+  let ext = ((p.match(/\.([a-z0-9]{2,5})$/i) || [])[1] || '').toLowerCase();
+  const hls = /m3u8|mpegurl/i.test(ext + s.type);
+  if (hls) ext = 'm3u8';
+  if (!ext) ext = /^audio\//.test(s.type) ? (s.type.split('/')[1] || 'mp3').replace('mpeg', 'mp3') : 'mp4';
+  const audio = AUDIO_EXT.test(ext) || /^audio\//.test(s.type);
+  let name = '';
+  try { name = decodeURIComponent(p.split('/').pop() || ''); } catch (_) { name = p.split('/').pop() || ''; }
+  return { ext, hls, audio, name, kind: hls ? '视频流' : audio ? '音频' : '视频' };
+}
+function pageTitle(t) { return ((t.title || '视频').replace(/[\s_|-]+[^\s_|-]*$/, '').trim() || t.title || '视频'); }
+function saveName(t, s, m, i) {
+  const base = pageTitle(t) + (i ? ` (${i + 1})` : '');
+  return base + '.' + (m.hls ? 'mp4' : m.ext);
+}
+/** DM-player 自己下载（不需要 DM） */
+async function downloadMedia(t, s, i) {
+  const m = mediaInfo(s);
+  await window.dmp.mediaDownload({ url: s.url, referer: s.referer || t.url, name: saveName(t, s, m, i), isHls: m.hls });
+  toast(`开始下载：${saveName(t, s, m, i)}`);
+}
+async function downloadWithDM(t, s, i) {
+  const m = mediaInfo(s);
+  const ok = await window.dmp.sendToDM({ url: s.url, referer: s.referer || t.url, filename: saveName(t, s, m, i), kind: m.hls ? 'hls' : 'file' });
+  if (ok) return toast('已交给 DM 下载');
+  toast('没能连上 DM，改用 DM-player 自己下载', 3200);
+  downloadMedia(t, s, i);
+}
+
+$('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => {
+  const t = active;
+  const list = t && isWeb(t) ? [...t.sniffed].reverse() : [];
+  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span></div><div class="dd-list media"></div>
+    <div class="dd-foot muted small">“下载”由 DM-player 直接保存；“DM 下载”交给 DM 多线程下载（DM 没开会自动打开）</div>`;
+  const el = $('.dd-list', box);
+  if (!list.length) {
+    el.innerHTML = '<div class="dd-empty">这个网页还没有检测到视频或音频。<br>在网页里点播放后，这里会自动出现。</div>';
+    return;
+  }
+  list.slice(0, 30).forEach((s, i) => {
+    const m = mediaInfo(s);
+    const r = document.createElement('div');
+    r.className = 'dd-media';
+    r.title = s.url;
+    r.innerHTML = `<span class="kind ${m.audio ? 'a' : m.hls ? 'h' : 'v'}">${m.kind}</span>
+      <div class="dd-main"><div class="dd-t">${esc(m.name || pageTitle(t))}</div><div class="dd-u">${m.ext.toUpperCase()}${s.size ? ' · ' + fmtSize(s.size) : ''} · ${esc(hostOf(s.url))}</div></div>
+      <div class="acts"><button data-a="play" title="用 DM-player 播放">▶</button><button data-a="dl" class="pri" title="DM-player 直接下载">下载</button><button data-a="dm" title="交给 DM 下载">DM 下载</button><button data-a="copy" title="复制地址">复制</button></div>`;
+    r.onclick = (e) => {
+      const a = e.target.closest('button');
+      if (!a) return;
+      const n = list.length > 1 ? i : 0;
+      if (a.dataset.a === 'play') { closeDropdown(); playSniffed(s, pageTitle(t)); }
+      else if (a.dataset.a === 'dl') downloadMedia(t, s, n);
+      else if (a.dataset.a === 'dm') downloadWithDM(t, s, n);
+      else navigator.clipboard.writeText(s.url).then(() => toast('已复制地址'));
+    };
+    el.appendChild(r);
+  });
+}, 460);
+
+// ================= 下载 =================
+const dls = new Map(); // id -> 下载状态
+window.dmp.onMediaDl((d) => {
+  const old = dls.get(d.id) || {};
+  dls.set(d.id, { ...old, ...d });
+  if (d.state === 'done' && old.state !== 'done') toast(`下载完成：${d.name}`, 3500);
+  if (d.state === 'error') toast(`下载失败：${d.error}`, 4000);
+  updateDlButton();
+  if (ddOwner === $('#btnDl') && !dd.hidden) drawDownloads();
+});
+function updateDlButton() {
+  const running = [...dls.values()].filter((d) => d.state === 'running').length;
+  $('#dlCount').textContent = running ? String(running) : '';
+  $('#btnDl').classList.toggle('busy', running > 0);
+}
+function drawDownloads() {
+  const el = $('.dd-list', dd);
+  if (!el) return;
+  const items = [...dls.values()].reverse();
+  el.innerHTML = items.length ? '' : '<div class="dd-empty">还没有下载。点工具栏的“视频”按钮，可以下载网页里的视频和音频。</div>';
+  for (const d of items) {
+    const r = document.createElement('div');
+    r.className = 'dd-dl ' + d.state;
+    let pct = d.total ? d.done / d.total : d.segs ? d.seg / d.segs : 0;
+    if (d.state === 'done') pct = 1;
+    const info = d.state === 'done' ? '已完成' + (d.done ? ' · ' + fmtSize(d.done) : '')
+      : d.state === 'error' ? '失败：' + d.error : d.state === 'canceled' ? '已取消'
+        : `${fmtSize(d.done || 0)}${d.total ? ' / ' + fmtSize(d.total) : ''}${d.segs ? ` · 第 ${d.seg}/${d.segs} 段` : ''}${d.speed ? ' · ' + fmtSize(d.speed) + '/s' : ''}`;
+    r.innerHTML = `<div class="dd-main"><div class="dd-t">${esc(d.name)}</div><div class="bar"><i style="width:${Math.round(pct * 100)}%"></i></div><div class="dd-u">${esc(info)}</div></div>
+      <div class="acts">${d.state === 'running' ? '<button data-a="cancel">取消</button>' : ''}${d.state === 'done' ? '<button data-a="open" class="pri">打开</button><button data-a="folder">文件夹</button>' : ''}${d.state !== 'running' ? '<button data-a="del" title="从列表里去掉">✕</button>' : ''}</div>`;
+    r.onclick = (e) => {
+      const a = e.target.closest('button');
+      if (!a) return;
+      if (a.dataset.a === 'cancel') window.dmp.mediaCancel(d.id);
+      else if (a.dataset.a === 'open') { closeDropdown(); playFile(d.file); }
+      else if (a.dataset.a === 'folder') window.dmp.showItem(d.file);
+      else { dls.delete(d.id); drawDownloads(); updateDlButton(); }
+    };
+    el.appendChild(r);
+  }
+}
+function playFile(f) {
+  activate(tabs.find((x) => x.pinned)); // eslint-disable-line no-undef
+  player.addItems([f], true); // eslint-disable-line no-undef
+}
+$('#btnDl').onclick = () => openDropdown($('#btnDl'), (box) => {
+  box.innerHTML = `<div class="dd-head"><b>下载</b><span class="grow"></span><button class="dd-link" data-a="clear">清除已完成</button></div><div class="dd-list"></div>
+    <div class="dd-foot"><button class="dd-link" data-a="dir">打开下载文件夹</button><span class="grow"></span><button class="dd-link" data-a="dm">打开 DM 下载器</button></div>`;
+  drawDownloads();
+  $('[data-a=clear]', box).onclick = () => { for (const [k, d] of dls) if (d.state !== 'running') dls.delete(k); drawDownloads(); updateDlButton(); };
+  $('[data-a=dir]', box).onclick = async () => window.dmp.openPath(settings.downloadDir || await window.dmp.defaultDlDir());
+  $('[data-a=dm]', box).onclick = () => { closeDropdown(); openDM(); };
+}, 420);
+
+// ================= 打开 DM 下载器 =================
+async function openDM() {
+  toast('正在打开 DM…');
+  const r = await window.dmp.openDM();
+  if (r === 'shown' || r === 'started') return toast(r === 'shown' ? '已打开 DM 下载器' : '正在启动 DM 下载器…');
+  if (await confirmBox('这台电脑上没有找到 DM 下载器。要去下载安装 DM 吗？', '去下载')) {
+    makeTab('https://github.com/serven918/download-manager/tree/main/release');
+  }
+}
+
+// ================= 检查更新 =================
+let updInfo = null;
+function showUpdate(r, forced) {
+  updInfo = r;
+  let box = $('#updBox');
+  if (!box) { box = document.createElement('div'); box.id = 'updBox'; document.body.appendChild(box); }
+  const notes = (r.notes || []).map((e) => `<div class="ver">v${esc(e.version)} <small>${esc(e.date)}</small></div><ul>${e.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`).join('');
+  box.innerHTML = `<div class="upd-card"><div class="upd-top"><img src="assets/icon.png" alt=""><div><h3>发现新版本 v${esc(r.latest)}</h3><div class="muted">当前版本 v${esc(r.current)}</div></div></div>
+    <div class="upd-notes">${notes || '<div class="muted">新版本已发布</div>'}</div>
+    <div class="upd-prog" hidden><div class="bar"><i></i></div><span></span></div>
+    <div class="actions">${forced ? '' : '<button class="btn" data-a="later">以后再说</button>'}<button class="btn primary" data-a="go">立即更新</button></div></div>`;
+  box.hidden = false;
+  const later = $('[data-a=later]', box);
+  if (later) later.onclick = () => { box.hidden = true; };
+  $('[data-a=go]', box).onclick = async (e) => {
+    e.currentTarget.disabled = true;
+    e.currentTarget.textContent = '正在下载…';
+    if (later) later.hidden = true;
+    $('.upd-prog', box).hidden = false;
+    const res = await window.dmp.installUpdate(r);
+    if (!res.ok) {
+      $('.upd-prog span', box).textContent = '更新失败：' + res.error;
+      e.target.disabled = false;
+      e.target.textContent = '重试';
+    } else {
+      $('.upd-prog span', box).textContent = '下载完成，正在安装新版本…';
+    }
+  };
+}
+window.dmp.onUpdateProgress((p) => {
+  const box = $('#updBox');
+  if (!box) return;
+  const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
+  $('.upd-prog i', box).style.width = pct + '%';
+  $('.upd-prog span', box).textContent = `${fmtSize(p.done)}${p.total ? ' / ' + fmtSize(p.total) : ''}${p.speed ? ' · ' + fmtSize(p.speed) + '/s' : ''}`;
+});
+// 打开软件时发现新版本：提醒并更新（和 DM 一样，需要先更新才能继续用）
+window.dmp.onUpdateAvailable((r) => showUpdate(r, true));
+window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, openDM, mediaInfo, get updInfo() { return updInfo; } };
+void NTP;
+
+// ================= 扩展程序 =================
+/* global EXTENSIONS, render */
+const DM_EXT_ICON = 'assets/icon.png';
+$('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
+  box.innerHTML = `<div class="dd-head"><b>扩展程序</b></div><div class="dd-list ext"></div>
+    <div class="dd-foot"><button class="dd-link" data-a="manage">管理扩展程序</button><span class="grow"></span><button class="dd-link" data-a="import">从 Chrome 导入</button></div>`;
+  $('[data-a=manage]', box).onclick = () => { closeDropdown(); openSpecial(EXTENSIONS); };
+  $('[data-a=import]', box).onclick = () => { closeDropdown(); openSpecial(EXTENSIONS); setTimeout(importFromChrome, 200); };
+  const el = $('.dd-list', box);
+  const list = (await window.dmp.extList()).filter((x) => x.enabled);
+  // 内置的 DM 扩展功能
+  const dmRow = document.createElement('div');
+  dmRow.className = 'dd-row';
+  dmRow.innerHTML = `<img class="dd-fav big" src="${DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">DM 下载助手（内置）</div><div class="dd-u">${settings.sendToDM ? '网页下载交给 DM · 检测视频音频' : '已关闭“下载交给 DM”'}</div></div>`;
+  dmRow.onclick = () => { closeDropdown(); openSpecial(EXTENSIONS); };
+  el.appendChild(dmRow);
+  for (const x of list) {
+    const r = document.createElement('div');
+    r.className = 'dd-row';
+    r.title = x.description;
+    r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : x.popup ? '点一下打开' : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
+    r.onclick = async () => {
+      const rr = $('#btnExt').getBoundingClientRect();
+      closeDropdown();
+      if (x.popup && await window.dmp.extPopup(x.key, rr.right - 360, rr.bottom + 4)) return;
+      if (x.options && x.id) makeTab(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`);
+      else toast(`“${x.name}”没有弹出窗口，它会在网页里自动运行`);
+    };
+    el.appendChild(r);
+  }
+  if (!list.length) {
+    const e = document.createElement('div');
+    e.className = 'dd-empty';
+    e.innerHTML = '还没有安装其他扩展程序。<br>可以把 Chrome 里装好的扩展导入进来。';
+    el.appendChild(e);
+  }
+}, 340);
+
+/** chrome://extensions 页面 */
+async function renderExtensions(el) {
+  el.innerHTML = `<div class="listpage extpage"><h2>扩展程序</h2>
+    <div class="ext-actions">
+      <button class="btn primary" data-a="import">从 Chrome / Edge 导入</button>
+      <button class="btn" data-a="store">从 Chrome 网上应用店安装</button>
+      <button class="btn" data-a="unpacked">加载已解压的扩展程序</button>
+      <button class="btn" data-a="crx">安装 .crx 文件</button>
+    </div>
+    <p class="muted small">DM-player 的浏览器和 Chrome 用同一个内核，大部分扩展（广告拦截、翻译、脚本、主题网页工具等）可以直接用；少数依赖 Chrome 专有功能的扩展可能只能用一部分。</p>
+    <div class="ext-grid"></div></div>`;
+  $('[data-a=import]', el).onclick = importFromChrome;
+  $('[data-a=store]', el).onclick = async () => {
+    const r = await ask('从 Chrome 网上应用店安装', [{ key: 'url', label: '粘贴扩展页面的网址（chromewebstore.google.com/detail/…）或扩展 ID', placeholder: 'https://chromewebstore.google.com/detail/…' }], '安装');
+    if (!r || !r.url) return;
+    toast('正在下载扩展…', 6000);
+    report(await window.dmp.extStore(r.url));
+  };
+  $('[data-a=unpacked]', el).onclick = async () => report(await window.dmp.extLoadUnpacked());
+  $('[data-a=crx]', el).onclick = async () => report(await window.dmp.extInstallCrx());
+  const grid = $('.ext-grid', el);
+  const card = (icon, name, ver, desc, extra, body) => {
+    const c = document.createElement('div');
+    c.className = 'ext-card';
+    c.innerHTML = `<div class="ext-top"><img src="${icon}" alt=""><div><div class="ext-name">${esc(name)} <small>${esc(ver)}</small></div><div class="ext-desc">${esc(desc)}</div>${extra}</div></div><div class="ext-bottom">${body}</div>`;
+    grid.appendChild(c);
+    return c;
+  };
+  // 内置：DM 下载助手（就是 DM 的浏览器扩展功能，已经做进 DM-player 里了）
+  const dm = card(DM_EXT_ICON, 'DM 下载助手', '内置', '和 DM 的 Chrome 扩展一样：网页里的下载自动交给 DM 多线程下载，检测网页里的视频和音频，右键“用 DM 下载”', '<div class="ext-src">DM-player 自带</div>',
+    `<button class="dd-link" data-a="opendm">打开 DM 下载器</button><span class="grow"></span><label class="switch" title="网页下载交给 DM"><input type="checkbox" ${settings.sendToDM ? 'checked' : ''}><i></i></label>`);
+  $('input', dm).onchange = (e) => { saveSettings({ sendToDM: e.target.checked }); toast(e.target.checked ? '网页下载会交给 DM' : '网页下载由 DM-player 自己保存'); };
+  $('[data-a=opendm]', dm).onclick = openDM;
+  for (const x of await window.dmp.extList()) {
+    const c = card(x.icon || DM_EXT_ICON, x.name, x.version, x.description,
+      `<div class="ext-src">${x.from ? '来自 ' + esc(x.from) : ''}${x.mv ? ' · Manifest V' + x.mv : ''}${x.error ? `<span class="err"> · 加载失败：${esc(x.error)}</span>` : ''}</div>`,
+      `${x.options && x.id && x.enabled ? '<button class="dd-link" data-a="opt">选项</button>' : ''}<button class="dd-link" data-a="del">移除</button><span class="grow"></span><label class="switch"><input type="checkbox" ${x.enabled ? 'checked' : ''}><i></i></label>`);
+    if (!x.enabled) c.classList.add('off');
+    $('input', c).onchange = async (e) => { await window.dmp.extEnable(x.key, e.target.checked); toast(e.target.checked ? `已启用“${x.name}”，刷新网页后生效` : `已停用“${x.name}”`); renderExtensions(el); };
+    $('[data-a=del]', c).onclick = async () => { if (await confirmBox(`移除扩展程序“${x.name}”？`, '移除')) { await window.dmp.extRemove(x.key); renderExtensions(el); } };
+    const o = $('[data-a=opt]', c);
+    if (o) o.onclick = () => makeTab(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`);
+  }
+}
+function report(r) {
+  if (!r) return;
+  if (r.ok) toast(`已安装“${r.name}”，刷新网页后生效`, 3500); else toast('安装失败：' + r.error, 5000);
+  refreshExtPage();
+}
+function refreshExtPage() { for (const t of tabs) if (t.url === EXTENSIONS) render(t); }
+/** 从 Chrome / Edge 导入：列出已装的扩展，勾选后导入 */
+async function importFromChrome() {
+  const found = await window.dmp.extScan();
+  if (!found.length) return toast('这台电脑的 Chrome / Edge 里没有找到扩展程序', 4000);
+  let box = $('#extImport');
+  if (!box) { box = document.createElement('div'); box.id = 'extImport'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 4px">从 Chrome / Edge 导入扩展程序</h3><div class="muted small">找到 ${found.length} 个，勾选要导入的（导入后 Chrome 里的扩展不受影响）</div>
+    <div class="imp-list">${found.map((f, i) => `<label class="imp-row"><input type="checkbox" data-i="${i}" ${f.installed ? 'disabled' : 'checked'}><img src="${f.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(f.name)} <small class="muted">${esc(f.version)}</small></div><div class="dd-u">${f.installed ? '已导入' : esc(f.browser) + (f.description ? ' · ' + esc(f.description) : '')}</div></div></label>`).join('')}</div>
+    <div class="actions"><button class="btn" data-a="cancel">取消</button><button class="btn primary" data-a="ok">导入</button></div></div>`;
+  box.hidden = false;
+  $('[data-a=cancel]', box).onclick = () => { box.hidden = true; };
+  $('[data-a=ok]', box).onclick = async (e) => {
+    const pick = $$('input:checked:not(:disabled)', box).map((i) => found[Number(i.dataset.i)]);
+    if (!pick.length) { box.hidden = true; return; }
+    e.target.disabled = true;
+    e.target.textContent = '正在导入…';
+    const res = await window.dmp.extImport(pick);
+    box.hidden = true;
+    const bad = res.filter((r) => !r.ok);
+    toast(`已导入 ${res.length - bad.length} 个扩展程序${bad.length ? `，${bad.length} 个加载失败（${bad.map((b) => b.name).join('、')}）` : ''}，刷新网页后生效`, 5000);
+    refreshExtPage();
+  };
+}
+window.__dmpExt = { importFromChrome, renderExtensions };

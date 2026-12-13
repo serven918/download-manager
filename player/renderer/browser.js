@@ -7,8 +7,8 @@ const tabsEl = $('#tabs');
 let tabs = [];
 let active = null;
 let seq = 0;
-const NTP = 'dm://newtab', HISTORY = 'dm://history', BOOKMARKS = 'dm://bookmarks', SETTINGS = 'dm://settings', PLAYER = 'dm://player';
-const SPECIAL = { [NTP]: '新标签页', [HISTORY]: '历史记录', [BOOKMARKS]: '书签', [SETTINGS]: '设置', [PLAYER]: 'DM 播放器' };
+const NTP = 'dm://newtab', HISTORY = 'dm://history', BOOKMARKS = 'dm://bookmarks', SETTINGS = 'dm://settings', PLAYER = 'dm://player', EXTENSIONS = 'dm://extensions';
+const SPECIAL = { [NTP]: '新标签页', [HISTORY]: '历史记录', [BOOKMARKS]: '书签', [SETTINGS]: '设置', [PLAYER]: 'DM 播放器', [EXTENSIONS]: '扩展程序' };
 const DEFAULT_SITES = [['百度', 'https://www.baidu.com'], ['哔哩哔哩', 'https://www.bilibili.com'], ['优酷', 'https://www.youku.com'], ['爱奇艺', 'https://www.iqiyi.com'],
   ['腾讯视频', 'https://v.qq.com'], ['抖音', 'https://www.douyin.com'], ['西瓜视频', 'https://www.ixigua.com'], ['必应', 'https://cn.bing.com'], ['知乎', 'https://www.zhihu.com'], ['微博', 'https://weibo.com']];
 const TILE_COLORS = ['#4285f4', '#fb7299', '#1f8dff', '#00be06', '#ff6a00', '#111111', '#f04142', '#008373', '#0084ff', '#e6162d', '#7c5cff', '#ff5590'];
@@ -47,6 +47,7 @@ function render(t) {
     if (t.url === HISTORY) renderHistory(inner);
     else if (t.url === BOOKMARKS) renderBookmarks(inner);
     else if (t.url === SETTINGS) renderSettings(inner);
+    else if (t.url === EXTENSIONS) renderExtensions(inner); // panels.js
     else renderNtp(inner, t);
     renderTabs();
     if (t === active) updateBar();
@@ -145,6 +146,7 @@ function renderTabs() {
     const x = d.querySelector('.x');
     if (x) x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t); };
+    d.ondblclick = (e) => { if (!e.target.closest('.x')) closeTab(t); }; // 双击标签页关闭
     // 拖动调整标签页顺序
     if (!t.pinned) {
       d.draggable = true;
@@ -222,6 +224,9 @@ function updateBar() {
 function toUrl(text) {
   const s = text.trim();
   if (!s) return null;
+  // Chrome / Edge 的内部页面网址：换成 DM-player 自己的页面
+  const inner = /^(chrome|edge|about):\/{0,2}([a-z-]+)/i.exec(s);
+  if (inner) return { extensions: EXTENSIONS, history: HISTORY, bookmarks: BOOKMARKS, settings: SETTINGS, newtab: NTP, downloads: 'dm://downloads' }[inner[2].toLowerCase()] || NTP;
   if (/^(https?|file|view-source):/i.test(s) || /^dm:\/\//i.test(s)) return s;
   if (/^localhost(:\d+)?(\/|$)/i.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(s)) return 'http://' + s;
   if (/^[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/.test(s) && !/\s/.test(s)) return 'https://' + s;
@@ -231,6 +236,7 @@ function navigate(text, t = active) {
   const url = toUrl(text);
   if (!url) return;
   if (url === PLAYER) return activate(tabs.find((x) => x.pinned));
+  if (url === 'dm://downloads') { $('#btnDl').click(); return; } // chrome://downloads：打开下载面板
   if (!t || t.pinned) t = makeTab(url);
   else { t.url = url; t.sniffed = []; render(t); }
   if (t === active) updateBar();
@@ -476,6 +482,7 @@ function renderSettings(el) {
     ${row('显示书签栏', '', sw('showBookmarksBar'))}
     ${row('屏蔽广告', '拦截广告、弹窗广告和跟踪统计，隐藏广告位', sw('adblock'))}
     ${row('下载交给 DM', '在网页里点下载时交给 DM 多线程下载（DM 没开会自动打开）；关闭则由 DM-player 自己保存', sw('sendToDM'))}
+    ${row('视频、音频保存位置', '<span class="dldir"></span>', '<button class="btn" data-act="dldir">更改…</button>')}
   </div>
   <div class="set-group"><h3>隐私和安全</h3>
     ${row('清除浏览数据', 'Cookie、缓存、历史记录', '<button class="btn" data-act="clear">清除…</button>')}
@@ -483,6 +490,7 @@ function renderSettings(el) {
   </div>
   <div class="set-group"><h3>关于 DM-player</h3>
     ${row('版本', 'DM-player 是 DM（Download Manager）的姊妹软件：视频播放器 + 浏览器。开发者 serven918', '<span class="ver"></span>')}
+    ${row('检查更新', '<span class="updmsg">打开软件时会自动检查，也可以点右边立即检查</span>', '<button class="btn primary" data-act="update">检查更新</button>')}
   </div></div>`;
   window.dmp.version().then((v) => { $('.ver', el).textContent = 'v' + v; });
   $$('[data-k]', el).forEach((i) => {
@@ -496,6 +504,20 @@ function renderSettings(el) {
     };
   });
   $('[data-act=clear]', el).onclick = clearData;
+  const showDir = async () => { $('.dldir', el).textContent = settings.downloadDir || await window.dmp.defaultDlDir(); };
+  showDir();
+  $('[data-act=dldir]', el).onclick = async () => { const d = await window.dmp.pickDir(); if (d) { saveSettings({ downloadDir: d }); showDir(); } };
+  $('[data-act=update]', el).onclick = async (e) => {
+    const btn = e.currentTarget, msg = $('.updmsg', el);
+    btn.disabled = true; btn.textContent = '正在检查…';
+    const r = await window.dmp.checkUpdate();
+    btn.disabled = false; btn.textContent = '检查更新';
+    if (!r.ok) { msg.textContent = r.error; msg.style.color = 'var(--err)'; return; }
+    msg.style.color = '';
+    if (!r.newer) { msg.textContent = `已是最新版本（v${r.current}）`; toast('已是最新版本'); return; }
+    msg.textContent = `发现新版本 v${r.latest}`;
+    showUpdate(r, false);
+  };
   $('[data-act=allow]', el).onclick = async () => {
     const r = await ask('不屏蔽广告的网站', [{ key: 'list', label: '每个网站之间用逗号分开，例如 example.com', value: (settings.adAllow || []).join(', ') }], '保存');
     if (r) { saveSettings({ adAllow: r.list.split(/[,，\s]+/).filter(Boolean) }); render(active); }
@@ -528,27 +550,7 @@ function updateSniff() {
   $('#sniffCount').textContent = n ? String(n) : '';
   $('#btnSniff').classList.toggle('has', n > 0);
 }
-$('#btnSniff').onclick = async () => {
-  const t = active;
-  const list = t && isWeb(t) ? [...t.sniffed].reverse() : [];
-  if (!list.length) return toast('这个网页还没有检测到视频。点播放后会自动检测到。', 3500);
-  const title = (t.title || '视频').replace(/[\s_|-]+[^\s_|-]*$/, '').trim() || t.title;
-  const id = await window.dmp.popupMenu(list.slice(0, 20).map((s, i) => {
-    const p = s.url.split(/[?#]/)[0];
-    const ext = (p.match(/\.([a-z0-9]+)$/i) || [, /mpegurl/.test(s.type) ? 'm3u8' : 'video'])[1].toUpperCase();
-    const name = decodeURIComponent(p.split('/').pop() || '').slice(0, 40);
-    return { id: 'x' + i, label: `[${ext === 'M3U8' ? '视频流' : ext}] ${name}${s.size ? '  ' + fmtSize(s.size) : ''}`, submenu: [
-      { id: 'p' + i, label: '用 DM-player 播放' }, { id: 'd' + i, label: '用 DM 下载' }, { id: 'c' + i, label: '复制地址' }] };
-  }));
-  if (!id) return;
-  const s = list[Number(id.slice(1))];
-  if (id[0] === 'p') playSniffed(s, title);
-  else if (id[0] === 'd') {
-    const m3 = /m3u8|mpegurl/i.test(s.url + s.type);
-    const ok = await window.dmp.sendToDM({ url: s.url, referer: s.referer, filename: title + (m3 ? '.mp4' : '.' + (s.url.split(/[?#]/)[0].split('.').pop() || 'mp4')), kind: m3 ? 'hls' : 'file' });
-    toast(ok ? '已交给 DM 下载' : '没能连上 DM，请先安装并打开 DM');
-  } else navigator.clipboard.writeText(s.url).then(() => toast('已复制视频地址'));
-};
+// 点“视频”按钮：见 panels.js 的下拉面板
 function playSniffed(s, title) {
   const pt = tabs.find((x) => x.pinned);
   activate(pt);
@@ -593,6 +595,7 @@ $('#btnMenu').onclick = async () => {
     { id: 'bookmarks', label: '书签管理器（Ctrl+Shift+O）' },
     { id: 'bar', label: '显示书签栏（Ctrl+Shift+B）', checked: settings.showBookmarksBar },
     { id: 'dm', label: '打开 DM 下载器（Ctrl+J）' },
+    { id: 'ext', label: '扩展程序（chrome://extensions）' },
     { type: 'separator' },
     { id: 'zoom', label: `缩放（${Math.round((active.zoom || 1) * 100)}%）`, enabled: !!web, submenu: [{ id: 'zin', label: '放大（Ctrl +）' }, { id: 'zout', label: '缩小（Ctrl -）' }, { id: 'z0', label: '重置（Ctrl 0）' }] },
     { id: 'find', label: '查找…（Ctrl+F）', enabled: !!web },
@@ -607,7 +610,7 @@ $('#btnMenu').onclick = async () => {
   const act = {
     new: () => makeTab(NTP), player: () => activate(tabs.find((x) => x.pinned)), open: () => { activate(tabs.find((x) => x.pinned)); window.dmp.openDialog('files').then((r) => r.length && player.addItems(r, true)); },
     history: () => openSpecial(HISTORY), bookmarks: () => openSpecial(BOOKMARKS), bar: () => { saveSettings({ showBookmarksBar: !settings.showBookmarksBar }); renderBookmarksBar(); },
-    dm: () => window.dmp.openExternal('dmdl://launch'), zin: () => zoom(1), zout: () => zoom(-1), z0: () => zoom(0), find: openFind,
+    dm: openDM, ext: () => openSpecial(EXTENSIONS), zin: () => zoom(1), zout: () => zoom(-1), z0: () => zoom(0), find: openFind,
     print: () => active.wv.print(), full: () => window.dmp.toggleFullscreen(), dev: () => active.wv.openDevTools(), settings: () => openSpecial(SETTINGS), clear: clearData,
   }[id];
   if (act) act();
@@ -656,7 +659,7 @@ function shortcut(combo) {
     'alt+arrowleft': () => t.wv && t.wv.canGoBack() && t.wv.goBack(), 'alt+arrowright': () => t.wv && t.wv.canGoForward() && t.wv.goForward(),
     'ctrl+h': () => openSpecial(HISTORY), 'ctrl+shift+o': () => openSpecial(BOOKMARKS), 'ctrl+d': toggleStar, 'ctrl+shift+b': () => { saveSettings({ showBookmarksBar: !settings.showBookmarksBar }); renderBookmarksBar(); },
     'ctrl+=': () => zoom(1), 'ctrl++': () => zoom(1), 'ctrl+shift++': () => zoom(1), 'ctrl+-': () => zoom(-1), 'ctrl+0': () => zoom(0),
-    f11: () => window.dmp.toggleFullscreen(), 'ctrl+j': () => window.dmp.openExternal('dmdl://launch'), 'alt+home': goHome,
+    f11: () => window.dmp.toggleFullscreen(), 'ctrl+j': openDM, 'alt+home': goHome,
     escape: () => { if (!$('#findBar').hidden) closeFind(); else if (t.loading && t.wv) t.wv.stop(); },
   };
   if (/^ctrl\+[1-9]$/.test(combo)) { const n = Number(combo.slice(5)); activate(n === 9 ? tabs[tabs.length - 1] : tabs[n - 1] || t); return true; }

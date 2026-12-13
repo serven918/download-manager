@@ -27,13 +27,13 @@ def run(cmd, **kw):
     return r.stdout
 
 def main():
-    pkg = json.load(open(os.path.join(ROOT, 'package.json'), encoding='utf-8'))
+    pkg = json.load(open(os.path.join(HERE, 'version.json'), encoding='utf-8'))  # 安卓版自己的版本号
     version = pkg['version']
     ma, mi, pa = map(int, version.split('.'))
     code = ma * 10000 + mi * 100 + pa
 
     # 更新日志 → 版本信息 + 使用说明
-    cl = open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8').read()
+    cl = open(os.path.join(HERE, 'CHANGELOG.md'), encoding='utf-8').read()  # 安卓版自己的更新日志
     entries = []
     for block in re.split(r'^## ', cl, flags=re.M)[1:]:
         head, *lines = block.split('\n')

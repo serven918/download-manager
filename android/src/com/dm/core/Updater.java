@@ -32,7 +32,7 @@ public final class Updater {
     public static Info check(String current) throws IOException {
         Info r = new Info();
         r.current = current;
-        Object pkg = Json.parse(get("package.json"));
+        Object pkg = Json.parse(get("android/version.json")); // 安卓版单独的版本号
         if (!(pkg instanceof Map)) throw new IOException("更新信息格式不对");
         @SuppressWarnings("unchecked") Map<String, Object> m = (Map<String, Object>) pkg;
         r.latest = Json.str(m, "version", "");
@@ -41,7 +41,7 @@ public final class Updater {
         r.page = PAGE + "/tree/main/release";
         if (r.newer) {
             try {
-                for (Entry e : parseChangelog(get("CHANGELOG.md"))) if (cmp(e.version, current) > 0) r.notes.add(e);
+                for (Entry e : parseChangelog(get("android/CHANGELOG.md"))) if (cmp(e.version, current) > 0) r.notes.add(e);
             } catch (IOException ignored) { }
         }
         return r;
