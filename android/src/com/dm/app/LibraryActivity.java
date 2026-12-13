@@ -37,10 +37,13 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     private static final class Item {
         File file;
         Task task; // 不是 DM 任务（文件夹里的其他文件）时为 null
+        boolean hid; // 已隐藏（在隐藏文件夹里，相册看不到）
     }
 
     private final List<Item> all = new ArrayList<>();
     private final List<Item> shown = new ArrayList<>();
+    private final List<Item> hiddenItems = new ArrayList<>(); // 已隐藏的视频
+    private TextView hideBtn; // 多选栏里的“隐藏 / 恢复”
     private String filter = "all";
     private final List<TextView> chips = new ArrayList<>();
     private BaseAdapter adapter;
@@ -68,7 +71,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
         bar.addView(barBtn("导入", v -> askImport()));
-        bar.addView(barBtn("批量删除", v -> setSelecting(true)));
+        bar.addView(barBtn("多选", v -> setSelecting(true)));
         bar.addView(barBtn("设置", v -> startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "player"))));
         page.addView(bar);
 
@@ -84,6 +87,13 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             if (!all) for (Item it : shown) selected.add(it.file.getAbsolutePath());
             updateSelect();
         }));
+        hideBtn = barBtn("隐藏", v -> {
+            List<Item> l = new ArrayList<>();
+            for (Item it : shown) if (selected.contains(it.file.getAbsolutePath())) l.add(it);
+            if (l.isEmpty()) { Toast.makeText(this, "请先勾选视频", Toast.LENGTH_SHORT).show(); return; }
+            if ("hidden".equals(filter)) restore(l); else askHide(l);
+        });
+        sb.addView(hideBtn);
         sb.addView(barBtn("删除", v -> {
             List<Item> l = new ArrayList<>();
             for (Item it : shown) if (selected.contains(it.file.getAbsolutePath())) l.add(it);
@@ -97,16 +107,21 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         LinearLayout tabBar = Ui.row(this);
         tabBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
         tabBar.setBackgroundColor(Color.WHITE);
-        String[][] f = {{"all", "全部"}, {"video", "视频"}, {"audio", "音频"}, {"recent", "看过的"}};
+        String[][] f = {{"all", "全部"}, {"video", "视频"}, {"audio", "音频"}, {"recent", "看过的"}, {"hidden", "已隐藏"}};
         for (String[] x : f) {
             TextView t = Ui.text(this, x[1], 14, Ui.TEXT, false);
             t.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
             t.setTag(x[0]);
-            t.setOnClickListener(v -> { filter = (String) v.getTag(); render(); });
+            t.setOnClickListener(v -> { filter = (String) v.getTag(); if (selecting) setSelecting(false); render(); });
             chips.add(t);
             tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
         }
-        page.addView(tabBar);
+        // 筛选项多，窄屏手机可以左右滑动
+        android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        tabScroll.setBackgroundColor(Color.WHITE);
+        tabScroll.addView(tabBar);
+        page.addView(tabScroll);
         page.addView(Ui.divider(this));
 
         FrameLayout box = new FrameLayout(this);
@@ -182,7 +197,19 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 all.add(it);
             }
         }
-        sortItems(all, getSharedPreferences("player", MODE_PRIVATE).getString("librarySort", "oldest"));
+        hiddenItems.clear();
+        File[] hf = hiddenDir().listFiles();
+        if (hf != null) for (File f : hf) {
+            if (f.isFile() && PlayerActivity.isMedia(f.getName())) {
+                Item it = new Item();
+                it.file = f;
+                it.hid = true;
+                hiddenItems.add(it);
+            }
+        }
+        String sort = getSharedPreferences("player", MODE_PRIVATE).getString("librarySort", "oldest");
+        sortItems(all, sort);
+        sortItems(hiddenItems, sort);
         render();
     }
 
@@ -198,8 +225,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         selected.clear();
         normalBar.setVisibility(on ? View.GONE : View.VISIBLE);
         selectBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on && shown.isEmpty()) { Toast.makeText(this, "这里没有可删除的", Toast.LENGTH_SHORT).show(); setSelecting(false); return; }
-        if (on) Toast.makeText(this, "点视频勾选，可以一次删除多个", Toast.LENGTH_SHORT).show();
+        if (on && shown.isEmpty()) { Toast.makeText(this, "这里没有视频", Toast.LENGTH_SHORT).show(); setSelecting(false); return; }
+        hideBtn.setText("hidden".equals(filter) ? "恢复" : "隐藏");
+        if (on) Toast.makeText(this, "hidden".equals(filter) ? "点视频勾选，可以一次恢复或删除多个" : "点视频勾选，可以一次隐藏或删除多个", Toast.LENGTH_SHORT).show();
         updateSelect();
     }
 
@@ -278,14 +306,15 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     private void render() {
         shown.clear();
         int v = 0, a = 0;
-        for (Item it : all) {
+        if ("hidden".equals(filter)) shown.addAll(hiddenItems);
+        else for (Item it : all) {
             boolean audio = isAudio(it.file.getName());
-            if (audio) a++; else v++;
             boolean ok = "all".equals(filter) || ("video".equals(filter) && !audio) || ("audio".equals(filter) && audio)
                     || ("recent".equals(filter) && pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0);
             if (ok) shown.add(it);
         }
-        subtitle.setText(v + " 个视频 · " + a + " 个音频");
+        for (Item it : all) { if (isAudio(it.file.getName())) a++; else v++; }
+        subtitle.setText(v + " 个视频 · " + a + " 个音频" + (hiddenItems.isEmpty() ? "" : " · " + hiddenItems.size() + " 个已隐藏"));
         for (TextView t : chips) {
             boolean on = t.getTag().equals(filter);
             // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
@@ -295,7 +324,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(all.isEmpty()
                 ? "还没有视频或音频\n\n点右上角“导入”，把手机里的视频导进来\n或者点这里去 DM 浏览器找视频"
-                : "这里没有");
+                : "hidden".equals(filter) ? "没有隐藏的视频\n\n点右上角“多选”勾选视频，再点“隐藏”\n隐藏后手机相册里就看不到了" : "这里没有");
         adapter.notifyDataSetChanged();
     }
 
@@ -331,6 +360,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         if (pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0) {
             items.add("从头播放"); acts.add(() -> { pos.edit().remove("pos:" + it.file.getAbsolutePath()).apply(); play(it); });
         }
+        if (it.hid) { items.add("恢复显示（相册里重新看得到）"); acts.add(() -> restore(Collections.singletonList(it))); }
+        else { items.add("隐藏（相册里看不到）"); acts.add(() -> askHide(Collections.singletonList(it))); }
         items.add("删除…"); acts.add(() -> askDelete(Collections.singletonList(it)));
         new AlertDialog.Builder(this).setTitle(it.file.getName()).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
@@ -344,12 +375,97 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         return u.getScheme() + "://" + u.getHost() + "/";
     }
 
+    // ================= 隐藏 / 恢复 =================
+    /** 隐藏文件夹：Download/DM/.hidden，里面放 .nomedia，相册和音乐软件都不会扫描 */
+    static File hiddenDir() { return new File(DmApp.downloadDir(), ".hidden"); }
+
+    private void askHide(List<Item> list) {
+        new AlertDialog.Builder(this)
+                .setTitle(list.size() == 1 ? "隐藏“" + list.get(0).file.getName() + "”" : "隐藏选中的 " + list.size() + " 个")
+                .setMessage("隐藏后，手机相册和其他播放器里都看不到这些视频。\n在这里点“已隐藏”可以继续播放，也可以随时恢复。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("隐藏", (d, w) -> moveItems(list, true))
+                .show();
+    }
+
+    private void restore(List<Item> list) { moveItems(list, false); }
+
+    /** hide=true：移到隐藏文件夹；false：移回原来的位置 */
+    private void moveItems(List<Item> list, boolean hide) {
+        Toast.makeText(this, hide ? "正在隐藏…" : "正在恢复…", Toast.LENGTH_SHORT).show();
+        SharedPreferences hm = getSharedPreferences("hiddenMap", MODE_PRIVATE); // 隐藏后的文件名 → 原来的路径
+        Actions.bg(() -> {
+            int ok = 0, fail = 0;
+            File hd = hiddenDir();
+            if (hide) {
+                hd.mkdirs();
+                File nm = new File(hd, ".nomedia");
+                try { if (!nm.exists()) nm.createNewFile(); } catch (Exception ignored) { }
+            }
+            List<String> scan = new ArrayList<>();
+            SharedPreferences.Editor ed = hm.edit(), pe = pos.edit();
+            for (Item it : list) {
+                File src = it.file;
+                File dest;
+                if (hide) dest = new File(hd, Util.uniqueName(hd, src.getName(), null));
+                else {
+                    String orig = hm.getString(src.getName(), null);
+                    File o = orig == null ? new File(DmApp.downloadDir(), src.getName()) : new File(orig);
+                    File dir = o.getParentFile() == null ? DmApp.downloadDir() : o.getParentFile();
+                    dir.mkdirs();
+                    dest = o.exists() ? new File(dir, Util.uniqueName(dir, o.getName(), null)) : o;
+                }
+                if (!moveFile(src, dest)) { fail++; continue; }
+                ok++;
+                // 看到哪里跟着文件走
+                int p = pos.getInt("pos:" + src.getAbsolutePath(), 0);
+                if (p > 0) pe.putInt("pos:" + dest.getAbsolutePath(), p);
+                pe.remove("pos:" + src.getAbsolutePath());
+                if (hide) ed.putString(dest.getName(), src.getAbsolutePath()); else ed.remove(src.getName());
+                scan.add(src.getAbsolutePath()); // 旧位置：从相册里去掉
+                if (!hide) scan.add(dest.getAbsolutePath()); // 恢复：相册里重新出现
+                if (hide) forgetInMediaStore(src);
+            }
+            ed.apply();
+            pe.apply();
+            if (!scan.isEmpty()) android.media.MediaScannerConnection.scanFile(this, scan.toArray(new String[0]), null, null);
+            final int fok = ok, ffail = fail;
+            runOnUiThread(() -> {
+                if (selecting) setSelecting(false);
+                reload();
+                Toast.makeText(this, (hide ? "已隐藏 " : "已恢复 ") + fok + " 个" + (ffail > 0 ? "，" + ffail + " 个失败（文件可能不是 DM 下载或导入的）" : "")
+                        + (hide ? "\n点“已隐藏”可以查看和恢复" : ""), Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    /** 移动文件：同一个存储里直接改名；不行就复制后删掉原文件 */
+    private static boolean moveFile(File src, File dest) {
+        if (src.renameTo(dest)) return true;
+        try (java.io.InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = new java.io.FileOutputStream(dest)) {
+            byte[] buf = new byte[256 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (Exception e) { dest.delete(); return false; }
+        if (!src.delete()) { dest.delete(); return false; } // 原文件删不掉：不留两份
+        dest.setLastModified(System.currentTimeMillis());
+        return true;
+    }
+
+    /** 让相册马上忘掉这个文件（不用等系统重新扫描） */
+    private void forgetInMediaStore(File f) {
+        try {
+            getContentResolver().delete(android.provider.MediaStore.Files.getContentUri("external"),
+                    android.provider.MediaStore.MediaColumns.DATA + "=?", new String[]{f.getAbsolutePath()});
+        } catch (Exception ignored) { }
+    }
+
     // ================= 导入视频 =================
     private static final int REQ_FILES = 41, REQ_FOLDER = 42;
 
     /** “导入”：从手机里选视频和音频、导入整个文件夹，或者播放网址 */
     private void askImport() {
-        String[] items = {"从手机里选视频和音频（可多选）", "导入整个文件夹", "播放网络视频（输入网址）"};
+        String[] items = {"从手机里选视频和音频（可多选）", "导入整个文件夹"};
         new AlertDialog.Builder(this).setTitle("导入视频")
                 .setItems(items, (d, w) -> {
                     if (w == 0) {
@@ -359,7 +475,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                         try { startActivityForResult(i, REQ_FILES); } catch (Exception e) { Toast.makeText(this, "这台手机打不开文件选择器", Toast.LENGTH_LONG).show(); }
                     } else if (w == 1) {
                         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER); } catch (Exception e) { Toast.makeText(this, "这台手机打不开文件夹选择器", Toast.LENGTH_LONG).show(); }
-                    } else askUrl();
+                    }
                 })
                 .setNegativeButton("取消", null).show();
     }
