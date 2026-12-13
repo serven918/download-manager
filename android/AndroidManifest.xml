@@ -159,7 +159,7 @@
             android:name="com.dm.app.PlayerActivity"
             android:exported="false"
             android:label="DM 播放器"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:theme="@style/PlayerTheme"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
             android:launchMode="singleTask"

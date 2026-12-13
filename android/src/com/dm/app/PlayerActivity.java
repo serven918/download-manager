@@ -52,7 +52,7 @@ public final class PlayerActivity extends Activity {
     private static final float[] SPEEDS = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f};
 
     private final Handler h = new Handler(Looper.getMainLooper());
-    private VideoView video;
+    private ScaleVideoView video;
     private MediaPlayer mp;
     private View controls, topBar, bottomBar;
     private ImageButton playBtn, lockBtn, prevBtn, nextBtn, listBtn;
@@ -141,7 +141,8 @@ public final class PlayerActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
-        video = new VideoView(this);
+        video = new ScaleVideoView(this);
+        video.setMode(prefs.getString("videoScale", ScaleVideoView.STRETCH)); // 默认拉伸铺满整个屏幕
         root.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
         audioCover = Ui.text(this, "", 18, Color.WHITE, true);
@@ -208,6 +209,12 @@ public final class PlayerActivity extends Activity {
         speedBtn.setBackground(Ui.pill(0x26FFFFFF, 0x55FFFFFF, this));
         speedBtn.setOnClickListener(v -> chooseSpeed());
         top.addView(speedBtn, Ui.margins(Ui.lp(-2, -2), this, 6, 0, 4, 0));
+        scaleBtn = Ui.text(this, "", 14, Color.WHITE, true);
+        scaleBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
+        scaleBtn.setBackground(Ui.pill(0x26FFFFFF, 0x55FFFFFF, this));
+        scaleBtn.setOnClickListener(v -> cycleScale());
+        top.addView(scaleBtn, Ui.margins(Ui.lp(-2, -2), this, 2, 0, 4, 0));
+        updateScaleText();
         if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             top.addView(icon(R.drawable.ic_pl_pip, v -> enterPip()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         }
@@ -294,6 +301,8 @@ public final class PlayerActivity extends Activity {
             mp = p;
             prepared = true;
             int w = p.getVideoWidth(), hh = p.getVideoHeight();
+            video.setVideoSize(w, hh);
+            p.setOnVideoSizeChangedListener((x, vw2, vh2) -> video.setVideoSize(vw2, vh2));
             audioCover.setVisibility(w == 0 ? View.VISIBLE : View.GONE);
             if ("auto".equals(prefs.getString("orientation", "portrait")) && w > 0 && hh > 0) {
                 setRequestedOrientation(w >= hh ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
@@ -820,8 +829,30 @@ public final class PlayerActivity extends Activity {
      * 播放时：隐藏状态栏；底部导航栏变透明，画面一直铺到屏幕最下面，
      * 看着像没有导航栏，但 Home、返回键（或手势条）还在、还能用
      */
+    private TextView scaleBtn;
+    private static final String[][] SCALES = {{ScaleVideoView.STRETCH, "全屏", "拉伸铺满整个屏幕"}, {ScaleVideoView.CROP, "裁剪", "铺满屏幕，多出来的裁掉"}, {ScaleVideoView.FIT, "原比例", "保持原来的比例"}};
+
+    private void updateScaleText() {
+        for (String[] x : SCALES) if (x[0].equals(video.mode())) scaleBtn.setText(x[1]);
+    }
+
+    /** 点“画面”：全屏拉伸 → 裁剪铺满 → 原比例，记住选择 */
+    private void cycleScale() {
+        int i = 0;
+        for (int k = 0; k < SCALES.length; k++) if (SCALES[k][0].equals(video.mode())) i = k;
+        String[] n = SCALES[(i + 1) % SCALES.length];
+        video.setMode(n[0]);
+        prefs.edit().putString("videoScale", n[0]).apply();
+        updateScaleText();
+        flash("画面：" + n[2]);
+        keepControls();
+    }
+
     private void immersive() {
         android.view.Window w = getWindow();
+        // 老主题下要先允许 App 自己画系统栏背景，不然导航栏颜色设置不生效（三星等手机会是灰色）
+        w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION | android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         w.setNavigationBarColor(Color.TRANSPARENT);
