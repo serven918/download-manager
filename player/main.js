@@ -10,6 +10,7 @@ const mdl = require('./media-dl');
 const exts = require('./extensions');
 const extBridge = require('./ext-bridge');
 const log = require('./logger');
+const vault = require('./vault');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
@@ -554,6 +555,7 @@ function scanFolder(dir) {
     try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
     for (const f of list) {
       const p = path.join(d, f.name);
+      if (f.isDirectory() && f.name === vault.DIR) continue; // 隐藏 / 已删除的视频放在这里，不要扫进来
       if (f.isDirectory() && depth < 2) walk(p, depth + 1);
       else if (f.isFile() && MEDIA_EXT.test(f.name)) out.push(p);
     }
@@ -596,6 +598,24 @@ ipcMain.handle('expand-files', (_e, files) => {
     if (MEDIA_EXT.test(f)) out.push(mediaInfo(f));
   }
   return out;
+});
+// ---------- 隐藏视频 / 隐藏密码 ----------
+ipcMain.handle('vault-lists', () => {
+  const l = vault.lists();
+  return { hidden: l.hidden.map((h) => ({ ...mediaInfo(h.path), name: h.name, vid: h.id, orig: h.orig, missing: h.missing })) };
+});
+ipcMain.handle('vault-hide', (_e, items) => { const r = vault.hide(items); log.w(`隐藏视频 ${r.ok} 个，跳过 ${r.skipped} 个`); return r; });
+ipcMain.handle('vault-unhide', (_e, ids) => { const back = vault.unhide(ids); log.w(`恢复隐藏的视频 ${back.length} 个`); return back.map(mediaInfo); });
+ipcMain.handle('vault-delete-hidden', async (_e, ids) => { const r = await vault.deleteHidden(ids); log.w(`删除隐藏的视频 ${r.count} 个（${r.files} 个文件移到回收站）`); return r; });
+ipcMain.handle('vault-pw', (_e, op, a, b) => {
+  if (op === 'has') return vault.hasPw();
+  if (op === 'check') return vault.checkPw(a);
+  if (op === 'set') { vault.setPw(a); return true; }
+  if (op === 'clear') { if (!vault.checkPw(a)) return false; vault.clearPw(); return true; }
+  if (op === 'reset') return vault.resetPwWithAdmin(a);
+  if (op === 'adminChanged') return vault.adminChanged();
+  if (op === 'changeAdmin') return vault.changeAdmin(a, b);
+  return null;
 });
 ipcMain.handle('siblings', (_e, file) => {
   try { return scanFolder(path.dirname(file)).filter((p) => path.dirname(p) === path.dirname(file)).map(mediaInfo); } catch (_) { return []; }

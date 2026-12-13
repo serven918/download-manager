@@ -100,6 +100,58 @@ function ask(title, fields, okText = '确定') {
     body.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
   });
 }
+/**
+ * 多个按钮、可带输入框的对话框。fields: [{ key, label, type, placeholder }]，buttons: [{ id, label, primary, danger }]
+ * 返回 { id: 点的按钮, values: { key: 输入的内容 } }；点“取消”返回 null
+ */
+function choose(title, text, buttons, fields = []) {
+  return new Promise((resolve) => {
+    $('#mTitle').textContent = title;
+    const body = $('#mBody');
+    body.innerHTML = '';
+    if (text) { const p = document.createElement('p'); p.className = 'm-text'; p.textContent = text; body.appendChild(p); }
+    for (const f of fields) {
+      const l = document.createElement('label');
+      l.textContent = f.label || '';
+      const i = document.createElement('input');
+      i.type = f.type || 'text';
+      i.placeholder = f.placeholder || '';
+      i.dataset.key = f.key;
+      l.appendChild(i);
+      body.appendChild(l);
+    }
+    const acts = $('#modal .actions');
+    const saved = [...acts.children];
+    acts.innerHTML = '';
+    const done = (v) => {
+      $('#modal').hidden = true;
+      acts.innerHTML = '';
+      saved.forEach((c) => acts.appendChild(c));
+      body.onkeydown = null;
+      resolve(v);
+    };
+    const values = () => Object.fromEntries([...body.querySelectorAll('input')].map((i) => [i.dataset.key, i.value]));
+    const cancel = document.createElement('button');
+    cancel.className = 'btn';
+    cancel.textContent = '取消';
+    cancel.onclick = () => done(null);
+    acts.appendChild(cancel);
+    for (const o of buttons) {
+      const b = document.createElement('button');
+      b.className = 'btn' + (o.primary ? ' primary' : '') + (o.danger ? ' danger' : '');
+      b.textContent = o.label;
+      b.dataset.choose = o.id;
+      b.onclick = () => done({ id: o.id, values: values() });
+      acts.appendChild(b);
+    }
+    $('#modal').hidden = false;
+    const first = body.querySelector('input');
+    if (first) first.focus();
+    // 输入框里按回车 = 点最后一个按钮
+    body.onkeydown = (e) => { if (e.key === 'Enter' && buttons.length) { e.preventDefault(); done({ id: buttons[buttons.length - 1].id, values: values() }); } };
+  });
+}
+
 function confirmBox(text, okText = '确定') {
   return new Promise((resolve) => {
     $('#mTitle').textContent = text;

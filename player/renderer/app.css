@@ -132,6 +132,9 @@ webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 .modal-box h3 { margin: 0 0 14px; font-size: 16px; }
 .modal-box label { display: block; margin: 8px 0; color: var(--muted); font-size: 12px; }
 .modal-box input { display: block; width: 100%; height: 34px; margin-top: 4px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; color: var(--text); user-select: text; }
+.btn.danger { background: #e5484d; border-color: #e5484d; color: #fff; }
+.btn.danger:hover { background: #f2555a; }
+.modal-box .m-text { margin: 0 0 6px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .modal-box .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* ---------- 播放器 ---------- */
@@ -257,6 +260,12 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 .pli.sel .ck { background: #7c5cff; border-color: #7c5cff; }
 .pli.sel .ck::after { content: ''; width: 8px; height: 4px; margin-top: -2px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg); }
 #plSelBar button { padding: 4px 7px; }
+#plTabs { display: flex; align-items: center; gap: 4px; margin: 0 10px 8px; }
+#plTabs button { border: 0; border-radius: 14px; padding: 4px 11px; background: rgba(255, 255, 255, .06); color: #a3a3b5; font-size: 12px; cursor: pointer; }
+#plTabs button:hover { color: #fff; }
+#plTabs button.on { background: rgba(124, 92, 255, .35); color: #fff; }
+#plTabs button b { margin-left: 4px; font-weight: 400; opacity: .8; }
+#plTabs #plLock { padding: 4px 8px; }
 #plSelBar button:disabled { opacity: .4; cursor: default; background: rgba(255, 255, 255, .1); }
 #plSelBar.none { background: rgba(255, 255, 255, .05); color: #a3a3b5; }
 
