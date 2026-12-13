@@ -58,6 +58,7 @@ button { font: inherit; color: inherit; }
 .tb-about { -webkit-app-region: no-drag; flex-shrink: 0; white-space: nowrap; display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 12px 0 9px; border: 0; border-radius: 13px; background: none; color: var(--text); font-size: 12.5px; cursor: pointer;
   margin-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 140px)) + 6px); }
 .tb-about:hover { background: var(--row-hover); }
+.tb-about.tb-help { margin-right: 0; }
 .tb-about svg { width: 16px; height: 16px; }
 body.theme-soft #titlebar { background: transparent; }
 
@@ -413,6 +414,18 @@ body.theme-soft ::-webkit-scrollbar-track { background: transparent; }
 body.theme-soft .tb:not(.primary) { padding: 0 9px; }
 body.theme-soft #search { flex-basis: 150px; width: 150px; }
 @media (max-width: 1160px) { body.theme-soft .tb:not(.primary) { padding: 0 6px; } }
+
+/* 关于 → 我的软件 */
+.apps-title { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
+.about-apps { display: flex; flex-direction: column; gap: 6px; }
+.app-card { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.app-card img, .app-card .app-ico { width: 34px; height: 34px; flex: none; }
+.app-card .app-ico { display: grid; place-items: center; border-radius: 9px; color: #fff; font-weight: 700; }
+.app-card .app-ico.player { background: linear-gradient(135deg, #8b5cf6, #ec4899); }
+.app-card .app-ico.android { background: linear-gradient(135deg, #34d399, #059669); }
+.app-card .grow { flex: 1; min-width: 0; }
+.app-card b { display: block; font-size: 13px; }
+.app-card small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
 
 /* 关于（和 DM-player 一样）：图标、名字、版本居中，下面一行一行 */
 .about-top { text-align: center; padding: 6px 0 12px; }

@@ -50,6 +50,9 @@ process.env.IDW_UPDATE_RAW = 'http://127.0.0.1:18998/upd'; // 假的 GitHub 更�
 process.env.IDW_UPDATE_DL = 'http://127.0.0.1:18998/files/upd-tiny'; // 假的新版安装包
 process.on('uncaughtException', (e) => console.log('主进程异常:', e && e.stack));
 process.on('unhandledRejection', (e) => console.log('主进程未处理的 Promise 错误:', e && (e.stack || e)));
+// DM-player 的数据文件夹（测试用临时的）：DM 下载好的视频写进这里的 from-dm.json
+process.env.DM_PLAYER_DATA = path.join(tmp, 'dmplayer-data');
+fs.mkdirSync(process.env.DM_PLAYER_DATA, { recursive: true });
 require(path.join(__dirname, '..', 'src', 'main.js'));
 if (process.env.HEARTBEAT) { let n = 0; setInterval(() => console.log('♥', ++n), 500); }
 
@@ -553,6 +556,29 @@ app.whenReady().then(async () => {
   const after3 = await js(`window.idw.list()`);
   const added3 = after3.slice(0, after3.length - before3).reverse().map((t) => t.filename);
   check(JSON.stringify(added3) === JSON.stringify(['DM1.bin', 'DM2.bin', 'DM3.bin']), `一次交来 3 个（全部交给 DM）：按顺序全部加进列表，文件名 ${added3.join('、')}`);
+
+  // 标题栏“帮助”在“关于”前面
+  const hlp = await js(`(() => { const h = document.getElementById('btnHelp'), a = document.getElementById('btnAbout'); return { inTitle: !!h && !!h.closest('#titlebar'), before: !!h && h.getBoundingClientRect().right <= a.getBoundingClientRect().left + 1, text: h && h.textContent.trim() }; })()`);
+  const wins0 = BrowserWindow.getAllWindows().length;
+  await js(`document.getElementById('btnHelp').click()`);
+  await sleep(1200);
+  const helpWin = BrowserWindow.getAllWindows().find((w) => /使用说明/.test(w.getTitle()));
+  check(hlp.inTitle && hlp.before && hlp.text === '帮助' && !!helpWin, `标题栏“帮助”在“关于”前面，点了打开“${helpWin && helpWin.getTitle()}”`);
+  if (helpWin && BrowserWindow.getAllWindows().length > wins0) helpWin.close();
+  // 关于 → 我的软件
+  const apps = await js(`[...document.querySelectorAll('#aboutDialog .app-card b')].map(x => x.textContent)`);
+  check(apps.length === 3 && apps.some((x) => /DM-player/.test(x)) && apps.some((x) => /安卓/.test(x)) && await js(`document.querySelectorAll('#aboutDialog [data-dl]').length`) === 3, `关于 → 我的软件：${apps.join('、')}，每个都有“下载”`);
+  // 下载好的视频、音频交给 DM-player 播放列表
+  const fdm = path.join(process.env.DM_PLAYER_DATA, 'from-dm.json');
+  const fdmList = fs.existsSync(fdm) ? JSON.parse(fs.readFileSync(fdm, 'utf8')) : [];
+  check(fdmList.length >= 1 && fdmList.every((x) => /\.(mp4|mkv|ts|mp3|m4a|flac|webm)$/i.test(x.name)) && fdmList.some((x) => fs.existsSync(x.path)), `DM 下载好的视频、音频交给 DM-player 播放列表：${fdmList.map((x) => x.name).slice(0, 3).join('、')}（只交视频、音频）`);
+  // 已完成任务的文件在电脑上被删掉了：自动放进“已删除”
+  const lstM = await js(`window.idw.list()`);
+  const vm = lstM.find((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));
+  fs.unlinkSync(path.join(vm.dir, vm.filename));
+  let movedM = false;
+  for (let i = 0; i < 15 && !movedM; i++) { await sleep(400); movedM = !(await js(`window.idw.list()`)).some((t) => t.id === vm.id) && (await js(`window.idw.trashList()`)).some((t) => t.id === vm.id); }
+  check(movedM, `已完成任务的文件“${vm.filename}”在电脑上被删掉后：任务自动放进“已删除”`);
 
   // 开机启动开关
   const asBox = await js(`(() => { const b = document.getElementById('sAutoStart'); return { has: !!b, checked: b && b.checked, label: b && b.parentElement.textContent.trim() }; })()`);

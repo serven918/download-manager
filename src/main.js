@@ -1005,6 +1005,26 @@ function migrateFromIDW() {
   }
 }
 
+/**
+ * 下载好的视频、音频交给 DM-player：写进 DM-player 数据文件夹里的 from-dm.json，
+ * DM-player 打开时 / 开着时读走并加入播放列表（DM-player 设置里可以关掉）。电脑上没装过 DM-player 就不写。
+ */
+const PLAYER_MEDIA = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|ts|m2ts|3gp|mpg|mpeg|rmvb|mp3|flac|wav|aac|m4a|ogg|opus|wma|ape)$/i;
+function sendToPlayerList(t) {
+  try {
+    if (!PLAYER_MEDIA.test(t.filename || '')) return;
+    const dir = process.env.DM_PLAYER_DATA || path.join(app.getPath('appData'), 'DM-player');
+    if (!fs.existsSync(dir)) return;
+    const f = path.join(dir, 'from-dm.json');
+    let list = [];
+    try { list = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { /* 还没有 */ }
+    if (!Array.isArray(list)) list = [];
+    list.push({ path: path.join(t.dir, t.filename), name: t.filename, at: Date.now() });
+    fs.writeFileSync(f, JSON.stringify(list.slice(-500)));
+    log.w('交给 DM-player 播放列表：' + t.filename);
+  } catch (e) { log.w('交给 DM-player 播放列表失败', e.message); }
+}
+
 /** 开机启动：写进系统的开机启动项；开机启动时带 --hidden，只在托盘里，不弹窗口 */
 let lastAutoStart = null;
 function applyAutoStart(on) {
@@ -1026,6 +1046,14 @@ app.whenReady().then(() => {
   }
   installElectronNet(); // 下载走 Chromium 网络栈：系统代理、系统证书
   manager = new Manager(path.join(app.getPath('userData'), 'data'), path.join(app.getPath('downloads'), 'DM'));
+  // 已完成任务的文件在电脑上被删掉了：自动放进“已删除”（打开时、回到窗口时、每 30 秒查一次）
+  const checkMissing = () => {
+    const n = manager.trashMissing();
+    if (n && win && !win.isDestroyed()) win.webContents.send('toast', n === 1 ? '有 1 个下载好的文件在电脑上被删掉了，任务已放进“已删除”' : `有 ${n} 个下载好的文件在电脑上被删掉了，任务已放进“已删除”`);
+  };
+  setTimeout(checkMissing, 3000);
+  setInterval(checkMissing, process.env.IDW_TEST ? 1500 : 30000);
+  app.on('browser-window-focus', checkMissing);
   manager.on('trash', (list) => { if (win && !win.isDestroyed()) win.webContents.send('trash:update', list); });
   manager.on('log', (msg, t) => log.w(msg + (t ? ' 网站=' + log.host(t.url) : '')));
   manager.on('update', (list) => {
@@ -1045,6 +1073,7 @@ app.whenReady().then(() => {
   });
   manager.on('completed', (t) => {
     if (onUpdateDownloaded(t)) return;
+    sendToPlayerList(t);
     if (manager.settings.notifyOnComplete) notify('下载完成', `${t.filename}\n点击这里打开文件或文件夹`, () => askOpenCompleted({ dir: t.dir, filename: t.filename }));
   });
   manager.on('schedule', (what) => notify('定时任务', what === 'start' ? '已开始全部下载' : '已暂停全部下载'));

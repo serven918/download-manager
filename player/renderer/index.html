@@ -12,7 +12,8 @@
   <div id="tabs"></div>
   <button id="newTab" class="newtab" title="新建标签页 (Ctrl+T)">+</button>
   <div class="drag"></div>
-  <!-- 关于：在最小化按钮左边 -->
+  <!-- 帮助、关于：在最小化按钮左边 -->
+  <button id="tbHelp" class="tb-about tb-help" title="DM-player 使用说明"><svg viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg>帮助</button>
   <button id="tbAbout" class="tb-about" title="关于 DM-player"><svg viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>关于</button>
 </div>
 
@@ -108,7 +109,7 @@
         <button class="ib small" id="plMore" title="更多">⋯</button>
         <button class="ib small" id="plHide" title="隐藏播放列表（Ctrl+L；点右下角的列表按钮再显示）">»</button>
       </div>
-      <div id="plTabs"><button data-v="list" class="on">列表</button><button data-v="hidden">已隐藏<b id="plHidN"></b></button><span class="grow"></span><button id="plLock" title="隐藏密码、管理密码">🔒</button></div>
+      <div id="plTabs"><button data-v="video" class="on">影视<b id="plVidN"></b></button><button data-v="audio">音频<b id="plAudN"></b></button><button data-v="hidden">隐藏<b id="plHidN"></b></button><span class="grow"></span><button id="plLock" title="隐藏密码、管理密码">🔒</button></div>
       <div id="plSelBar" hidden><b id="plSelN"></b><span class="grow"></span><button id="plSelAll">全选</button><button id="plSelInvert" title="选中的变成不选，没选的变成选中">反选</button><button id="plSelHide" title="文件挪进隐藏文件夹，电脑文件夹和其他播放器里都看不到">隐藏</button><button id="plSelRestore">恢复</button><button id="plSelRemove" class="danger">删除</button><button id="plSelNone">取消</button></div>
       <input id="plSearch" placeholder="搜索播放列表">
       <div id="plItems"></div>
@@ -142,6 +143,7 @@
 <script src="util.js"></script>
 <script src="player.js"></script>
 <script src="browser.js"></script>
+<script src="help.js"></script>
 <script src="panels.js"></script>
 </body>
 </html>

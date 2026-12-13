@@ -12,6 +12,7 @@ const store = {
 const DEFAULTS = {
   // 播放器
   volume: 0.8, muted: false, speed: 1, resume: true, autoNext: true, loopMode: 'list', seekStep: 5,
+  autoFromDM: true,
   holdSpeed: 2, subSize: 100, subColor: '#ffffff', autoSub: true, autoFolder: true, showThumb: true, viz: true,
   // 浏览器
   search: 'baidu', home: 'ntp', homeUrl: '', adblock: true, sendToDM: true, showBookmarksBar: true, adAllow: [], downloadDir: '',

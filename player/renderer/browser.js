@@ -7,8 +7,9 @@ const tabsEl = $('#tabs');
 let tabs = [];
 let active = null;
 let seq = 0;
+const HELP = 'dm://help';
 const NTP = 'dm://newtab', HISTORY = 'dm://history', BOOKMARKS = 'dm://bookmarks', SETTINGS = 'dm://settings', PLAYER = 'dm://player', EXTENSIONS = 'dm://extensions';
-const SPECIAL = { [NTP]: '新标签页', [HISTORY]: '历史记录', [BOOKMARKS]: '书签', [SETTINGS]: '设置', [PLAYER]: 'DM 播放器', [EXTENSIONS]: '扩展程序' };
+const SPECIAL = { [NTP]: '新标签页', [HISTORY]: '历史记录', [BOOKMARKS]: '书签', [SETTINGS]: '设置', [PLAYER]: 'DM 播放器', [EXTENSIONS]: '扩展程序', [HELP]: '使用说明' };
 const DEFAULT_SITES = [['百度', 'https://www.baidu.com'], ['哔哩哔哩', 'https://www.bilibili.com'], ['优酷', 'https://www.youku.com'], ['爱奇艺', 'https://www.iqiyi.com'],
   ['腾讯视频', 'https://v.qq.com'], ['抖音', 'https://www.douyin.com'], ['西瓜视频', 'https://www.ixigua.com'], ['必应', 'https://cn.bing.com'], ['知乎', 'https://www.zhihu.com'], ['微博', 'https://weibo.com']];
 const TILE_COLORS = ['#4285f4', '#fb7299', '#1f8dff', '#00be06', '#ff6a00', '#111111', '#f04142', '#008373', '#0084ff', '#e6162d', '#7c5cff', '#ff5590'];
@@ -48,6 +49,7 @@ function render(t) {
     else if (t.url === BOOKMARKS) renderBookmarks(inner);
     else if (t.url === SETTINGS) renderSettings(inner);
     else if (t.url === EXTENSIONS) renderExtensions(inner); // panels.js
+    else if (t.url === HELP) renderHelp(inner); // help.js
     else renderNtp(inner, t);
     renderTabs();
     if (t === active) updateBar();
@@ -555,6 +557,7 @@ function renderSettings(el) {
     ${row('记住播放位置', '下次打开同一个视频，从上次看到的地方继续', sw('resume'))}
     ${row('自动播放下一个', '播完自动播放列表里的下一个', sw('autoNext'))}
     ${row('打开一个文件时自动加入同文件夹的视频', '方便连续看剧集', sw('autoFolder'))}
+    ${row('DM 下载好的视频、音频自动加入播放列表', 'DM（Download Manager）下载完成后自动加进来，不会自动播放', sw('autoFromDM'))}
     ${row('自动加载同名字幕', '视频旁边有同名的 .srt / .ass / .vtt 字幕时自动加载', sw('autoSub'))}
     ${row('进度条悬停时显示画面预览', '', sw('showThumb'))}
     ${row('播放音乐时显示频谱动画', '', sw('viz'))}
@@ -778,6 +781,12 @@ window.dmp.onShortcut(shortcut);
 window.dmp.onToast((m) => toast(m));
 window.dmp.onSearch((q) => makeTab(toUrl(q), { index: tabs.indexOf(active) + 1 }));
 window.dmp.onOpenTab((url, how) => makeTab(url, { index: tabs.indexOf(active) + 1, background: how === 'background' }));
+// DM 下载好的视频、音频：自动加入播放列表（设置里可以关掉）
+window.dmp.onFromDM((items) => {
+  if (settings.autoFromDM === false) return;
+  const n = player.addFromDM(items);
+  if (n) toast(n === 1 ? `DM 下载好的“${items[items.length - 1].name}”已加入播放列表` : `DM 下载好的 ${n} 个视频、音频已加入播放列表`, 3500);
+});
 window.dmp.onOpenFiles((files) => { activate(tabs.find((x) => x.pinned)); player.openFiles(files); });
 
 document.addEventListener('keydown', (e) => {

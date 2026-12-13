@@ -20,7 +20,14 @@ const MEDIA_EXT = /\.(mp4|m4v|mkv|webm|mov|avi|wmv|flv|ts|m2ts|mts|3gp|mpg|mpeg|
 const SUB_EXT = /\.(srt|vtt|ass|ssa)$/i;
 
 app.setName('DM-player');
-if (!app.requestSingleInstanceLock()) { app.quit(); }
+// 卸载时安装程序会这样运行一次：把隐藏的视频全部放回原来的位置、取消隐藏，然后退出（不打开窗口）
+const RESTORE_ONLY = process.argv.includes('--restore-hidden');
+if (RESTORE_ONLY) {
+  app.whenReady().then(() => {
+    try { const back = require('./vault').restoreAll(); require('./logger').init(app, 'DM-player'); require('./logger').w(`卸载前放回隐藏的视频 ${back.length} 个`); } catch (_) { /* ignore */ }
+    app.exit(0);
+  });
+} else if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 // 本地文件用 dmfile:// 打开：支持拖动进度条（按范围读取），flv / ts / m3u8 播放库也能读
 protocol.registerSchemesAsPrivileged([
@@ -35,6 +42,20 @@ const playHeaders = new Map(); // 在播放器里播放网页视频时需要带�
 function filesFromArgs(argv) {
   return argv.slice(1).filter((a) => !a.startsWith('-') && fs.existsSync(a) && (MEDIA_EXT.test(a) || SUB_EXT.test(a) || fs.statSync(a).isDirectory()));
 }
+
+// ---------- DM 下载好的视频、音频：自动加入播放列表 ----------
+// DM 下载完成时写进 from-dm.json；这里打开时读一次，开着时每 2 秒看一次
+const fromDMFile = () => path.join(app.getPath('userData'), 'from-dm.json');
+function checkFromDM() {
+  if (!win || win.isDestroyed() || win.webContents.isLoading()) return;
+  let list = [];
+  try { list = JSON.parse(fs.readFileSync(fromDMFile(), 'utf8')); } catch (_) { return; }
+  if (!Array.isArray(list) || !list.length) return;
+  try { fs.writeFileSync(fromDMFile(), '[]'); } catch (_) { /* ignore */ }
+  const items = list.filter((x) => x && x.path && fs.existsSync(x.path)).map((x) => mediaInfo(x.path));
+  if (items.length) { win.webContents.send('from-dm', items); log.w(`DM 下载好的 ${items.length} 个加入播放列表`); }
+}
+setInterval(checkFromDM, 2000);
 
 function createWindow() {
   win = new BrowserWindow({
@@ -64,6 +85,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => {
     const files = pendingFiles.splice(0);
     if (files.length) win.webContents.send('open-files', files);
+    checkFromDM();
   });
   win.on('enter-full-screen', () => win.webContents.send('fullscreen', true));
   win.on('leave-full-screen', () => win.webContents.send('fullscreen', false));
@@ -711,6 +733,7 @@ app.on('second-instance', (_e, argv) => {
 app.on('open-file', (e, f) => { e.preventDefault(); if (win) win.webContents.send('open-files', [f]); else pendingFiles.push(f); });
 
 app.whenReady().then(() => {
+  if (RESTORE_ONLY) return;
   log.init(app, 'DM-player');
   Menu.setApplicationMenu(null);
   pendingFiles.push(...filesFromArgs(process.argv));
@@ -734,6 +757,7 @@ void nativeImage; void fileURLToPath;
 
 // 打开软件时检查更新：有新版本就提醒并更新（网络不通时不影响使用）
 app.whenReady().then(() => {
+  if (RESTORE_ONLY) return;
   if (!app.isPackaged && !process.env.DMP_TEST_UPDATE) return;
   setTimeout(async () => {
     const r = await checkUpdate();

@@ -469,6 +469,35 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     }
 
     /** 移动文件：同一个存储里直接改名；不行就复制后删掉原文件 */
+    /** 卸载 DM 前：把所有隐藏的视频放回原来的位置（相册里重新出现），返回放回去的个数。要在后台线程调用 */
+    static int restoreAllHidden(android.content.Context c) {
+        File hd = hiddenDir();
+        File[] fs = hd.listFiles();
+        if (fs == null) return 0;
+        SharedPreferences hm = c.getSharedPreferences("hiddenMap", MODE_PRIVATE);
+        SharedPreferences.Editor ed = hm.edit();
+        List<String> scan = new ArrayList<>();
+        int ok = 0;
+        for (File src : fs) {
+            if (!src.isFile() || src.getName().equals(".nomedia")) continue;
+            String orig = hm.getString(src.getName(), null);
+            File o = orig == null ? new File(DmApp.downloadDir(), src.getName()) : new File(orig);
+            File dir = o.getParentFile() == null ? DmApp.downloadDir() : o.getParentFile();
+            dir.mkdirs();
+            File dest = o.exists() ? new File(dir, Util.uniqueName(dir, o.getName(), null)) : o;
+            if (!moveFile(src, dest)) continue;
+            ed.remove(src.getName());
+            scan.add(dest.getAbsolutePath());
+            ok++;
+        }
+        ed.apply();
+        File[] left = hd.listFiles();
+        if (left == null || left.length <= 1) { new File(hd, ".nomedia").delete(); hd.delete(); }
+        if (!scan.isEmpty()) android.media.MediaScannerConnection.scanFile(c, scan.toArray(new String[0]), null, null);
+        com.dm.core.DmLog.w("卸载前放回隐藏的视频 " + ok + " 个");
+        return ok;
+    }
+
     private static boolean moveFile(File src, File dest) {
         if (src.renameTo(dest)) return true;
         try (java.io.InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = new java.io.FileOutputStream(dest)) {

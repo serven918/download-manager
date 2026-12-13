@@ -453,6 +453,9 @@ app.whenReady().then(async () => {
     await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[1].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); })()`);
     await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
     await sleep(300);
+    // 按 Delete 也弹出删除对话框（和安卓一样）：不勾“同时删除电脑里的文件”，点“删除”
+    await js(`document.getElementById('mDelFiles').checked = false; document.getElementById('mOk').click()`);
+    await sleep(300);
     const after = await js(`document.querySelectorAll('#plItems .pli').length`);
     check(after === before - 2, `Shift 连选 2 个后按 Delete：从列表移除（${before} 个 → ${after} 个）`);
 
@@ -463,7 +466,9 @@ app.whenReady().then(async () => {
     fs.copyFileSync(path.join(media, '歌曲.mp3'), path.join(hz_hd, '普通歌曲.mp3'));
     await js(`player.addItems(${JSON.stringify(['秘密视频.mp4', '普通歌曲.mp3'].map((f) => ({ url: 'dmfile://' + path.join(hz_hd, f).replace(/^\//, ''), name: f, path: path.join(hz_hd, f), size: 1000 })))}, false)`);
     await sleep(300);
-    const hz_tabs0 = await js(`[...document.querySelectorAll('#plTabs [data-v]')].map(b => b.textContent.trim())`);
+    const hz_tabs0 = await js(`[...document.querySelectorAll('#plTabs [data-v]')].map(b => b.firstChild.textContent.trim())`);
+    await js(`document.querySelector('#plTabs [data-v=video]').click()`);
+    await sleep(200);
     await js(`document.getElementById('plSelNone').click(); [...document.querySelectorAll('#plItems .pli')].find(d => d.textContent.includes('秘密视频')).querySelector('.ck').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(200);
     await js(`document.getElementById('plSelHide').click()`);
@@ -474,19 +479,19 @@ app.whenReady().then(async () => {
     const hz_hidFiles = fs.existsSync(hz_hiddenDir) ? fs.readdirSync(hz_hiddenDir) : [];
     const hz_afterHide = await js(`({ inList: [...document.querySelectorAll('#plItems .pli')].some(d => d.textContent.includes('秘密视频')), n: document.getElementById('plHidN').textContent })`);
     const hz_sib = await js(`window.dmp.siblings(${JSON.stringify(path.join(hz_hd, '普通歌曲.mp3'))})`);
-    check(JSON.stringify(hz_tabs0) === JSON.stringify(['列表', '已隐藏']) && !fs.existsSync(path.join(hz_hd, '秘密视频.mp4')) && hz_hidFiles.length === 1 && !hz_afterHide.inList && hz_afterHide.n === '1' && hz_sib.length === 1,
-      `隐藏：视频从原来的文件夹挪进隐藏文件夹（原位置没了），播放列表里也没了，“已隐藏 ${hz_afterHide.n}”；打开同文件夹时不会把它加回来（同文件夹只剩 ${hz_sib.length} 个）`);
+    check(JSON.stringify(hz_tabs0) === JSON.stringify(['影视', '音频', '隐藏']) && !fs.existsSync(path.join(hz_hd, '秘密视频.mp4')) && hz_hidFiles.length === 1 && !hz_afterHide.inList && hz_afterHide.n === '1' && hz_sib.length === 1,
+      `隐藏：视频从原来的文件夹挪进隐藏文件夹（原位置没了），播放列表里也没了，“隐藏 ${hz_afterHide.n}”；打开同文件夹时不会把它加回来（同文件夹只剩 ${hz_sib.length} 个）`);
     await js(`document.querySelector('#plTabs [data-v=hidden]').click()`);
     await sleep(600);
     const hz_hv = await js(`[...document.querySelectorAll('#plItems .pli .m div')].map(x => x.textContent)`);
     await js(`document.querySelector('#plItems .pli .m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(1500);
     const hz_hp = await js(`({ cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, t: document.querySelector('video').currentTime, restoreShown: getComputedStyle(document.getElementById('plSelRestore')).display !== 'none', hideShown: getComputedStyle(document.getElementById('plSelHide')).display !== 'none' })`);
-    check(hz_hv.length === 1 && hz_hv[0] === '秘密视频.mp4' && hz_hp.cur === '秘密视频.mp4' && hz_hp.t > 0 && hz_hp.restoreShown && !hz_hp.hideShown, `“已隐藏”里能直接播放“${hz_hp.cur}”（已播到 ${hz_hp.t.toFixed(1)} 秒），按钮换成“恢复 / 删除”`);
+    check(hz_hv.length === 1 && hz_hv[0] === '秘密视频.mp4' && hz_hp.cur === '秘密视频.mp4' && hz_hp.t > 0 && hz_hp.restoreShown && !hz_hp.hideShown, `“隐藏”里能直接播放“${hz_hp.cur}”（已播到 ${hz_hp.t.toFixed(1)} 秒），按钮换成“恢复 / 删除”`);
     await shot('p-hidden.png');
     // 隐藏密码：设了以后打开“已隐藏”要输入
     await js(`window.dmp.vaultPw('set', '1234')`);
-    await js(`document.querySelector('#plTabs [data-v=list]').click()`);
+    await js(`document.querySelector('#plTabs [data-v=video]').click()`);
     await sleep(400);
     await js(`document.querySelector('#plTabs [data-v=hidden]').click()`);
     await sleep(400);
@@ -497,11 +502,12 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#mBody input').value = '1234'; document.querySelector('#modal [data-choose=ok]').click()`);
     await sleep(600);
     const hz_opened = await js(`document.querySelector('#plTabs [data-v=hidden]').classList.contains('on')`);
-    check(hz_askPw.title === '输入隐藏密码' && hz_askPw.type === 'password' && hz_stillLocked && hz_opened, '设了隐藏密码后：打开“已隐藏”要输入密码，输错打不开，输对才打开');
+    check(hz_askPw.title === '输入隐藏密码' && hz_askPw.type === 'password' && hz_stillLocked && hz_opened, '设了隐藏密码后：打开“隐藏”要输入密码，输错打不开，输对才打开');
     // 管理密码可以改：改了以后旧的管理密码不能再用
+    require('../player/vault')._setAdminForTest('oldadmin1'); // 测试里先设一个已知的管理密码（不在代码里写默认的）
     const hz_ch1 = await js(`window.dmp.vaultPw('changeAdmin', 'wrong', 'newadmin1')`);
-    const hz_ch2 = await js(`window.dmp.vaultPw('changeAdmin', 'admin88310', 'newadmin1')`);
-    const hz_oldAdm = await js(`window.dmp.vaultPw('reset', 'admin88310')`);
+    const hz_ch2 = await js(`window.dmp.vaultPw('changeAdmin', 'oldadmin1', 'newadmin1')`);
+    const hz_oldAdm = await js(`window.dmp.vaultPw('reset', 'oldadmin1')`);
     const hz_newAdm = await js(`window.dmp.vaultPw('reset', 'newadmin1')`);
     check(!hz_ch1.ok && hz_ch2.ok && !hz_oldAdm && hz_newAdm && !(await js(`window.dmp.vaultPw('has')`)), '管理密码可以改：要先输对现在的管理密码；改了以后旧的不能用，用新的能清除隐藏密码');
     // 恢复：文件挪回原来的位置，放回播放列表
@@ -509,22 +515,50 @@ app.whenReady().then(async () => {
     await sleep(200);
     await js(`document.getElementById('plSelRestore').click()`);
     await sleep(800);
-    await js(`document.querySelector('#plTabs [data-v=list]').click()`);
+    await js(`document.querySelector('#plTabs [data-v=video]').click()`);
     await sleep(500);
     const hz_back = await js(`[...document.querySelectorAll('#plItems .pli .m div')].some(x => x.textContent === '秘密视频.mp4')`);
     check(fs.existsSync(path.join(hz_hd, '秘密视频.mp4')) && hz_back && (await js(`document.getElementById('plHidN').textContent`)) === '', '恢复：文件挪回原来的位置，回到播放列表');
     // 删除：问只从列表删除还是连文件一起删除
+    // 音乐在“音频”里：切过去，同时看“影视”里没有音乐、“音频”里没有视频
+    const hz_vidList = await js(`[...document.querySelectorAll('#plItems .pli .m div')].map(x => x.textContent)`);
+    await js(`document.querySelector('#plTabs [data-v=audio]').click()`);
+    await sleep(300);
+    const hz_audList = await js(`[...document.querySelectorAll('#plItems .pli .m div')].map(x => x.textContent)`);
+    check(hz_vidList.includes('秘密视频.mp4') && !hz_vidList.some((x) => /\.mp3$/.test(x)) && hz_audList.includes('普通歌曲.mp3') && !hz_audList.some((x) => /\.(mp4|ts|flv)$/.test(x)), `“影视”只显示视频（${hz_vidList.length} 个），“音频”只显示音频（${hz_audList.length} 个）`);
+    await shot('p-audio-tab.png');
     await js(`document.getElementById('plSelNone').click(); [...document.querySelectorAll('#plItems .pli')].find(d => d.textContent.includes('普通歌曲')).querySelector('.ck').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(200);
     await js(`document.getElementById('plSelRemove').click()`);
     await sleep(300);
-    const hz_delDlg = await js(`({ title: document.getElementById('mTitle').textContent, btns: [...document.querySelectorAll('#modal .actions button')].map(b => b.textContent) })`);
+    const hz_delDlg = await js(`({ title: document.getElementById('mTitle').textContent, ck: document.querySelector('#mBody label.m-check')?.textContent.trim(), note: document.getElementById('mDelNote').textContent, btns: [...document.querySelectorAll('#modal .actions button')].map(b => b.textContent) })`);
+    await js(`const c = document.getElementById('mDelFiles'); c.checked = true; c.dispatchEvent(new Event('change'))`);
+    const hz_noteOn = await js(`document.getElementById('mDelNote').textContent`);
+    await js(`const c = document.getElementById('mDelFiles'); c.checked = false; c.dispatchEvent(new Event('change'))`);
     await shot('p-delete-choose.png');
-    await js(`document.querySelector('#modal [data-choose=list]').click()`);
+    await js(`document.getElementById('mOk').click()`);
     await sleep(400);
     const hz_gone = await js(`![...document.querySelectorAll('#plItems .pli .m div')].some(x => x.textContent === '普通歌曲.mp3')`);
-    check(/删除 1 个/.test(hz_delDlg.title) && hz_delDlg.btns.includes('只从列表删除') && hz_delDlg.btns.some((b) => /连文件一起删除/.test(b)) && hz_gone && fs.existsSync(path.join(hz_hd, '普通歌曲.mp3')),
-      `点“删除”：问“只从列表删除”还是“连文件一起删除”；选只从列表删除后列表里没了，文件还在`);
+    check(hz_delDlg.title === '删除“普通歌曲.mp3”' && /同时删除电脑里的文件/.test(hz_delDlg.ck) && /文件还在/.test(hz_delDlg.note) && /回收站/.test(hz_noteOn) && JSON.stringify(hz_delDlg.btns) === JSON.stringify(['取消', '删除']) && hz_gone && fs.existsSync(path.join(hz_hd, '普通歌曲.mp3')),
+      `点“删除”（和安卓一样）：“${hz_delDlg.title}”，下面勾选框“同时删除电脑里的文件”，勾上 / 不勾说明跟着变；不勾点“删除”：列表里没了，文件还在`);
+
+    // 18c. 卸载前放回：再隐藏一个，然后用卸载时的“全部放回”
+    await js(`document.querySelector('#plTabs [data-v=video]').click()`);
+    await sleep(200);
+    await js(`document.getElementById('plSelNone').click(); [...document.querySelectorAll('#plItems .pli')].find(d => d.textContent.includes('秘密视频')).querySelector('.ck').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    await sleep(200);
+    await js(`document.getElementById('plSelHide').click()`);
+    await sleep(800);
+    const hz_hidOnce = !fs.existsSync(path.join(hz_hd, '秘密视频.mp4'));
+    const hz_backN = require('../player/vault').restoreAll().length;
+    check(hz_hidOnce && hz_backN === 1 && fs.existsSync(path.join(hz_hd, '秘密视频.mp4')) && !fs.existsSync(path.join(hz_hd, '.dmplayer')), `卸载 DM-player 时：隐藏的视频全部放回原来的位置（放回 ${hz_backN} 个），隐藏文件夹也删掉`);
+    // 18d. DM 下载好的视频：自动加入播放列表（不播放）
+    fs.copyFileSync(path.join(media, '歌曲.mp3'), path.join(hz_hd, 'DM下载的歌.mp3'));
+    fs.writeFileSync(path.join(tmp, 'user', 'from-dm.json'), JSON.stringify([{ path: path.join(hz_hd, 'DM下载的歌.mp3'), name: 'DM下载的歌.mp3', at: Date.now() }]));
+    let hz_fromDM = false;
+    for (let i = 0; i < 20 && !hz_fromDM; i++) { await sleep(300); await js(`document.querySelector('#plTabs [data-v=audio]').click()`); hz_fromDM = await js(`[...document.querySelectorAll('#plItems .pli .m div')].some(x => x.textContent === 'DM下载的歌.mp3')`); }
+    const hz_fromToast = await js(`document.getElementById('toast').textContent`);
+    check(hz_fromDM && /DM 下载好的/.test(hz_fromToast) && fs.readFileSync(path.join(tmp, 'user', 'from-dm.json'), 'utf8') === '[]', `DM 下载好的视频、音频自动加入播放列表（${hz_fromToast}）`);
 
     // 20. 扩展程序：chrome://extensions，从 Chrome 导入、从网上应用店安装，网页里生效，点图标弹出窗口
     await js(`activate(tabs[1]); navigate('chrome://extensions', active)`);
@@ -558,7 +592,7 @@ app.whenReady().then(async () => {
     // 扩展用 DM-player 原来没有的功能：cookies、下载、离屏页面、用户脚本、隐私设置、右键菜单
     const wvExt = require('electron').webContents.getAllWebContents().find((w) => w.getType() === 'webview' && /\/ext-page/.test(w.getURL()));
     let rep = {};
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 40; i++) {
       await wvExt.executeJavaScript("document.dispatchEvent(new Event('dm-report'))").catch(() => {});
       await sleep(400);
       try { rep = JSON.parse(await wvExt.executeJavaScript('document.documentElement.dataset.report || "{}"')); } catch (_) { rep = {}; }
@@ -655,6 +689,13 @@ app.whenReady().then(async () => {
     await sleep(300);
     check((await js('bookmarks().length')) === bmAfter.length, '再导入一次：已经有的书签不重复');
 
+    // 标题栏“帮助”在“关于”前面：打开使用说明
+    const hz_help = await js(`(() => { const h = document.querySelectorAll('#tbHelp'), a = document.getElementById('tbAbout'); return { n: h.length, before: h[0] && h[0].getBoundingClientRect().right <= a.getBoundingClientRect().left + 1 }; })()`);
+    await js(`document.getElementById('tbHelp').click()`);
+    await sleep(500);
+    const hz_helpPage = await js(`({ url: active.url, secs: document.querySelectorAll('.page.active .help-sec').length, title: document.querySelector('.page.active h2')?.textContent })`);
+    check(hz_help.n === 1 && hz_help.before && hz_helpPage.url === 'dm://help' && hz_helpPage.secs >= 5, `标题栏“帮助”在“关于”前面，点了打开“${hz_helpPage.title}”（${hz_helpPage.secs} 节）`);
+    await shot('p-help.png');
     // 19. 播放器主页面右上角“关于”：版本、检查更新；设置里不再有关于
     await js(`openSpecial('dm://settings')`);
     await sleep(400);
@@ -670,6 +711,9 @@ app.whenReady().then(async () => {
     await sleep(400);
     const shareP = require('electron').clipboard.readText();
     check(/DM-player/.test(shareP) && /github\.com\/serven918\/download-manager\/tree\/main\/release/.test(shareP), `关于 → 分享软件：复制了介绍和下载地址`);
+    // 关于 → 我的软件：三款软件，点“下载”打开下载页
+    const hz_apps = await js(`[...document.querySelectorAll('#updBox .app-card b')].map(x => x.textContent)`);
+    check(hz_apps.length === 3 && hz_apps.some((x) => /DM-player/.test(x)) && hz_apps.some((x) => /电脑版/.test(x)) && hz_apps.some((x) => /安卓/.test(x)), `关于 → 我的软件：${hz_apps.join('、')}`);
     // 分享：在“关于”最显眼的位置（简介下面的大按钮）；点了提示显示在最上面，不被“关于”挡住
     const shareTop = await js(`(() => { const b = document.querySelector('#updBox .share-big'), rows = document.querySelector('#updBox .about-rows'); return !!b && b.getBoundingClientRect().bottom <= rows.getBoundingClientRect().top + 1; })()`);
     await js(`document.querySelector('#updBox [data-a=share]').click()`);

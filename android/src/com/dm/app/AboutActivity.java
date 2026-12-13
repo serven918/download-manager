@@ -88,6 +88,16 @@ public final class AboutActivity extends Activity {
         row(card, "版本更新内容", "每个版本改了什么", null, 0, help("help.html", "版本更新内容", "changelog"));
         row(card, "使用说明", "下载、浏览器、播放器怎么用", null, 0, help("help.html", "使用说明", null));
 
+        // 我的软件：介绍三款软件，点了打开下载页（GitHub 上放安装包的页面，里面总是最新版）
+        card = section(box, "我的软件");
+        View.OnClickListener dl = v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/serven918/download-manager/tree/main/release"))); }
+            catch (Exception e) { android.widget.Toast.makeText(this, "没有找到浏览器", android.widget.Toast.LENGTH_SHORT).show(); }
+        };
+        row(card, "DM 安卓版（就是这个）", "手机上的下载器 + 浏览器 + 播放器：网页视频下载、广告拦截、隐藏视频", null, 0, dl);
+        row(card, "Download Manager（DM）电脑版", "多线程下载器：网页视频一键下载、断点续传、m3u8 视频流、桌面悬浮窗、浏览器扩展", null, 0, dl);
+        row(card, "DM-player 播放器（电脑）", "视频播放器 + 浏览器：常见格式都能放，网页视频直接播放、交给 DM 下载，可以隐藏视频", null, 0, dl);
+
         card = section(box, "协议与隐私");
         row(card, "用户协议", null, null, 0, help("legal.html", "用户协议", "agreement"));
         row(card, "隐私政策", "DM 不收集、不上传你的任何数据", null, 0, help("legal.html", "隐私政策", "privacy"));

@@ -306,10 +306,18 @@ async function showAbout() {
       <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
       <div class="about-row"><div class="grow">开发者<span class="sub">serven918</span></div></div>
     </div>
+    <h4 class="apps-title">我的软件</h4>
+    <div class="about-apps">
+      <div class="app-card"><img src="assets/icon.png" alt=""><div class="grow"><b>DM-player 播放器</b><small>视频播放器 + 浏览器：常见格式都能放，网页视频直接播放、交给 DM 下载，可以隐藏视频</small></div><button class="btn" data-dl="player">下载</button></div>
+      <div class="app-card"><span class="app-ico dm">↓</span><div class="grow"><b>Download Manager（DM）电脑版</b><small>多线程下载器：网页视频一键下载、断点续传、m3u8 视频流、桌面悬浮窗、浏览器扩展</small></div><button class="btn" data-dl="dm">下载</button></div>
+      <div class="app-card"><span class="app-ico android">A</span><div class="grow"><b>DM 安卓版</b><small>手机上的下载器 + 浏览器 + 播放器：网页视频下载、广告拦截、隐藏视频</small></div><button class="btn" data-dl="android">下载</button></div>
+    </div>
     <div class="actions"><button class="btn" data-a="close">关闭</button></div></div>`;
   box.hidden = false;
   box.onclick = (e) => { if (e.target === box) box.hidden = true; };
   $('[data-a=close]', box).onclick = () => { box.hidden = true; };
+  // 我的软件：在 DM-player 的浏览器里打开下载页（GitHub 上放安装包的页面，里面总是最新版）
+  box.querySelectorAll('[data-dl]').forEach((b) => { b.onclick = () => { box.hidden = true; makeTab('https://github.com/serven918/download-manager/tree/main/release'); }; });
   $('[data-a=share]', box).onclick = async () => {
     const text = 'DM-player：视频播放器 + 浏览器，网页里的视频可以直接播放，也能交给 DM 多线程下载。\n'
       + 'DM-player、电脑版 DM、安卓版都可以在这里下载：\nhttps://github.com/serven918/download-manager/tree/main/release';
@@ -330,6 +338,7 @@ async function showAbout() {
   };
 }
 $('#tbAbout').onclick = () => showAbout();
+$('#tbHelp').onclick = () => openSpecial(HELP); // 使用说明
 
 let updDone = false;
 window.dmp.onUpdateProgress((p) => {

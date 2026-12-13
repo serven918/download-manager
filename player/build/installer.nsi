@@ -126,6 +126,9 @@ SectionEnd
 Section "Uninstall"
   nsExec::Exec 'taskkill /IM DM-player.exe /F'
   Sleep 400
+  ; 先把隐藏的视频全部放回原来的位置、取消隐藏，再卸载（最多等 2 分钟）
+  DetailPrint "正在把隐藏的视频放回原来的位置…"
+  ExecWait '"$INSTDIR\DM-player.exe" --restore-hidden'
   Delete "$DESKTOP\DM-player.lnk"
   RMDir /r "$SMPROGRAMS\DM-player"
   DeleteRegKey HKCU "Software\Classes\${PROGID}"

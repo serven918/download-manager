@@ -311,12 +311,14 @@ public final class Actions {
         box.addView(cb);
         new AlertDialog.Builder(a)
                 .setTitle("卸载 DM")
-                .setMessage("将从手机上移除 DM，任务记录和设置会一起删除。\n已下载的文件默认保留在“Download/DM”文件夹里。")
+                .setMessage("将从手机上移除 DM，任务记录和设置会一起删除。\n已下载的文件默认保留在“Download/DM”文件夹里；隐藏的视频会先放回原来的位置、取消隐藏。")
                 .setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("卸载", (d, w) -> {
                     boolean del = cb.isChecked();
                     bg(() -> {
+                        int back = LibraryActivity.restoreAllHidden(a); // 隐藏的视频先放回原处
+                        if (back > 0) a.runOnUiThread(() -> Toast.makeText(a, "已把 " + back + " 个隐藏的视频放回原来的位置", Toast.LENGTH_SHORT).show());
                         m().pauseAll();
                         if (del) {
                             List<String> ids = new ArrayList<>();

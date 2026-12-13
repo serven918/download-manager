@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('idw', {
   trashRestore: invoke('trash:restore'),
   trashPurge: invoke('trash:purge'),
   trashEmpty: invoke('trash:empty'),
+  onToast: (fn) => ipcRenderer.on('toast', (_e, t) => fn(t)),
   onTrash: (fn) => ipcRenderer.on('trash:update', (_e, list) => fn(list)),
   add: invoke('tasks:add'),
   start: invoke('tasks:start'),

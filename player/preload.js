@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld('dmp', {
   // 拖进窗口的文件：取得它在电脑上的路径
   pathOf: (file) => { try { return webUtils.getPathForFile(file); } catch (_) { return ''; } },
   onOpenFiles: on('open-files'),
+  onFromDM: on('from-dm'),
   onOpenTab: on('open-tab'),
   onPlayUrl: on('play-url'),
   onSniffed: on('sniffed'),

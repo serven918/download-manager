@@ -3,15 +3,15 @@
 // - 隐藏：把文件挪进同一个文件夹里的隐藏文件夹 .dmplayer\hidden（同一个盘里挪，大文件也是一瞬间），
 //   电脑的文件夹里、其他播放器里都看不到；恢复时挪回原来的位置。
 // - 删除隐藏的视频：文件移到系统回收站。
-// - 密码只保存加盐后的 SHA-256，不保存原文。管理密码默认 admin88310，可以改。
+// - 密码只保存加盐后的 SHA-256，不保存原文。管理密码有默认值（代码里只有它的 SHA-256），可以改。
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const { app, shell } = require('electron');
 
 const DIR = '.dmplayer';
-const ADMIN_DEFAULT_HASH = '8c5d04fde8a02e1308ff926347e85ec22c7dd2370ba43144acfa536daf58cf01'; // sha256("dm-hide:admin88310")，不放原文
+const ADMIN_DEFAULT_HASH = '8c5d04fde8a02e1308ff926347e85ec22c7dd2370ba43144acfa536daf58cf01'; // 默认管理密码的 SHA-256（不放原文）
 
 const file = () => path.join(app.getPath('userData'), 'vault.json');
 let state = null;
@@ -29,6 +29,9 @@ const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 function hideFolder(p) {
   if (process.platform === 'win32') execFile('attrib', ['+h', '+s', p], { windowsHide: true }, () => {});
 }
+/** 文件本身也设成隐藏（Windows）；恢复时去掉（要等它做完，放回去的文件才看得见） */
+function hideFile(p) { if (process.platform === 'win32') execFile('attrib', ['+h', p], { windowsHide: true }, () => {}); }
+function showFile(p) { if (process.platform === 'win32') { try { execFileSync('attrib', ['-h', '-s', p], { windowsHide: true }); } catch (_) { /* ignore */ } } }
 function vaultDir(origPath, kind) {
   const base = path.join(path.dirname(origPath), DIR);
   const d = path.join(base, kind);
@@ -61,6 +64,7 @@ function hide(items) {
     const vid = id();
     const to = path.join(vaultDir(it.path, 'hidden'), vid + path.extname(it.path));
     try { move(it.path, to); } catch (_) { skipped++; continue; }
+    hideFile(to);
     s.hidden.unshift({ id: vid, name: it.name || path.basename(it.path), orig: it.path, path: to, size: it.size || 0, at: Date.now() });
     done.push(it.path);
     ok++;
@@ -80,7 +84,10 @@ function unhide(ids) {
       fs.mkdirSync(path.dirname(h.orig), { recursive: true });
       const to = freePath(h.orig);
       move(h.path, to);
+      showFile(to);
       back.push(to);
+      // 隐藏文件夹空了就删掉
+      try { const hdir = path.dirname(h.path); if (!fs.readdirSync(hdir).length) { fs.rmdirSync(hdir); const base = path.dirname(hdir); if (!fs.readdirSync(base).length) fs.rmdirSync(base); } } catch (_) { /* ignore */ }
       return false;
     } catch (_) { return true; }
   });
@@ -131,7 +138,13 @@ function changeAdmin(oldPw, newPw) {
   save();
   return { ok: true };
 }
+/** 测试用：直接设管理密码（只在 DMP_TEST 时可用） */
+function _setAdminForTest(pw) { if (!process.env.DMP_TEST) return; const salt = id(); load().admin = { salt, hash: sha(salt + ':' + pw) }; save(); }
+
 /** 忘记隐藏密码：输入管理密码后清除 */
 function resetPwWithAdmin(adminPw) { if (!isAdmin(adminPw)) return false; clearPw(); return true; }
 
-module.exports = { DIR, hide, unhide, deleteHidden, lists, hasPw, checkPw, setPw, clearPw, adminChanged, isAdmin, changeAdmin, resetPwWithAdmin };
+/** 卸载 DM-player 时：把所有隐藏的视频放回原来的位置、取消隐藏 */
+function restoreAll() { return unhide(load().hidden.map((h) => h.id)); }
+
+module.exports = { _setAdminForTest, DIR, hide, unhide, restoreAll, deleteHidden, lists, hasPw, checkPw, setPw, clearPw, adminChanged, isAdmin, changeAdmin, resetPwWithAdmin };

@@ -13,8 +13,17 @@ const player = (() => {
   let adj = { bright: 100, contrast: 100, sat: 100, hue: 0, rotate: 0, flip: false, zoom: 1, ratio: '' };
   let audioCtx = null, analyser = null, srcNode = null, vizOn = false;
   let shuffleBag = [];
-  // 播放列表上面的切换：列表 / 已隐藏
+  // 播放列表上面的切换：影视 / 音频 / 隐藏（影视、音频是同一个播放列表按类型分开显示）
   let view = 'list', mainList = null, unlocked = false;
+  let kind = store.get('plKind', 'video') === 'audio' ? 'audio' : 'video';
+  const kindOf = (it) => (it && isAudio(it.name || it.path || '') ? 'audio' : 'video');
+  const inKind = (it) => view !== 'list' || kindOf(it) === kind;
+  /** 上一个 / 下一个只在同一类里走：放视频时是下一个视频，放音乐时是下一首 */
+  const order = () => {
+    if (view !== 'list') return list.map((_, i) => i);
+    const k = list[idx] ? kindOf(list[idx]) : kind;
+    return list.map((_, i) => i).filter((i) => kindOf(list[i]) === k);
+  };
   let vaultData = { hidden: [] };
 
   // ================= 打开 / 播放 =================
@@ -115,6 +124,7 @@ const player = (() => {
     });
     video.play().catch(() => {});
     if (view !== 'hidden') pushRecent(it); // 隐藏的视频不记进“最近播放”
+    if (view === 'list' && kindOf(it) !== kind) setKind(kindOf(it)); // 放的是音乐就切到“音频”，放的是视频就切到“影视”
     renderList();
     setupViz(audio && !it.remote);
     if (settings.autoSub && it.path) {
@@ -165,17 +175,20 @@ const player = (() => {
     next(true);
   }
   function next(auto) {
-    if (!list.length) return;
+    const o = order();
+    if (!o.length) return;
     const m = settings.loopMode;
     if (m === 'shuffle') {
-      if (!shuffleBag.length) shuffleBag = list.map((_, i) => i).filter((i) => i !== idx).sort(() => Math.random() - 0.5);
-      return load(shuffleBag.shift() ?? 0);
+      shuffleBag = shuffleBag.filter((i) => o.includes(i));
+      if (!shuffleBag.length) shuffleBag = o.filter((i) => i !== idx).sort(() => Math.random() - 0.5);
+      return load(shuffleBag.shift() ?? o[0]);
     }
-    if (idx + 1 < list.length) return load(idx + 1);
-    if (m === 'list' || !auto) return load(0);
+    const p = o.indexOf(idx);
+    if (p + 1 < o.length) return load(o[p + 1]);
+    if (m === 'list' || !auto) return load(o[0]);
     if (auto) { toast('播放列表已经播完了'); $('#bigPlay').hidden = false; }
   }
-  function prev() { if (list.length) load(idx > 0 ? idx - 1 : list.length - 1); }
+  function prev() { const o = order(); if (!o.length) return; const p = o.indexOf(idx); load(p > 0 ? o[p - 1] : o[o.length - 1]); }
   function togglePlay() {
     if (idx < 0) { if (list.length) return load(0); return openDialog(); }
     if (video.paused) video.play(); else video.pause();
@@ -577,7 +590,7 @@ const player = (() => {
     }
     paintSel();
   }
-  const visible = (k) => { const q = $('#plSearch').value.trim().toLowerCase(); return !q || list[k].name.toLowerCase().includes(q); };
+  const visible = (k) => { const q = $('#plSearch').value.trim().toLowerCase(); return inKind(list[k]) && (!q || list[k].name.toLowerCase().includes(q)); };
   function paintSel() {
     for (const d of $$('#plItems .pli')) d.classList.toggle('sel', sel.has(list[Number(d.dataset.i)].url));
     for (const u of [...sel]) if (!list.some((x) => x.url === u)) sel.delete(u);
@@ -611,7 +624,7 @@ const player = (() => {
     list = mainList || store.get('playlist', []);
     mainList = null;
     view = 'list';
-    unlocked = false; // 离开“已隐藏”就重新上锁
+    unlocked = false; // 离开“隐藏”就重新上锁
     idx = list.findIndex((x) => x.url === pu);
     sel.clear();
     paintTabs();
@@ -647,12 +660,32 @@ const player = (() => {
     store.set('playlist', base.map((x) => ({ url: x.url, name: x.name, path: x.path, size: x.size, remote: x.remote })));
   }
   function paintTabs() {
-    for (const b of $$('#plTabs [data-v]')) b.classList.toggle('on', b.dataset.v === view);
+    for (const b of $$('#plTabs [data-v]')) b.classList.toggle('on', view === 'list' ? b.dataset.v === kind : b.dataset.v === view);
+    const base = view === 'list' ? list : (mainList || store.get('playlist', []));
+    const nv = base.filter((x) => kindOf(x) === 'video').length, na = base.length - nv;
+    $('#plVidN').textContent = nv || '';
+    $('#plAudN').textContent = na || '';
     $('#plHidN').textContent = vaultData.hidden.length ? vaultData.hidden.length : '';
   }
-  $$('#plTabs [data-v]').forEach((b) => { b.onclick = () => setView(b.dataset.v); });
+  /** 切到影视 / 音频（同一个播放列表按类型分开显示） */
+  function setKind(k) {
+    if (kind === k) return;
+    kind = k;
+    store.set('plKind', k);
+    for (const u of [...sel]) { const it = list.find((x) => x.url === u); if (it && kindOf(it) !== k) sel.delete(u); }
+    paintTabs();
+    renderList();
+  }
+  $$('#plTabs [data-v]').forEach((b) => {
+    b.onclick = async () => {
+      const v = b.dataset.v;
+      if (v === 'hidden') return setView('hidden');
+      if (view !== 'list') { kind = v; store.set('plKind', v); await setView('list'); return; }
+      setKind(v);
+    };
+  });
 
-  /** 删除：“列表”里可以只从列表删除，或连文件一起删除（移到电脑回收站）；“已隐藏”里删除就是把文件移到回收站 */
+  /** 删除：“列表”里可以只从列表删除，或连文件一起删除（移到电脑回收站）；“隐藏”里删除就是把文件移到回收站 */
   async function removeMany(urls, withFile, confirmed = false) {
     const set = new Set(urls);
     const items = list.filter((x) => set.has(x.url));
@@ -681,15 +714,36 @@ const player = (() => {
       toast(`已删除 ${items.length} 个（${n} 个文件移到了回收站，在回收站里可以找回）`);
     } else toast(`已从列表删除 ${items.length} 个（文件还在）`);
   }
-  /** 点“删除”：问只从列表删除，还是连文件一起删除 */
-  async function askDelete(urls) {
+  /**
+   * 点“删除”（和安卓播放器一样）：一个对话框，下面一个勾选框“同时删除电脑里的文件”，记住上次的选择；
+   * 勾上 → 文件移到回收站；不勾 → 只从列表删除，文件还在
+   */
+  function askDelete(urls) {
     if (!urls.length) return;
     if (view !== 'list') return removeMany(urls);
     const items = list.filter((x) => urls.includes(x.url));
     const files = items.filter((x) => x.path).length;
-    const r = await choose(`删除 ${items.length} 个`, '“只从列表删除”文件还在；“连文件一起删除”会把文件移到电脑的回收站。',
-      [{ id: 'list', label: '只从列表删除' }].concat(files ? [{ id: 'file', label: `连文件一起删除（${files} 个）`, danger: true }] : []));
-    if (r) removeMany(urls, r.id === 'file', true);
+    return new Promise((resolve) => {
+      $('#mTitle').textContent = items.length === 1 ? `删除“${items[0].name}”` : `删除选中的 ${items.length} 个`;
+      const body = $('#mBody');
+      body.innerHTML = `<label class="m-check"><input type="checkbox" id="mDelFiles"${files && store.get('delFilesDefault', false) ? ' checked' : ''}${files ? '' : ' disabled'}> 同时删除电脑里的文件${files ? `（${files} 个，移到回收站）` : '（选中的都是网络视频，没有文件）'}</label><p class="m-text" id="mDelNote"></p>`;
+      const cb = $('#mDelFiles');
+      const upd = () => { $('#mDelNote').textContent = cb.checked ? '视频文件会移到电脑的回收站（在回收站里还能找回）。' : '只从列表里删除，文件还在电脑里。'; };
+      upd();
+      cb.onchange = upd;
+      $('#mOk').textContent = '删除';
+      $('#mOk').classList.add('danger');
+      $('#modal').hidden = false;
+      const done = (ok) => {
+        $('#modal').hidden = true;
+        $('#mOk').classList.remove('danger');
+        $('#mOk').onclick = $('#mCancel').onclick = null;
+        if (ok) { store.set('delFilesDefault', cb.checked); removeMany(urls, cb.checked, true); }
+        resolve(ok);
+      };
+      $('#mOk').onclick = () => done(true);
+      $('#mCancel').onclick = () => done(false);
+    });
   }
   /** 隐藏：文件挪进隐藏文件夹，电脑文件夹和其他播放器里都看不到 */
   async function hideMany(urls) {
@@ -708,15 +762,15 @@ const player = (() => {
     renderList();
     await refreshVault();
     if (typeof renderRecent === 'function' && idx < 0) renderRecent();
-    toast(`已隐藏 ${r.ok} 个${r.skipped ? `，${r.skipped} 个没隐藏（文件找不到）` : ''}，在“已隐藏”里可以播放和恢复`);
+    toast(`已隐藏 ${r.ok} 个${r.skipped ? `，${r.skipped} 个没隐藏（文件找不到）` : ''}，在“隐藏”里可以播放和恢复`);
     // 第一次隐藏、还没设密码：问一下要不要设
     if (r.ok && !store.get('askedHidePw', false) && !await window.dmp.vaultPw('has')) {
       store.set('askedHidePw', true);
-      const c = await choose('给“已隐藏”设个密码？', '设了密码以后，要输入密码才能打开“已隐藏”。忘了可以用管理密码清除。', [{ id: 'later', label: '以后再说' }, { id: 'set', label: '设置密码', primary: true }]);
+      const c = await choose('给“隐藏”设个密码？', '设了密码以后，要输入密码才能打开“隐藏”。忘了可以用管理密码清除。', [{ id: 'later', label: '以后再说' }, { id: 'set', label: '设置密码', primary: true }]);
       if (c && c.id === 'set') setHidePw();
     }
   }
-  /** 恢复：“已隐藏”里的挪回原来的位置，放回播放列表 */
+  /** 恢复：“隐藏”里的挪回原来的位置，放回播放列表 */
   async function restoreMany(urls) {
     const set = new Set(urls);
     const items = list.filter((x) => set.has(x.url));
@@ -731,7 +785,7 @@ const player = (() => {
   // ---- 隐藏密码 ----
   async function unlockHidden() {
     for (;;) {
-      const r = await choose('输入隐藏密码', '打开“已隐藏”需要输入密码。', [{ id: 'forgot', label: '忘记密码' }, { id: 'ok', label: '打开', primary: true }], [{ key: 'pw', label: '隐藏密码', type: 'password' }]);
+      const r = await choose('输入隐藏密码', '打开“隐藏”需要输入密码。', [{ id: 'forgot', label: '忘记密码' }, { id: 'ok', label: '打开', primary: true }], [{ key: 'pw', label: '隐藏密码', type: 'password' }]);
       if (!r) return false;
       if (r.id === 'forgot') { if (await forgotHidePw()) { unlocked = true; return true; } continue; }
       if (await window.dmp.vaultPw('check', r.values.pw)) { unlocked = true; return true; }
@@ -740,7 +794,7 @@ const player = (() => {
   }
   async function setHidePw() {
     for (;;) {
-      const r = await choose('设置隐藏密码', '设了以后，打开“已隐藏”要输入密码。忘了可以用管理密码清除。', [{ id: 'ok', label: '保存', primary: true }],
+      const r = await choose('设置隐藏密码', '设了以后，打开“隐藏”要输入密码。忘了可以用管理密码清除。', [{ id: 'ok', label: '保存', primary: true }],
         [{ key: 'p1', label: '新密码（至少 4 位）', type: 'password' }, { key: 'p2', label: '再输一次', type: 'password' }]);
       if (!r) return false;
       if ((r.values.p1 || '').length < 4) { toast('密码至少 4 位'); continue; }
@@ -775,7 +829,7 @@ const player = (() => {
     const has = await window.dmp.vaultPw('has');
     const changed = await window.dmp.vaultPw('adminChanged');
     const id = await window.dmp.popupMenu([
-      { id: 'set', label: has ? '修改隐藏密码' : '设置隐藏密码（打开“已隐藏”要输入）' },
+      { id: 'set', label: has ? '修改隐藏密码' : '设置隐藏密码（打开“隐藏”要输入）' },
       { id: 'off', label: '关闭隐藏密码', enabled: has },
       { type: 'separator' },
       { id: 'admin', label: changed ? '修改管理密码' : '修改管理密码（现在是默认的）' },
@@ -788,7 +842,7 @@ const player = (() => {
       }
       setHidePw();
     } else if (id === 'off') {
-      const r = await choose('关闭隐藏密码', '关闭后打开“已隐藏”不再需要密码。', [{ id: 'ok', label: '关闭密码', danger: true }], [{ key: 'pw', label: '现在的隐藏密码', type: 'password' }]);
+      const r = await choose('关闭隐藏密码', '关闭后打开“隐藏”不再需要密码。', [{ id: 'ok', label: '关闭密码', danger: true }], [{ key: 'pw', label: '现在的隐藏密码', type: 'password' }]);
       if (!r) return;
       if (await window.dmp.vaultPw('clear', r.values.pw)) toast('已关闭隐藏密码'); else toast('密码不对');
     } else if (id === 'admin') changeAdminPw();
@@ -862,12 +916,14 @@ const player = (() => {
     const q = $('#plSearch').value.trim().toLowerCase();
     const box = $('#plItems');
     box.innerHTML = '';
-    if (!list.length) {
+    if (!list.some(inKind)) {
       const msg = view === 'hidden' ? '没有隐藏的视频<br>在“列表”里选中视频后点“隐藏”，<br>电脑文件夹和其他播放器里就看不到了'
-        : '播放列表是空的<br>把视频拖到这里，或点右上角 ＋';
+        : list.length ? (kind === 'audio' ? '没有音频<br>把音乐拖到这里，或点右上角 ＋' : '没有视频<br>把视频拖到这里，或点右上角 ＋')
+          : '播放列表是空的<br>把视频拖到这里，或点右上角 ＋';
       box.innerHTML = `<div style="padding:30px 16px;color:#8c8ca0;text-align:center;line-height:2">${msg}</div>`;
     }
     list.forEach((it, i) => {
+      if (!inKind(it)) return; // 影视 / 音频分开显示
       if (q && !it.name.toLowerCase().includes(q)) return;
       const d = document.createElement('div');
       d.className = 'pli' + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
@@ -914,6 +970,7 @@ const player = (() => {
       box.appendChild(d);
     });
     if (idx < 0) renderRecent();
+    paintTabs();
     paintSel();
   }
   async function itemMenu(i) {
@@ -934,14 +991,12 @@ const player = (() => {
       const n = sel.size;
       const id2 = await window.dmp.popupMenu([
         { id: 'hide', label: `隐藏所选 ${n} 个`, enabled: list.some((x) => sel.has(x.url) && x.path) },
-        { id: 'remove', label: `从列表删除所选 ${n} 个（Delete，文件还在）` },
-        { id: 'trash', label: `连文件一起删除所选（Shift+Delete，移到回收站）`, enabled: list.some((x) => sel.has(x.url) && x.path) },
+        { id: 'remove', label: `删除所选 ${n} 个…（Delete）` },
         { type: 'separator' },
         { id: 'all', label: '全选（Ctrl+A）' }, { id: 'none', label: '取消选择' },
       ]);
       if (id2 === 'hide') hideMany([...sel]);
-      else if (id2 === 'remove') removeMany([...sel], false);
-      else if (id2 === 'trash') removeMany([...sel], true);
+      else if (id2 === 'remove') askDelete([...sel]);
       else if (id2 === 'all') $('#plSelAll').click();
       else if (id2 === 'none') $('#plSelNone').click();
       return;
@@ -953,8 +1008,7 @@ const player = (() => {
       { id: 'copy', label: '复制路径 / 地址' },
       { type: 'separator' },
       { id: 'hide', label: '隐藏（电脑文件夹和其他播放器里看不到）', enabled: !!it.path },
-      { id: 'remove', label: '从列表删除（Delete，文件还在）' },
-      { id: 'trash', label: '连文件一起删除（移到回收站）', enabled: !!it.path },
+      { id: 'remove', label: '删除…（Delete）' },
       { id: 'others', label: '移除其他所有' },
     ]);
     if (id === 'play') load(i);
@@ -962,8 +1016,7 @@ const player = (() => {
     else if (id === 'folder') window.dmp.showItem(it.path);
     else if (id === 'copy') navigator.clipboard.writeText(it.path || it.url);
     else if (id === 'hide') hideMany([it.url]);
-    else if (id === 'remove') removeMany([it.url], false);
-    else if (id === 'trash') removeMany([it.url], true);
+    else if (id === 'remove') askDelete([it.url]);
     else if (id === 'others') { list = [it]; idx = i === idx ? 0 : -1; saveList(); renderList(); }
   }
   function removeAt(i) {
@@ -1161,7 +1214,7 @@ const player = (() => {
       case '.': video.pause(); video.currentTime += 1 / 30; osd('下一帧'); return true;
       case 'Delete':
         // 有选中的就删选中的（Shift+Delete 连文件一起删），没有就移除正在播放的
-        if (sel.size) removeMany([...sel], e.shiftKey); else if (idx >= 0 && view === 'list') removeAt(idx);
+        if (sel.size) { if (view === 'list') askDelete([...sel]); else removeMany([...sel]); } else if (idx >= 0 && view === 'list') askDelete([list[idx].url]);
         return true;
       default:
         if (/^[0-9]$/.test(k) && video.duration) { video.currentTime = (Number(k) / 10) * video.duration; osd(fmtTime(video.currentTime)); return true; }
@@ -1179,6 +1232,18 @@ const player = (() => {
   renderList();
   showWelcome();
   applyAdjust();
-  return { openFiles, addItems, playUrl, onKey, onKeyUp, togglePlay, toggleFull, get current() { return list[idx]; } };
+  /** DM 下载好的：加进播放列表（不播放；正在看“隐藏”时也加进“列表”） */
+  function addFromDM(items) {
+    if (view === 'list') {
+      const before = list.length;
+      addItems(items, false);
+      return list.length - before;
+    }
+    const base = mainList || store.get('playlist', []);
+    const n0 = base.length;
+    addToMain(items);
+    return (mainList || store.get('playlist', [])).length - n0;
+  }
+  return { openFiles, addItems, addFromDM, playUrl, onKey, onKeyUp, togglePlay, toggleFull, get current() { return list[idx]; } };
 })();
 window.player = player;

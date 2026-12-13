@@ -251,6 +251,20 @@ class Manager extends EventEmitter {
     this.emitUpdate();
   }
 
+  /** 已完成的任务，文件在电脑上被删掉了：自动放进“已删除”，返回挪了几个 */
+  trashMissing() {
+    const gone = this.tasks.filter((t) => t.state === 'done' && t.dir && t.filename && !fs.existsSync(path.join(t.dir, t.filename)));
+    if (!gone.length) return 0;
+    for (const t of gone) { this.toTrash(t); this.emit('log', `文件已被删除，任务放进已删除 [${t.id}] ${t.filename}`, t); }
+    const ids = new Set(gone.map((t) => t.id));
+    this.tasks = this.tasks.filter((t) => !ids.has(t.id));
+    this.dirty = true;
+    this.save(true);
+    this.saveTrash();
+    this.emitUpdate();
+    return gone.length;
+  }
+
   // ---------- 已删除 ----------
   /** 删除的任务放进“已删除”（只留重新下载需要的信息，最多 500 个） */
   toTrash(t) {
