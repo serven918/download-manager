@@ -302,6 +302,7 @@ async function showAbout() {
     <p class="intro">视频播放器 + 浏览器。DM（Download Manager）的姊妹软件，<br>网页里的视频可以直接播放、交给 DM 多线程下载。</p>
     <div class="about-rows">
       <div class="about-row"><div class="grow">检查更新<span class="sub updmsg">打开软件时会自动检查，也可以立即检查</span></div><button class="btn primary" data-a="update">检查更新</button></div>
+      <div class="about-row"><div class="grow">分享软件<span class="sub">复制介绍和下载地址，粘贴到微信、QQ 发给朋友</span></div><button class="btn" data-a="share">分享</button></div>
       <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
       <div class="about-row"><div class="grow">开发者<span class="sub">serven918</span></div></div>
     </div>
@@ -309,6 +310,12 @@ async function showAbout() {
   box.hidden = false;
   box.onclick = (e) => { if (e.target === box) box.hidden = true; };
   $('[data-a=close]', box).onclick = () => { box.hidden = true; };
+  $('[data-a=share]', box).onclick = async () => {
+    const text = 'DM-player：视频播放器 + 浏览器，网页里的视频可以直接播放，也能交给 DM 多线程下载。\n'
+      + 'DM-player、电脑版 DM、安卓版都可以在这里下载：\nhttps://github.com/serven918/download-manager/tree/main/release';
+    try { await navigator.clipboard.writeText(text); toast('已复制分享内容，粘贴到微信、QQ 发给朋友就行'); } catch (e) { toast('复制失败：' + e.message); }
+  };
+
   $('[data-a=log]', box).onclick = async () => { try { toast('日志已保存到：' + await window.dmp.exportLog()); } catch (e) { toast('导出日志失败：' + e.message); } };
   $('[data-a=update]', box).onclick = async (e) => {
     const btn = e.currentTarget, msg = $('.updmsg', box);

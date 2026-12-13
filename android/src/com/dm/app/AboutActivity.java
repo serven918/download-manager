@@ -85,6 +85,14 @@ public final class AboutActivity extends Activity {
         row(card, "侵权投诉指引", null, null, 0, help("legal.html", "侵权投诉指引", "complaint"));
         row(card, "客服中心", null, null, 0, help("legal.html", "客服中心", "service"));
 
+        card = section(box, "分享");
+        row(card, "分享软件", "把 DM 推荐给朋友（微信、QQ 等）", null, 0, v -> {
+            String text = "Download Manager（DM）：多线程下载器，网页里的视频、文件一键下载，自带浏览器和播放器。\n"
+                    + "安卓版、电脑版、DM-player 都可以在这里下载：\nhttps://github.com/serven918/download-manager/tree/main/release";
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "推荐 Download Manager（DM）");
+            startActivity(Intent.createChooser(send, "分享 DM"));
+        });
+
         card = section(box, "遇到问题");
         row(card, "导出日志", "记录了下载、删除等操作和出错，只存在手机上；发给开发者方便查原因", null, 0, v -> exportLog());
         row(card, "卸载 DM", "任务记录和设置会一起删除，可选择是否删除已下载的文件", null, 0xFFC0392B, v -> Actions.uninstall(this));

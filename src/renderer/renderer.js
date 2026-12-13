@@ -455,7 +455,7 @@ function askClearCompleted() {
   if (!n) return;
   clearMode = true;
   trashMode = '';
-  $('#delFilesRow').hidden = false;
+  $('#delFilesRow').style.display = '';
   $('#deleteDialog h2').textContent = '清除已完成';
   $('#delText').textContent = `从列表中清除 ${n} 个已完成的任务？`;
   $('#delFiles').checked = !!settings.deleteFilesDefault;
@@ -469,7 +469,7 @@ function askEmptyTrash() {
   clearMode = false;
   $('#deleteDialog h2').textContent = '清空已删除';
   $('#delText').textContent = `永久删除“已删除”里的全部 ${trash.length} 个任务？删除后不能再重新下载（已下载的文件不受影响）。`;
-  $('#delFilesRow').hidden = true;
+  $('#delFilesRow').style.display = 'none';
   $('#delOk').textContent = '永久删除';
   $('#deleteDialog').showModal();
 }
@@ -477,13 +477,13 @@ function askDelete(list) {
   if (!list.length) return;
   clearMode = false;
   trashMode = '';
-  $('#delFilesRow').hidden = false;
+  $('#delFilesRow').style.display = '';
   if (inTrash()) {
     trashMode = 'purge';
     pendingDelete = list;
     $('#deleteDialog h2').textContent = '永久删除';
     $('#delText').textContent = (list.length === 1 ? `永久删除“${trash.find((t) => t.id === list[0])?.filename}”？` : `永久删除选中的 ${list.length} 个任务？`) + '删除后不能再重新下载（已下载的文件不受影响）。';
-    $('#delFilesRow').hidden = true;
+    $('#delFilesRow').style.display = 'none';
     $('#delOk').textContent = '永久删除';
     $('#deleteDialog').showModal();
     return;
@@ -833,6 +833,14 @@ api.shutdownGet().then(renderShutdown);
 
 // —— 检查更新 ——
 let updInfo = null;
+// 分享软件：复制介绍和下载地址
+document.getElementById('btnShare').onclick = async () => {
+  const text = 'Download Manager（DM）：多线程下载器，网页里的视频、文件一键下载，可以断点续传。\n'
+    + '电脑版、DM-player（播放器 + 浏览器）、安卓版都可以在这里下载：\n%s';
+  await api.copy(text.replace('%s', SHARE_LINK));
+  toast('已复制分享内容，粘贴到微信、QQ 发给朋友就行');
+};
+const SHARE_LINK = 'https://github.com/serven918/download-manager/tree/main/release';
 document.getElementById('btnExportLog').onclick = async () => {
   try { const f = await api.exportLog(); toast('日志已保存到：' + f); } catch (e) { toast('导出日志失败：' + e.message); }
 };

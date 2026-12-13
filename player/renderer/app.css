@@ -246,6 +246,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 #plSelBar button:hover { background: rgba(255, 255, 255, .26); }
 #plSelBar button.danger { background: #e5484d; }
 #plSelBar button.danger:hover { background: #f2555a; }
+#plSelBar button:disabled { opacity: .4; cursor: default; background: rgba(255, 255, 255, .1); }
+#plSelBar.none { background: rgba(255, 255, 255, .05); color: #a3a3b5; }
 
 /* ---------- 工具栏下拉面板：历史、书签、视频音频、下载 ---------- */
 .ib.open, .pillbtn.open { background: #e8eaed; }

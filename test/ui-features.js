@@ -495,6 +495,11 @@ app.whenReady().then(async () => {
   const tbAb = await js(`(() => { const b = document.getElementById('btnAbout'); const r = b.getBoundingClientRect(); const o = navigator.windowControlsOverlay && navigator.windowControlsOverlay.getTitlebarAreaRect(); const ctrl = o && o.width ? Math.round(o.x + o.width) : innerWidth - 140; return { gap: Math.round(ctrl - r.right), inTitle: !!b.closest('#titlebar'), inToolbar: !!b.closest('.toolbar'), text: b.textContent.trim() }; })()`);
   check(tbAb.inTitle && !tbAb.inToolbar && tbAb.text === '关于' && tbAb.gap >= 0 && tbAb.gap <= 12, `“关于”在标题栏右边、紧挨着最小化按钮左边（离窗口按钮 ${tbAb.gap} 像素）`);
 
+  await js(`document.getElementById('btnShare').click()`);
+  await sleep(400);
+  const shareT = require('electron').clipboard.readText();
+  check(/Download Manager/.test(shareT) && /github\.com\/serven918\/download-manager\/tree\/main\/release/.test(shareT), `关于 → 分享软件：复制了介绍和下载地址（${shareT.split('\n').pop()}）`);
+
   // 已删除：删除的任务放进“已删除”，可以重新下载；在这里再删就永久删除
   // 在“全部任务”里选中一个已完成的，点“删除”并勾上“同时删除已下载完成的文件”
   await js(`document.querySelector('[data-filter=all]').click()`);
@@ -532,7 +537,7 @@ app.whenReady().then(async () => {
   await sleep(200);
   await js(`document.getElementById('btnDelete').click()`);
   await sleep(300);
-  const purgeDlg = await js(`({ title: document.querySelector('#deleteDialog h2').textContent, filesHidden: document.getElementById('delFilesRow').hidden })`);
+  const purgeDlg = await js(`({ title: document.querySelector('#deleteDialog h2').textContent, filesHidden: getComputedStyle(document.getElementById('delFilesRow')).display === 'none' })`);
   await js(`document.getElementById('delOk').click()`);
   await sleep(500);
   const n2 = Number(await js(`document.getElementById('cnt-trash').textContent`));

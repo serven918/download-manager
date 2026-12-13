@@ -386,16 +386,42 @@ app.whenReady().then(async () => {
     await js(`player.addItems(${JSON.stringify(['第01集.mp4', '第02集.ts', '第03集.flv', '歌曲.mp3'].map((f) => ({ url: 'file:///' + f, name: f, path: path.join(media, f), size: 1000 })))}, false)`);
     await sleep(400);
     const before = await js(`document.querySelectorAll('#plItems .pli').length`);
-    await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); })()`);
+    // 单击：直接播放这一项，不进入多选
+    await js(`document.querySelectorAll('#plItems .pli')[3].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    await sleep(600);
+    const s0 = await js(`({ cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, sel: document.querySelectorAll('#plItems .pli.sel').length, rmOff: document.getElementById('plSelRemove').disabled })`);
+    check(s0.cur === '歌曲.mp3' && s0.bar && s0.n === '未选择' && s0.sel === 0 && s0.rmOff, `播放列表单击：直接播放点的“${s0.cur}”，不进入多选；上方选择栏固定显示“${s0.n}”，移除 / 删除文件是灰的`);
+    // 点左边的序号 / ▶，按下时手稍微动一下：也是播放，不会变成圈选
+    await js(`(() => { const n = document.querySelectorAll('#plItems .pli')[1].querySelector('.n'), r = n.getBoundingClientRect();
+      n.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 }));
+      document.dispatchEvent(new MouseEvent('mousemove', { clientX: r.left + 6, clientY: r.top + 9 }));
+      document.dispatchEvent(new MouseEvent('mouseup', {}));
+      n.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()`);
+    await sleep(600);
+    const s0b = await js(`({ cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, sel: document.querySelectorAll('#plItems .pli.sel').length })`);
+    check(s0b.cur === '第02集.ts' && s0b.sel === 0, `点序号时手抖了一下：照样播放“${s0b.cur}”，没有选中任何项`);
+    // 右键单个项目：只弹菜单，不进入“已选”
+    await js(`setTimeout(() => window.__mnuClosed = 1, 0); document.querySelectorAll('#plItems .pli')[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))`);
+    await sleep(700);
+    await js(`document.body.click()`);
+    const s0c = await js(`document.querySelectorAll('#plItems .pli.sel').length`);
+    check(s0c === 0, '右键单个项目：只弹菜单，不会变成“已选 1 个”');
+    // 点正在放的那一项：暂停中就接着放
+    await js(`document.querySelector('video').pause()`);
+    await sleep(200);
+    await js(`document.querySelector('#plItems .pli.cur .m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    await sleep(800);
+    check(!(await js(`document.querySelector('video').paused`)), '点正在放（已暂停）的那一项：接着播放');
+    await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); })()`);
     await sleep(200);
     const s1 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent })`);
     check(s1.sel === 2 && s1.bar, `播放列表 Ctrl+单击 逐个多选：选中 2 个，上方出现“${s1.n} · 全选 · 移除 · 删除文件 · 取消”`);
     await shot('p-multiselect.png');
-    // 圈选：从第一项的序号按下，拖到最后一项
+    // 圈选：从列表下面的空白处按下，往上拖到第一项
     await js(`(() => {
-      const p = document.querySelectorAll('#plItems .pli'), a = p[0].querySelector('.n').getBoundingClientRect(), b = p[p.length - 1].getBoundingClientRect();
-      p[0].querySelector('.n').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: a.left + 5, clientY: a.top + 5 }));
-      document.dispatchEvent(new MouseEvent('mousemove', { clientX: a.left + 5, clientY: b.top + b.height / 2 }));
+      const box = document.getElementById('plItems'), p = box.querySelectorAll('.pli'), a = p[0].getBoundingClientRect(), b = p[p.length - 1].getBoundingClientRect();
+      box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: b.left + 20, clientY: b.bottom + 12 }));
+      document.dispatchEvent(new MouseEvent('mousemove', { clientX: b.left + 20, clientY: a.top + a.height / 2 }));
       window.__mq = document.querySelector('#plItems .marquee') ? 1 : 0;
     })()`);
     await sleep(100);
@@ -403,7 +429,7 @@ app.whenReady().then(async () => {
     await js(`document.dispatchEvent(new MouseEvent('mouseup', {}))`);
     await sleep(200);
     const s2 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, mq: window.__mq })`);
-    check(s2.mq === 1 && s2.sel === before, `用鼠标圈选：拖出方框，选中 ${s2.sel}/${before} 个`);
+    check(s2.mq === 1 && s2.sel === before, `在列表空白处按下拖动圈选：拖出方框，选中 ${s2.sel}/${before} 个`);
     // 只留下中间两个，按 Delete 移除
     await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[1].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); })()`);
     await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
@@ -551,6 +577,10 @@ app.whenReady().then(async () => {
     const ab = await js(`({ title: document.querySelector('#updBox h3')?.textContent, ver: document.querySelector('#updBox .ver-pill')?.textContent })`);
     check(wa.text === '关于' && ab.title === 'DM-player' && /^v\d/.test(ab.ver || ''), `点“关于”：打开后显示 ${ab.title} ${ab.ver}`);
     await shot('p-about.png');
+    await js(`document.querySelector('#updBox [data-a=share]').click()`);
+    await sleep(400);
+    const shareP = require('electron').clipboard.readText();
+    check(/DM-player/.test(shareP) && /github\.com\/serven918\/download-manager\/tree\/main\/release/.test(shareP), `关于 → 分享软件：复制了介绍和下载地址`);
     await js(`document.querySelector('#updBox [data-a=log]').click()`);
     await sleep(800);
     const logF = path.join(require('electron').app.getPath('downloads'), 'DM-player日志.txt');

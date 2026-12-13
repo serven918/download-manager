@@ -552,7 +552,7 @@ const player = (() => {
   // ================= 播放列表 =================
   function saveList() { store.set('playlist', list.map((x) => ({ url: x.url, name: x.name, path: x.path, size: x.size, remote: x.remote }))); }
   let dragFrom = -1;
-  // 多选：按住 Ctrl 逐个点、Shift 连选、在空白处或序号上按住鼠标拖出方框圈选
+  // 单击播放；多选：按住 Ctrl 逐个点、Shift 连选、在空白处或序号上按住鼠标拖出方框圈选
   const sel = new Set(); // 选中项的 url
   let anchor = -1;
   function selClick(i, e) {
@@ -561,7 +561,15 @@ const player = (() => {
     else if (e.shiftKey && anchor >= 0) {
       sel.clear();
       for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) if (visible(k)) sel.add(list[k].url);
-    } else { sel.clear(); sel.add(u); anchor = i; }
+    } else {
+      // 单击（没按 Ctrl / Shift）：播放这一项，取消多选
+      sel.clear();
+      anchor = i;
+      paintSel();
+      if (i !== idx) load(i);
+      else if (video.paused) video.play().catch(() => {}); // 点的是正在放的这一项：暂停中就接着放
+      return;
+    }
     paintSel();
   }
   const visible = (k) => { const q = $('#plSearch').value.trim().toLowerCase(); return !q || list[k].name.toLowerCase().includes(q); };
@@ -569,9 +577,14 @@ const player = (() => {
     for (const d of $$('#plItems .pli')) d.classList.toggle('sel', sel.has(list[Number(d.dataset.i)].url));
     for (const u of [...sel]) if (!list.some((x) => x.url === u)) sel.delete(u);
     const n = sel.size;
-    $('#plSelBar').hidden = n < 1;
-    $('#plSelN').textContent = `已选 ${n} 个`;
-    $('#plSelTrash').hidden = !list.some((x) => sel.has(x.url) && x.path);
+    // 这一条固定显示在播放列表里（不会选中时才冒出来）：没选东西时按钮变灰
+    $('#plSelBar').hidden = !list.length;
+    $('#plSelBar').classList.toggle('none', n < 1);
+    $('#plSelN').textContent = n ? `已选 ${n} 个` : '未选择';
+    $('#plSelRemove').disabled = n < 1;
+    $('#plSelNone').disabled = n < 1;
+    $('#plSelTrash').disabled = !list.some((x) => sel.has(x.url) && x.path);
+    $('#plSelTrash').hidden = false;
   }
   /** 移除多个；trash=true 时把电脑上的文件也删掉（移到回收站） */
   async function removeMany(urls, trash) {
@@ -619,8 +632,9 @@ const player = (() => {
     };
     box.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
-      const it = e.target.closest('.pli');
-      if (it && !e.target.closest('.n')) return; // 按在名字上是拖动调整顺序
+      // 按在某一项上：单击播放、拖动调整顺序；只有在列表空白处按下拖动才是圈选
+      if (e.target.closest('.pli')) return;
+      const it = null;
       e.preventDefault();
       const br = box.getBoundingClientRect();
       start = e.clientY - br.top + box.scrollTop;
@@ -632,7 +646,7 @@ const player = (() => {
       let moved = false;
       const mm = (ev) => {
         lastY = ev.clientY;
-        if (Math.abs(ev.clientY - e.clientY) > 3) moved = true;
+        if (Math.abs(ev.clientY - e.clientY) > 6) moved = true;
         if (moved) update();
       };
       // 拖到列表上下边缘时自动滚动
@@ -647,7 +661,7 @@ const player = (() => {
         clearInterval(timer);
         rect.remove();
         if (!moved) {
-          if (it) selClick(Number(it.dataset.i), e); // 只点了一下序号：选中这一项
+          if (it) selClick(Number(it.dataset.i), e); // 只点了一下序号：和点名字一样（单击播放，Ctrl / Shift 多选）
           else if (!e.ctrlKey && !e.shiftKey) { sel.clear(); paintSel(); }
         }
       };
@@ -670,9 +684,9 @@ const player = (() => {
       d.dataset.i = i;
       const pos = store.get('pos.' + it.url, 0), dur = store.get('dur.' + it.url, 0);
       d.innerHTML = `<span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : i + 1}</span><div class="m"><div title="${esc(it.name)}">${esc(it.name)}</div><small>${it.remote ? '网络视频' : fmtSize(it.size)}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
-      d.ondblclick = () => load(i);
-      d.onclick = (e) => { if (!e.target.closest('.n')) selClick(i, e); }; // 单击选中，Ctrl 逐个多选，Shift 连选
-      d.oncontextmenu = (e) => { e.preventDefault(); if (!sel.has(it.url)) { sel.clear(); sel.add(it.url); anchor = i; paintSel(); } itemMenu(i); };
+      d.onclick = (e) => selClick(i, e); // 单击播放，Ctrl 逐个多选，Shift 连选
+      // 右键：在多选的项上 → 批量菜单；否则只弹这一项的菜单，不进入“已选”
+      d.oncontextmenu = (e) => { e.preventDefault(); if (!sel.has(it.url)) { sel.clear(); paintSel(); } itemMenu(i); };
       d.draggable = true;
       d.ondragstart = (e) => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; };
       d.ondragover = (e) => {
