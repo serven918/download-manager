@@ -251,7 +251,7 @@ public final class PlayerActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar s) {
                 userSeeking = false;
                 s.setThumb(Ui.thumb(PlayerActivity.this, 14));
-                if (prepared) video.seekTo((int) ((long) video.getDuration() * s.getProgress() / 1000));
+                if (prepared) fastSeek((int) ((long) video.getDuration() * s.getProgress() / 1000));
                 autoHide();
             }
         });
@@ -305,6 +305,7 @@ public final class PlayerActivity extends Activity {
             prepared = true;
             int w = p.getVideoWidth(), hh = p.getVideoHeight();
             video.setVideoSize(w, hh);
+            durCache = video.getDuration();
             p.setOnSeekCompleteListener(x -> seekBusy = false);
             p.setOnVideoSizeChangedListener((x, vw2, vh2) -> video.setVideoSize(vw2, vh2));
             audioCover.setVisibility(w == 0 ? View.VISIBLE : View.GONE);
@@ -315,7 +316,7 @@ public final class PlayerActivity extends Activity {
             timeAll.setText(fmt(video.getDuration()));
             int pos = curKey == null || !prefs.getBoolean("resume", true) ? 0 : prefs.getInt("pos:" + curKey, 0);
             if (pos > 5000 && video.getDuration() > 0 && pos < video.getDuration() - 5000) {
-                video.seekTo(pos);
+                preciseSeek(pos); // 精确跳到上次看到的地方（普通跳转会退到前面的关键帧，早好几秒）
                 Toast.makeText(this, "已从上次的位置 " + fmt(pos) + " 继续播放", Toast.LENGTH_SHORT).show();
             }
             video.start();
@@ -355,6 +356,7 @@ public final class PlayerActivity extends Activity {
     private void openFile(String path) {
         File f = new File(path);
         prepared = false;
+        durCache = 0;
         curKey = path;
         title.setText(f.getName());
         audioCover.setText("♪\n\n" + f.getName());
@@ -366,6 +368,7 @@ public final class PlayerActivity extends Activity {
 
     private void openUrl(String url, String t, Map<String, String> headers) {
         prepared = false;
+        durCache = 0;
         curKey = url != null ? url.replaceAll("[?#].*$", "") : null;
         String name = t != null && !t.isEmpty() ? t : com.dm.core.Util.nameFromUrl(url);
         title.setText(name == null ? "网络视频" : name);
@@ -617,7 +620,7 @@ public final class PlayerActivity extends Activity {
                     }
                 }
                 if (gesture == 1) {
-                    int dur = video.getDuration();
+                    int dur = durCache > 0 ? durCache : (durCache = video.getDuration()); // 不在每次手指移动时都问系统播放器
                     // 滑满一屏快进多少：自动 = 按视频长短（短视频约 1 分钟，长剧集最多约 4 分钟）
                     String rs = prefs.getString("seekRange", "auto");
                     int full = "auto".equals(rs) || rs.isEmpty()
@@ -663,7 +666,7 @@ public final class PlayerActivity extends Activity {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (gesture == 1 && prepared) {
-                    preciseSeek(seekTarget);
+                    if (seekPreview) preciseSeek(seekTarget); else fastSeek(seekTarget);
                     userSeeking = false;
                     if (resumeAfterSeek) { video.start(); resumeAfterSeek = false; }
                     autoHide();
@@ -692,8 +695,21 @@ public final class PlayerActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** 松手后的精确定位 */
+    /** 滑动松手：跳到离目标最近的关键帧，画面马上出来，不会停顿 */
+    private void fastSeek(int ms) {
+        pendingSeek = ms;
+        seekBusy = true;
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && mp != null) mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST_SYNC);
+            else video.seekTo(ms);
+        } catch (Exception ignored) { video.seekTo(ms); }
+        savePos();
+    }
+
+    /** 精确定位（继续播放、预览模式松手） */
     private void preciseSeek(int ms) {
+        pendingSeek = ms;
+        seekBusy = true;
         try {
             if (Build.VERSION.SDK_INT >= 26 && mp != null) mp.seekTo(ms, MediaPlayer.SEEK_CLOSEST);
             else video.seekTo(ms);
@@ -899,6 +915,8 @@ public final class PlayerActivity extends Activity {
                 seek.setSecondaryProgress(video.getBufferPercentage() * 10);
                 timeCur.setText(fmt(pos));
                 timeAll.setText(fmt(dur));
+                long now = System.currentTimeMillis();
+                if (video.isPlaying() && now - lastSaveAt > 5000) { lastSaveAt = now; savePos(); }
             }
             h.postDelayed(this, 500);
         }
@@ -910,13 +928,21 @@ public final class PlayerActivity extends Activity {
         return hh > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", hh, m, sec) : String.format(Locale.ROOT, "%02d:%02d", m, sec);
     }
 
+    private long lastSaveAt;
+
+    /** 记下看到哪里。刚拖动过进度、跳转还没完成时，用要跳到的位置（getCurrentPosition 这时还是旧位置） */
     private void savePos() {
         if (curKey != null && prepared && prefs.getBoolean("resume", true)) {
-            int pos = video.getCurrentPosition(), dur = video.getDuration();
-            if (dur > 0) prefs.edit().putInt("dur:" + curKey, dur).apply();
-            if (pos > 5000 && dur > 0 && pos < dur - 5000) prefs.edit().putInt("pos:" + curKey, pos).apply();
+            int pos = seekBusy && pendingSeek >= 0 ? pendingSeek : video.getCurrentPosition(), dur = video.getDuration();
+            SharedPreferences.Editor e = prefs.edit();
+            if (dur > 0) e.putInt("dur:" + curKey, dur);
+            if (pos > 5000 && dur > 0 && pos < dur - 5000) e.putInt("pos:" + curKey, pos);
+            else if (dur > 0 && pos >= dur - 5000) e.remove("pos:" + curKey); // 快看完了：下次从头播
+            e.apply();
         }
     }
+    private int pendingSeek = -1;
+    private int durCache;
 
     private void openExternal() {
         String path = getIntent().getStringExtra(EXTRA_PATH);
