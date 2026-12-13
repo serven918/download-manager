@@ -34,7 +34,11 @@ public final class AboutActivity extends Activity {
         logo.setImageResource(R.mipmap.ic_launcher);
         head.addView(logo, Ui.lp(Ui.dp(this, 72), Ui.dp(this, 72)));
         head.addView(Ui.text(this, "Download Manager（DM）", 18, Ui.TEXT, true), Ui.margins(Ui.lp(-2, -2), this, 0, 10, 0, 0));
-        head.addView(Ui.text(this, "安卓版 v" + BuildInfo.VERSION + " · 开发者 serven918", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), this, 0, 4, 0, 0));
+        head.addView(Ui.text(this, "多线程下载 · 浏览器 · 播放器", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), this, 0, 4, 0, 0));
+        TextView ver = Ui.text(this, "安卓版 v" + BuildInfo.VERSION, 12, Ui.ACCENT, true);
+        ver.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        ver.setBackground(Ui.round((Ui.ACCENT & 0x00FFFFFF) | 0x1A000000, Ui.dp(this, 20)));
+        head.addView(ver, Ui.margins(Ui.lp(-2, -2), this, 0, 10, 0, 0));
         box.addView(head, Ui.lp(-1, -2));
 
         LinearLayout card = section(box, "主题与外观");
@@ -77,36 +81,26 @@ public final class AboutActivity extends Activity {
         }
         card.addView(pick, Ui.lp(-1, -2));
 
-        card = section(box, "版本");
-        LinearLayout up = Ui.row(this);
-        up.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
-        up.setBackground(Ui.ripple(this));
-        up.addView(Ui.text(this, "检查更新", 15, Ui.TEXT, false), Ui.lp(0, -2, 1));
-        TextView upState = Ui.text(this, "当前 v" + BuildInfo.VERSION + "  ›", 13, Ui.MUTED, false);
-        up.addView(upState);
+        card = section(box, "版本与帮助");
+        TextView upState = Ui.text(this, "当前 v" + BuildInfo.VERSION, 13, Ui.MUTED, false);
+        View up = row(card, "检查更新", null, upState, 0, null);
         up.setOnClickListener(v -> Actions.checkUpdate(this, upState));
-        card.addView(up, Ui.lp(-1, -2));
-        row(card, "版本更新内容", "help.html", "changelog");
-        row(card, "使用说明", "help.html", null);
+        row(card, "版本更新内容", "每个版本改了什么", null, 0, help("help.html", "版本更新内容", "changelog"));
+        row(card, "使用说明", "下载、浏览器、播放器怎么用", null, 0, help("help.html", "使用说明", null));
 
-        card = section(box, "协议与帮助");
-        row(card, "用户协议", "legal.html", "agreement");
-        row(card, "隐私政策", "legal.html", "privacy");
-        row(card, "侵权投诉指引", "legal.html", "complaint");
-        row(card, "客服中心", "legal.html", "service");
+        card = section(box, "协议与隐私");
+        row(card, "用户协议", null, null, 0, help("legal.html", "用户协议", "agreement"));
+        row(card, "隐私政策", "DM 不收集、不上传你的任何数据", null, 0, help("legal.html", "隐私政策", "privacy"));
+        row(card, "侵权投诉指引", null, null, 0, help("legal.html", "侵权投诉指引", "complaint"));
+        row(card, "客服中心", null, null, 0, help("legal.html", "客服中心", "service"));
 
         card = section(box, "遇到问题");
-        card.addView(Ui.text(this, "日志记录了下载、删除等操作和出错信息（只存在手机上，不会自动上传）。遇到问题时导出日志发给开发者，方便查原因。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
-        Button logBtn = Ui.button(this, "导出日志…", false);
-        logBtn.setOnClickListener(v -> exportLog());
-        card.addView(logBtn, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 10, 0, 0));
+        row(card, "导出日志", "记录了下载、删除等操作和出错，只存在手机上；发给开发者方便查原因", null, 0, v -> exportLog());
+        row(card, "卸载 DM", "任务记录和设置会一起删除，可选择是否删除已下载的文件", null, 0xFFC0392B, v -> Actions.uninstall(this));
 
-        card = section(box, "卸载");
-        card.addView(Ui.text(this, "把 DM 从手机上移除，任务记录和设置会一起删除；可选择是否同时删除已下载的文件。", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 4, 4, 4, 0));
-        Button un = Ui.button(this, "卸载 DM…", false);
-        un.setTextColor(Color.parseColor("#C0392B"));
-        un.setOnClickListener(v -> Actions.uninstall(this));
-        card.addView(un, Ui.margins(Ui.lp(-1, Ui.dp(this, 44)), this, 0, 10, 0, 0));
+        TextView foot = Ui.text(this, "Download Manager · 开发者 serven918", 12, Ui.MUTED, false);
+        foot.setGravity(android.view.Gravity.CENTER);
+        box.addView(foot, Ui.margins(Ui.lp(-1, -2), this, 0, 22, 0, 0));
         setContentView(page);
     }
 
@@ -144,18 +138,33 @@ public final class AboutActivity extends Activity {
         }
     }
 
-    private void row(LinearLayout box, String title, String page, String section) {
-        LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12));
-        row.setBackground(Ui.ripple(this));
-        row.addView(Ui.text(this, title, 15, Ui.TEXT, false), Ui.lp(0, -2, 1));
-        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
-        row.setOnClickListener(v -> {
+    private View.OnClickListener help(String page, String title, String section) {
+        return v -> {
             Intent i = new Intent(this, HelpActivity.class).putExtra("page", page).putExtra("title", title);
             if (section != null) i.putExtra("section", section);
             startActivity(i);
-        });
+        };
+    }
+
+    /** 一行：标题、可选的小字说明、右边的内容（默认是 ›）；同一组里的行之间有分隔线 */
+    private View row(LinearLayout box, String title, String sub, View right, int color, View.OnClickListener click) {
+        if (box.getChildCount() > 0) {
+            View line = new View(this);
+            line.setBackgroundColor(Ui.LINE);
+            box.addView(line, Ui.margins(Ui.lp(-1, 1), this, 4, 0, 4, 0));
+        }
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 6), Ui.dp(this, 13), Ui.dp(this, 6), Ui.dp(this, 13));
+        row.setBackground(Ui.ripple(this));
+        LinearLayout txt = Ui.col(this);
+        txt.addView(Ui.text(this, title, 15, color != 0 ? color : Ui.TEXT, false));
+        if (sub != null) txt.addView(Ui.text(this, sub, 12, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), this, 0, 3, 0, 0));
+        row.addView(txt, Ui.lp(0, -2, 1));
+        if (right != null) row.addView(right, Ui.margins(Ui.lp(-2, -2), this, 8, 0, 6, 0));
+        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
+        if (click != null) row.setOnClickListener(click);
         box.addView(row, Ui.lp(-1, -2));
+        return row;
     }
 
     private LinearLayout section(LinearLayout box, String title) {

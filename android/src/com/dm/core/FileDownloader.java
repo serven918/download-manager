@@ -68,16 +68,22 @@ public final class FileDownloader implements Engine {
     @Override
     public String run() throws Exception {
         new File(t.dir).mkdirs();
-        synchronized (t) {
-            if (t.segments.isEmpty() || t.resumable == null) {
-                Object[] info = probe(t.url, t.headers);
-                if (String.valueOf(info[4]).toLowerCase().contains("mpegurl")) throw new IsHls();
+        // 注意：联网和通知改名时都不能拿着任务的锁。
+        // 以前拿着任务的锁去通知管理器（要拿管理器的锁），同时管理器保存时拿着自己的锁来读任务 → 两边互等，任务永远卡住、删不掉。
+        boolean fresh;
+        synchronized (t) { fresh = t.segments.isEmpty() || t.resumable == null; }
+        if (fresh) {
+            Object[] info = probe(t.url, t.headers);
+            if (String.valueOf(info[4]).toLowerCase().contains("mpegurl")) throw new IsHls();
+            synchronized (t) {
                 t.size = (Long) info[0];
                 t.resumable = (Boolean) info[1];
                 t.finalUrl = (String) info[3];
                 if (!t.userFilename) t.filename = (String) info[2];
                 else t.filename = Util.ensureExtension(t.filename, (String) info[4]);
-                if (listener != null) listener.onNamed(t);
+            }
+            if (listener != null) listener.onNamed(t);
+            synchronized (t) {
                 t.segments.clear();
                 t.segments.add(new long[]{0, t.size > 0 ? t.size - 1 : -1, 0});
                 t.downloaded = 0;

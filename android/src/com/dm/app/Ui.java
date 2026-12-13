@@ -303,8 +303,9 @@ public final class Ui {
 
     /** 白底 + 点按水波纹 */
     public static android.graphics.drawable.Drawable ripple(Context c) {
+        // 平时透明、按下才有点击效果：以前垫着白底，清新风格下会出现一块块白色
         return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),
-                new android.graphics.drawable.ColorDrawable(0xFFFFFFFF), null);
+                null, new android.graphics.drawable.ColorDrawable(0xFFFFFFFF));
     }
 
     public static GradientDrawable round(int color, float radiusPx) {

@@ -460,13 +460,15 @@ public final class TaskManager {
     private final Object writeLock = new Object();
 
     public void save() {
-        String json;
+        // 先复制一份列表就放开锁，再逐个读任务：不能拿着管理器的锁去等任务的锁（会和下载线程互等卡死）
+        List<Task> copy;
         synchronized (this) {
             dirty = false;
-            List<Object> out = new ArrayList<>();
-            for (Task t : tasks) out.add(t.toMap());
-            json = Json.write(out);
+            copy = new ArrayList<>(tasks);
         }
+        List<Object> out = new ArrayList<>();
+        for (Task t : copy) out.add(t.toMap());
+        String json = Json.write(out);
         synchronized (writeLock) { writeFile(tasksFile, json); }
     }
 
