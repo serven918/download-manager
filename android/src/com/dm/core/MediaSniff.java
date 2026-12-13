@@ -158,7 +158,8 @@ public final class MediaSniff {
         t = t.replaceAll("https?://\\S+", " ")
                 .replaceAll("复制此链接.*|复制本条信息.*|打开.{0,8}(搜索|观看|App|APP|app).*", "")
                 .replaceAll("^[\\s\\d.:/@a-zA-Z]{0,30}(?=[\\u4e00-\\u9fa5【])", "")
-                .replaceAll("[【】]", " ");
+                .replaceAll("[【】]", " ")
+                .replaceAll("😆\\s*\\w{8,}\\s*😆", " "); // 小红书分享里的口令码
         return cleanTitle(t);
     }
 
@@ -166,6 +167,7 @@ public final class MediaSniff {
     public static String cleanTitle(String t) {
         if (t == null) return "";
         t = t.replaceAll("\\s*#\\s*\\S+", " ").replaceAll("@\\S+", " ")
+                .replaceAll("\\s*[|｜]\\s*(小红书|rednote|RedNote).*$", "") // “ - 作者 | 小红书 - 你的生活兴趣社区”
                 .replaceAll("\\s*[-_|–—]\\s*(抖音|TikTok|小红书|哔哩哔哩|bilibili|YouTube|Instagram)[^-_|–—]*$", "")
                 .replaceAll("(?i)\\s*-\\s*(抖音|douyin)\\s*$", "")
                 .replaceAll("\\s+", " ").trim();

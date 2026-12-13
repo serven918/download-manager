@@ -435,7 +435,7 @@ public final class MultiActivity extends Activity implements MultiJobs.Watcher {
                 d.setBackgroundColor(Ui.LINE);
                 loginBox.addView(d, Ui.lp(-1, 1));
             }
-            boolean on = loggedIn(L[1], L[2]);
+            boolean on = loggedIn(L[1], L[2]) || ("xiaohongshu".equals(L[0]) && loggedIn("https://www.rednote.com/", L[2] + ",web_session")); // 小红书国际版 rednote.com
             LinearLayout row = Ui.row(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10));

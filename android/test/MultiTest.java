@@ -56,6 +56,13 @@ public class MultiTest {
     ok("tiktok".equals(Links.platform("https://vt.tiktok.com/ZSGkGB8we/")), "第二个 TikTok 链接也识别");
     String ig = "https://www.instagram.com/p/Dgr-a1CBa9d/?utm_source=ig_web_copy_link&jplx=NTc4MTIwNjQ2YQ==";
     ok(ig.equals(Links.find(ig)) && "instagram".equals(Links.platform(Links.find(ig))), "Instagram 链接（结尾的 == 也保留）：" + Links.find(ig));
+    String x1 = "70 【Lulu好物分享|治愈身心的神仙洁面😶‍🌫️ - 白鹿 | 小红书 - 你的生活兴趣社区】 😆 gnLUlBcmu45qW2Y 😆 https://www.rednote.com/discovery/item/61681f6a000000000102e2ca?source=webshare&xhsshare=pc_web&xsec_source=pc_share";
+    String x2 = "2 【 鼻涕虫 | 小红书 - 你的生活兴趣社区】 😆 6lCYV8P3oVahpfo 😆 https://www.rednote.com/discovery/item/6afe52800000000026026e6d?source=webshare&xhsshare=pc_web&xsec_source=pc_share";
+    ok("https://www.rednote.com/discovery/item/61681f6a000000000102e2ca?source=webshare&xhsshare=pc_web&xsec_source=pc_share".equals(Links.find(x1)) && "xiaohongshu".equals(Links.platform(Links.find(x1))), "小红书国际版 rednote.com 链接识别成小红书");
+    ok("xiaohongshu".equals(Links.platform(Links.find(x2))), "第二个 rednote.com 链接");
+    String t1 = MediaSniff.titleFromShare(x1, Links.find(x1)), t2 = MediaSniff.titleFromShare(x2, Links.find(x2));
+    ok(t1.startsWith("Lulu好物分享|治愈身心的神仙洁面") && !t1.contains("小红书") && !t1.contains("gnLU"), "小红书分享取文件名（去掉“| 小红书 - 你的生活兴趣社区”和口令码）：" + t1);
+    ok("鼻涕虫".equals(t2), "小红书分享取文件名：" + t2);
     System.out.println("全部通过");
   }
 }

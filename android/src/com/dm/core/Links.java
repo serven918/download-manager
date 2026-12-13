@@ -19,7 +19,7 @@ public final class Links {
 
     private static final Pattern URL = Pattern.compile("https?://[\\w\\-.~:/?#\\[\\]@!$&'()*+,;=%]+", Pattern.CASE_INSENSITIVE);
     // 分享文字里不带 http 的短链接，例如 “b23.tv/abc” “v.douyin.com/xyz”
-    private static final Pattern BARE = Pattern.compile("(?<![\\w.])((?:v\\.douyin\\.com|b23\\.tv|xhslink\\.com|vm\\.tiktok\\.com|vt\\.tiktok\\.com|youtu\\.be|(?:www\\.|m\\.)?(?:youtube|bilibili|douyin|tiktok|instagram|xiaohongshu)\\.com)/[\\w\\-.~/?#@!$&'()*+,;=%]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BARE = Pattern.compile("(?<![\\w.])((?:v\\.douyin\\.com|b23\\.tv|xhslink\\.com|vm\\.tiktok\\.com|vt\\.tiktok\\.com|youtu\\.be|(?:www\\.|m\\.)?(?:youtube|bilibili|douyin|tiktok|instagram|xiaohongshu|rednote)\\.com)/[\\w\\-.~/?#@!$&'()*+,;=%]+)", Pattern.CASE_INSENSITIVE);
 
     /** 找出文字里第一个支持的平台链接（找不到支持的平台时返回第一个链接，找不到链接返回 null） */
     public static String find(String text) {
@@ -50,7 +50,7 @@ public final class Links {
         try { h = new java.net.URL(url).getHost().toLowerCase(Locale.ROOT); } catch (Exception e) { return null; }
         if (h.endsWith("douyin.com") || h.endsWith("iesdouyin.com")) return "douyin";
         if (h.endsWith("tiktok.com")) return "tiktok";
-        if (h.endsWith("xiaohongshu.com") || h.endsWith("xhslink.com")) return "xiaohongshu";
+        if (h.endsWith("xiaohongshu.com") || h.endsWith("xhslink.com") || h.endsWith("rednote.com")) return "xiaohongshu"; // rednote.com 是小红书的国际版域名
         if (h.endsWith("bilibili.com") || h.equals("b23.tv") || h.endsWith(".b23.tv")) return "bilibili";
         if (h.endsWith("youtube.com") || h.equals("youtu.be") || h.endsWith("youtube-nocookie.com")) return "youtube";
         if (h.endsWith("instagram.com") || h.equals("instagr.am")) return "instagram";
