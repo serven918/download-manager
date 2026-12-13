@@ -151,7 +151,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         empty.setLineSpacing(0, 1.2f);
         listBox.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         page.addView(listBox, Ui.lp(-1, 0, 1));
-        page.addView(Ui.sectionBar(this, 0)); // 底部：下载 / 浏览器 / 播放器
+        page.addView(Ui.sectionBar(this, 1)); // 底部：多平台 / 下载 / 浏览器 / 播放器
 
         // 新建按钮
         ImageButton fab = new ImageButton(this);

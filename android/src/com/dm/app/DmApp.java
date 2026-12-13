@@ -55,6 +55,7 @@ public final class DmApp extends Application {
                 }
                 @Override public void onFailed(Task t) { }
             });
+            manager.addListener(MultiJobs.listener(this)); // 多平台下载：下完合成、被拒时风控冷却
         }
         return manager;
     }

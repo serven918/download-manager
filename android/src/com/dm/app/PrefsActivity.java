@@ -48,12 +48,13 @@ public final class PrefsActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        kind = "player".equals(getIntent().getStringExtra("kind")) ? "player" : "browser";
+        String k = getIntent().getStringExtra("kind");
+        kind = "player".equals(k) || "multi".equals(k) ? k : "browser";
         p = getSharedPreferences(kind, MODE_PRIVATE);
         migrateSpeed(p);
         LinearLayout page = Ui.col(this);
         Ui.pageBg(page);
-        page.addView(Ui.topBar(this, "player".equals(kind) ? "播放器设置" : "浏览器设置"));
+        page.addView(Ui.topBar(this, "player".equals(kind) ? "播放器设置" : "multi".equals(kind) ? "多平台下载设置" : "浏览器设置"));
         ScrollView sv = new ScrollView(this);
         box = Ui.col(this);
         box.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 30));
@@ -65,7 +66,40 @@ public final class PrefsActivity extends Activity {
 
     private void render() {
         box.removeAllViews();
-        if ("player".equals(kind)) player(); else browser();
+        if ("player".equals(kind)) player(); else if ("multi".equals(kind)) multi(); else browser();
+    }
+
+    // ================= 多平台下载 =================
+    private void multi() {
+        LinearLayout c = card("解析");
+        toggle(c, "自动粘贴并解析", "打开多平台下载时，剪贴板里有分享链接就自动粘贴并解析", "autoPaste", true);
+        toggle(c, "同清晰度优先 H.264", "兼容性更好（老手机、电视也能播）；关闭时选最清楚的那个", "preferAvc", true);
+
+        c = card("默认保存模式");
+        String[] mv = new String[MultiJobs.MODES.length], ml = new String[MultiJobs.MODES.length];
+        for (int i = 0; i < mv.length; i++) { mv[i] = MultiJobs.MODES[i][0]; ml[i] = MultiJobs.MODES[i][1]; }
+        choice(c, "保存模式", "B站这种画面和声音分开的，下载后怎么保存；抖音等完整视频也可以只取声音或画面", "mode", "merged", mv, ml);
+
+        c = card("风控冷却时间");
+        for (String[] pf : com.dm.core.Links.PLATFORMS) {
+            final String key = "cool_" + pf[0];
+            int cur = p.getInt(key, MultiJobs.defaultCool(pf[0]));
+            action(c, pf[1], cur + " 分钟：平台拒绝下载时暂停，过这么久自动继续（最多重试 3 次）", () -> {
+                String[] opts = {"1", "3", "5", "10", "15", "30", "60"};
+                new android.app.AlertDialog.Builder(this).setTitle(pf[1] + " 风控冷却时间")
+                        .setItems(new String[]{"1 分钟", "3 分钟", "5 分钟", "10 分钟", "15 分钟", "30 分钟", "60 分钟"}, (d, w) -> { p.edit().putInt(key, Integer.parseInt(opts[w])).apply(); render(); })
+                        .setNegativeButton("取消", null).show();
+            });
+        }
+
+        c = card("保存位置");
+        toggle(c, "按平台分文件夹", "Download/DM/多平台/抖音、/B站……；关闭时都放在 Download/DM/多平台", "byPlatform", true);
+        c.addView(Ui.text(this, "手机存储 / Download / DM / 多平台\n用文件管理器打开“下载”或“Download”文件夹就能看到；下载好的视频也会出现在 DM 播放器里。", 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 16, 4, 16, 12));
+
+        c = card("更新");
+        TextView upState = Ui.text(this, "", 12, Ui.MUTED, false);
+        action(c, "应用 " + BuildInfo.VERSION, "点这里检查更新", () -> Actions.checkUpdate(this, upState));
+        c.addView(upState, Ui.margins(Ui.lp(-1, -2), this, 16, 0, 16, 10));
     }
 
     // ================= 浏览器 =================

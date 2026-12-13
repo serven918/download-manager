@@ -155,6 +155,19 @@
         <activity android:name="com.dm.app.SettingsActivity" android:exported="false" android:label="设置" />
         <activity android:name="com.dm.app.HelpActivity" android:exported="false" android:label="使用说明" />
         <activity android:name="com.dm.app.AboutActivity" android:exported="false" android:label="关于 DM" />
+        <!-- 多平台下载：别的 App 里“分享 → DM 多平台下载”也能直接解析 -->
+        <activity
+            android:name="com.dm.app.MultiActivity"
+            android:exported="true"
+            android:label="DM 多平台下载"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <!-- DM 播放器：旋转屏幕时不重新加载，继续播放 -->
         <activity
             android:name="com.dm.app.PlayerActivity"

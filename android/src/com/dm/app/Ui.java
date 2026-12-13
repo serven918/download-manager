@@ -101,10 +101,11 @@ public final class Ui {
             bar.setBackgroundColor(0xFFFFFFFF);
             bar.setElevation(dp(a, 8));
         }
-        String[] names = {"下载", "浏览器", "播放器"};
-        int[] icons = {com.dm.downloader.R.drawable.ic_tab_dl, com.dm.downloader.R.drawable.ic_tab_web, com.dm.downloader.R.drawable.ic_tab_play};
-        Class<?>[] cls = {MainActivity.class, BrowserActivity.class, LibraryActivity.class};
-        for (int i = 0; i < 3; i++) {
+        // 底部：多平台 / 下载 / 浏览器 / 播放器
+        String[] names = {"多平台", "下载", "浏览器", "播放器"};
+        int[] icons = {com.dm.downloader.R.drawable.ic_tab_multi, com.dm.downloader.R.drawable.ic_tab_dl, com.dm.downloader.R.drawable.ic_tab_web, com.dm.downloader.R.drawable.ic_tab_play};
+        Class<?>[] cls = {MultiActivity.class, MainActivity.class, BrowserActivity.class, LibraryActivity.class};
+        for (int i = 0; i < names.length; i++) {
             final int k = i;
             LinearLayout item = col(a);
             item.setGravity(android.view.Gravity.CENTER);

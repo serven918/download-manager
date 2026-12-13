@@ -154,7 +154,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         empty.setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
         box.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         page.addView(box, Ui.lp(-1, 0, 1));
-        page.addView(Ui.sectionBar(this, 2));
+        page.addView(Ui.sectionBar(this, 3));
         setContentView(page);
     }
 
