@@ -194,6 +194,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--accent); }
 .about-list { border: 1px solid var(--line, #e3e6ee); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
 .about-list button { display: flex; justify-content: space-between; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line, #e3e6ee); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .about-list button:last-child { border-bottom: 0; }
+.about-list button small { flex: 1; margin: 0 10px; color: var(--muted, #8a94a6); font-size: 12px; align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .about-list button:hover { background: rgba(47, 107, 255, .07); }
 .about-list button span { color: #9aa3b0; }
 /* 设置 → 卸载 */

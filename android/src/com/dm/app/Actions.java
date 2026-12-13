@@ -213,16 +213,16 @@ public final class Actions {
             a.runOnUiThread(() -> {
                 if (a.isFinishing()) return;
                 if (fi == null) {
-                    state.setText("检查失败  ›");
+                    state.setText("检查失败");
                     new AlertDialog.Builder(a).setTitle("检查更新失败").setMessage(fe).setPositiveButton("知道了", null).show();
                     return;
                 }
                 if (!fi.newer) {
-                    state.setText("已是最新 v" + fi.current + "  ›");
+                    state.setText("已是最新版本（v" + fi.current + "）");
                     Toast.makeText(a, "已经是最新版本（v" + fi.current + "）", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                state.setText("发现新版本 v" + fi.latest + "  ›");
+                state.setText("发现新版本 v" + fi.latest);
                 StringBuilder sb = new StringBuilder("当前版本 v" + fi.current + "\n");
                 for (com.dm.core.Updater.Entry e : fi.notes) {
                     sb.append("\nv").append(e.version).append("（").append(e.date).append("）\n");

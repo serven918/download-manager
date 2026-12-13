@@ -252,6 +252,7 @@ function showUpdate(r, forced) {
     <div class="upd-prog" hidden><div class="bar"><i></i></div><span></span></div>
     <div class="actions">${forced ? '' : '<button class="btn" data-a="later">以后再说</button>'}<button class="btn primary" data-a="go">立即更新</button></div></div>`;
   box.hidden = false;
+  box.onclick = null; // 更新提示不能点旁边关掉
   const later = $('[data-a=later]', box);
   if (later) later.onclick = () => { box.hidden = true; };
   $('[data-a=go]', box).onclick = async (e) => {
@@ -271,6 +272,38 @@ function showUpdate(r, forced) {
     }
   };
 }
+/** 关于 DM-player（播放器主页面右上角）：版本、简介、检查更新 */
+async function showAbout() {
+  let box = $('#updBox');
+  if (!box) { box = document.createElement('div'); box.id = 'updBox'; document.body.appendChild(box); }
+  const v = await window.dmp.version();
+  box.innerHTML = `<div class="upd-card about-card"><img class="logo" src="assets/icon.png" alt="">
+    <h3>DM-player</h3><div class="ver-pill">v${esc(v)}</div>
+    <p class="intro">视频播放器 + 浏览器。DM（Download Manager）的姊妹软件，<br>网页里的视频可以直接播放、交给 DM 多线程下载。</p>
+    <div class="about-rows">
+      <div class="about-row"><div class="grow">检查更新<span class="sub updmsg">打开软件时会自动检查，也可以立即检查</span></div><button class="btn primary" data-a="update">检查更新</button></div>
+      <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
+      <div class="about-row"><div class="grow">开发者<span class="sub">serven918</span></div></div>
+    </div>
+    <div class="actions"><button class="btn" data-a="close">关闭</button></div></div>`;
+  box.hidden = false;
+  box.onclick = (e) => { if (e.target === box) box.hidden = true; };
+  $('[data-a=close]', box).onclick = () => { box.hidden = true; };
+  $('[data-a=log]', box).onclick = async () => { try { toast('日志已保存到：' + await window.dmp.exportLog()); } catch (e) { toast('导出日志失败：' + e.message); } };
+  $('[data-a=update]', box).onclick = async (e) => {
+    const btn = e.currentTarget, msg = $('.updmsg', box);
+    btn.disabled = true; btn.textContent = '正在检查…';
+    const r = await window.dmp.checkUpdate();
+    btn.disabled = false; btn.textContent = '检查更新';
+    msg.classList.toggle('err', !r.ok);
+    if (!r.ok) { msg.textContent = r.error; return; }
+    if (!r.newer) { msg.textContent = `已是最新版本（v${r.current}）`; toast('已是最新版本'); return; }
+    msg.textContent = `发现新版本 v${r.latest}`;
+    showUpdate(r, false);
+  };
+}
+$('#wAbout').onclick = (e) => { e.stopPropagation(); showAbout(); };
+
 let updDone = false;
 window.dmp.onUpdateProgress((p) => {
   const box = $('#updBox');
@@ -281,7 +314,7 @@ window.dmp.onUpdateProgress((p) => {
 });
 // 打开软件时发现新版本：提醒并更新（和 DM 一样，需要先更新才能继续用）
 window.dmp.onUpdateAvailable((r) => showUpdate(r, true));
-window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, openDM, mediaInfo, get updInfo() { return updInfo; } };
+window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, showAbout, openDM, mediaInfo, get updInfo() { return updInfo; } };
 void NTP;
 
 // ================= 扩展程序 =================
@@ -304,11 +337,13 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
     const r = document.createElement('div');
     r.className = 'dd-row';
     r.title = x.description;
-    r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : isAdBlocker(x) && x.unsupported.length && !x.rules ? '⚠ 拦截功能可能用不了' : x.popup ? '点一下打开' + (x.unsupported && x.unsupported.length ? '（部分功能可能用不了）' : '') : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
+    r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : isAdBlocker(x) && x.unsupported.length && !x.rules ? '⚠ 拦截功能可能用不了' : x.popup ? '点一下打开' + (x.unsupported && x.unsupported.length ? '（部分功能可能用不了）' : '') : x.sidePanel ? '点一下打开侧边栏' : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
     r.onclick = async () => {
       const rr = $('#btnExt').getBoundingClientRect();
       closeDropdown();
       if (x.popup && await window.dmp.extPopup(x.key, rr.right - 360, rr.bottom + 4)) return;
+      if (x.id && await window.dmp.extAction(x.id, active && active.wcId)) return; // 打开了侧边栏
+      if (x.sidePanel || x.actionOnly) { toast(`已通知“${x.name}”`); return; }
       if (x.options && x.id) makeTab(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`);
       else toast(`“${x.name}”没有弹出窗口，它会在网页里自动运行`);
     };

@@ -23,21 +23,34 @@ function makeExt(dir, name, mark, rich) {
   let cs = `document.documentElement.dataset.${mark} = '1';`;
   if (rich) {
     // 像沉浸式翻译、AdGuard 那样：后台一启动就用右键菜单、图标角标、定时器（Electron 没有这些），还带拦截规则
-    Object.assign(man, { permissions: ['storage', 'contextMenus', 'alarms', 'declarativeNetRequest'], background: { service_worker: 'bg/sw.js', type: 'module' },
+    Object.assign(man, { permissions: ['storage', 'contextMenus', 'alarms', 'declarativeNetRequest', 'webRequest', 'cookies', 'downloads', 'offscreen', 'userScripts', 'privacy', 'notifications', 'sidePanel'], background: { service_worker: 'bg/sw.js', type: 'module' },
       declarative_net_request: { rule_resources: [{ id: 'r1', enabled: true, path: 'rules.json' }, { id: 'r2', enabled: false, path: 'off.json' }] } });
     fs.mkdirSync(path.join(dir, 'bg'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'bg', 'sw.js'), `chrome.contextMenus.create({ id: 'x', title: '翻译', contexts: [chrome.contextMenus.ContextType.SELECTION] });
-chrome.contextMenus.onClicked.addListener(() => {});
+    fs.writeFileSync(path.join(dir, 'bg', 'sw.js'), `const R = {};
+chrome.contextMenus.create({ id: 'x', title: '翻译“%s”', contexts: [chrome.contextMenus.ContextType.SELECTION] });
+chrome.contextMenus.onClicked.addListener((info) => { R.menu = info.selectionText; });
 chrome.action.setBadgeText({ text: '1' });
 chrome.alarms.create('tick', { periodInMinutes: 60 });
 chrome.declarativeNetRequest.updateDynamicRules({ addRules: [] }).then(() => {});
-chrome.runtime.onMessage.addListener((m, s, reply) => { reply('pong:' + typeof chrome.notifications.create); });`);
+(async () => {
+  try { await chrome.cookies.set({ url: 'http://127.0.0.1/', name: 'dmc', value: '42' }); R.cookie = (await chrome.cookies.get({ url: 'http://127.0.0.1/', name: 'dmc' })).value; } catch (e) { R.cookie = 'err:' + e.message; }
+  try { const st = await chrome.storage.local.get('dlDone'); if (!st.dlDone) { R.dl = await chrome.downloads.download({ url: 'data:text/plain;base64,' + btoa('hello'), filename: 'ext-export.txt' }); await chrome.storage.local.set({ dlDone: 1 }); } } catch (e) { R.dl = 'err:' + e.message; }
+  try { await chrome.offscreen.createDocument({ url: 'off.html', reasons: ['DOM_PARSER'], justification: 't' }); R.off = await chrome.offscreen.hasDocument(); } catch (e) { R.off = 'err:' + e.message; }
+  try { await chrome.userScripts.register([{ id: 'u1', matches: ['*://*/ext-page*'], js: [{ code: "document.documentElement.dataset.us = '1'" }] }]); R.us = (await chrome.userScripts.getScripts()).length; } catch (e) { R.us = 'err:' + e.message; }
+  try { R.priv = (await chrome.privacy.network.webRTCIPHandlingPolicy.get({})).levelOfControl; } catch (e) { R.priv = 'err:' + e.message; }
+  R.ready = true;
+})();
+chrome.runtime.onMessage.addListener((m, s, reply) => { reply(m === 'report' ? R : 'pong:' + typeof chrome.notifications.create); });`);
+    fs.writeFileSync(path.join(dir, 'off.html'), '<meta charset="utf-8"><p>离屏页面</p>');
     fs.writeFileSync(path.join(dir, 'rules.json'), JSON.stringify([
       { id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: '/track-zz.js', resourceTypes: ['script'] } },
       { id: 2, priority: 1, action: { type: 'block' }, condition: { urlFilter: '||127.0.0.1^*/img-zz', resourceTypes: ['image'] } },
       { id: 3, priority: 2, action: { type: 'allow' }, condition: { urlFilter: '/img-zz-ok', resourceTypes: ['image'] } }]));
     fs.writeFileSync(path.join(dir, 'off.json'), JSON.stringify([{ id: 1, action: { type: 'block' }, condition: { urlFilter: '/files/' } }]));
-    cs += `chrome.runtime.sendMessage('ping', (r) => { document.documentElement.dataset.${mark}Reply = String(r); });`;
+    cs += `chrome.runtime.sendMessage('ping', (r) => { document.documentElement.dataset.${mark}Reply = String(r); });
+window.__report = () => chrome.runtime.sendMessage('report', (r) => { document.documentElement.dataset.report = JSON.stringify(r); });
+setTimeout(window.__report, 800);
+document.addEventListener('dm-report', () => window.__report());`;
   }
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(man));
   fs.writeFileSync(path.join(dir, '_locales', 'zh_CN', 'messages.json'), JSON.stringify({ n: { message: name }, d: { message: '测试用的扩展' } }));
@@ -238,6 +251,9 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20 && !toDM.length; i++) await sleep(250);
     const d = toDM[0] || {};
     check(d.urls && /\/files\/setup\.zip$/.test(d.urls[0]) && d.h['x-idw'] === '1' && /127\.0\.0\.1/.test(d.referrer || ''), `网页里点下载链接：交给 DM 下载（${d.urls ? d.urls[0].split('/').pop() : '没收到'}，带上来源页）`);
+    let dmToast = '';
+    for (let i = 0; i < 12 && !/已交给 DM 下载/.test(dmToast); i++) { await sleep(250); dmToast = await js(`document.getElementById('toast').textContent`); }
+    check(/已交给 DM 下载：setup\.zip/.test(dmToast), `交给 DM 后有提示：${dmToast}`);
 
     // 11. 检测到的视频：在 DM-player 里播放（切到播放器标签页）
     await js(`(() => { const t = [...document.querySelectorAll('.tab')]; })()`);
@@ -403,6 +419,38 @@ app.whenReady().then(async () => {
     const rich = await js(`document.querySelector('.page.active webview').executeJavaScript("({ reply: document.documentElement.dataset.markBReply, track: document.documentElement.dataset.track, i1: document.getElementById('i1').naturalWidth, i2: document.getElementById('i2').naturalWidth })")`);
     check(rich.reply === 'pong:function', `扩展后台用了 DM-player 没有的接口（右键菜单、角标、定时器）也照常运行，能和网页通信（${rich.reply}）`);
     check(!rich.track && rich.i1 === 0 && rich.i2 === 1, `扩展的拦截规则生效：拦掉脚本和图片，放行规则也生效（${JSON.stringify(rich)}）`);
+    // 扩展用 DM-player 原来没有的功能：cookies、下载、离屏页面、用户脚本、隐私设置、右键菜单
+    const wvExt = require('electron').webContents.getAllWebContents().find((w) => w.getType() === 'webview' && /\/ext-page/.test(w.getURL()));
+    let rep = {};
+    for (let i = 0; i < 20; i++) {
+      await wvExt.executeJavaScript("document.dispatchEvent(new Event('dm-report'))").catch(() => {});
+      await sleep(400);
+      try { rep = JSON.parse(await wvExt.executeJavaScript('document.documentElement.dataset.report || "{}"')); } catch (_) { rep = {}; }
+      if (rep.ready) break;
+    }
+    const ck = await require('electron').session.fromPartition('persist:browser').cookies.get({ name: 'dmc' });
+    check(rep.cookie === '42' && ck.length === 1, `扩展读写 cookie（cookies）：写进浏览器、读回来是 ${rep.cookie}`);
+    const dlFile = path.join(dlDir, 'ext-export.txt');
+    check(typeof rep.dl === 'number' && fs.existsSync(dlFile) && fs.readFileSync(dlFile, 'utf8') === 'hello', `扩展导出文件（downloads）：保存到 ${dlFile}`);
+    check(rep.off === true, `扩展的离屏页面（offscreen）：创建成功（${rep.off}）`);
+    check(rep.priv === 'controllable_by_this_extension', `扩展读隐私设置（privacy）：不出错（${rep.priv}）`);
+    await js(`navigate('http://127.0.0.1:${site.address().port}/ext-page?2', active)`);
+    await sleep(2500);
+    const us = await require('electron').webContents.getAllWebContents().find((w) => w.getType() === 'webview' && /\/ext-page/.test(w.getURL())).executeJavaScript('document.documentElement.dataset.us');
+    check(rep.us === 1 && us === '1', `扩展注册的用户脚本（userScripts）：在网页里运行了（${us}）`);
+    const bridgeMod = require('../player/ext-bridge');
+    const wv2 = require('electron').webContents.getAllWebContents().find((w) => w.getType() === 'webview' && /\/ext-page/.test(w.getURL()));
+    const items = bridgeMod.menuItems(wv2, { selectionText: '你好世界', mediaType: 'none' });
+    const mi = items.find((x) => /翻译“你好世界”/.test(x.label));
+    if (mi) mi.click();
+    let rep2 = {};
+    for (let i = 0; i < 15 && rep2.menu !== '你好世界'; i++) {
+      await sleep(400);
+      await wv2.executeJavaScript("document.dispatchEvent(new Event('dm-report'))").catch(() => {});
+      await sleep(300);
+      try { rep2 = JSON.parse(await wv2.executeJavaScript('document.documentElement.dataset.report || "{}"')); } catch (_) { /* ignore */ }
+    }
+    check(!!mi && rep2.menu === '你好世界', `扩展的右键菜单（contextMenus）：选中文字右键出现“${mi && mi.label}”，点了以后扩展收到选中的文字（${rep2.menu}）`);
     const extInfo = (await js('window.dmp.extList()')).find((x) => x.name === '应用店扩展');
     check(extInfo && extInfo.rules === 3 && !extInfo.unsupported.length, `扩展页显示“已启用它的 ${extInfo && extInfo.rules} 条拦截规则”，不再提示用不了`);
     await js(`document.getElementById('btnExt').click()`);
@@ -471,14 +519,27 @@ app.whenReady().then(async () => {
     await sleep(300);
     check((await js('bookmarks().length')) === bmAfter.length, '再导入一次：已经有的书签不重复');
 
-    // 19. 设置里检查更新：发现新版本，下载安装包
+    // 19. 播放器主页面右上角“关于”：版本、检查更新；设置里不再有关于
     await js(`openSpecial('dm://settings')`);
     await sleep(400);
-    await js(`document.querySelector('.page.active [data-act=update]').click()`);
-    const t0u = Date.now();
-    for (let i = 0; i < 40 && !(await js(`!!document.getElementById('updBox') && !document.getElementById('updBox').hidden && /9\\.9\\.9/.test(document.querySelector('#updBox h3')?.textContent || '')`)); i++) await sleep(250);
+    check(!(await js(`!!document.querySelector('.page.active [data-act=update]')`)), '设置里不再有“关于 / 检查更新”');
+    await js(`activate(tabs[0])`);
+    await sleep(300);
+    const wa = await js(`(() => { const b = document.getElementById('wAbout'); const r = b.getBoundingClientRect(); return { show: r.width > 0 && getComputedStyle(document.getElementById('welcome')).display !== 'none', text: b.textContent.trim() }; })()`);
+    await js(`document.getElementById('wAbout').click()`);
+    await sleep(400);
+    const ab = await js(`({ title: document.querySelector('#updBox h3')?.textContent, ver: document.querySelector('#updBox .ver-pill')?.textContent })`);
+    check(wa.text === '关于' && ab.title === 'DM-player' && /^v\d/.test(ab.ver || ''), `播放器主页面右上角“关于”：打开后显示 ${ab.title} ${ab.ver}`);
+    await shot('p-about.png');
+    await js(`document.querySelector('#updBox [data-a=log]').click()`);
+    await sleep(800);
+    const logF = path.join(require('electron').app.getPath('downloads'), 'DM-player日志.txt');
+    const logT = fs.existsSync(logF) ? fs.readFileSync(logF, 'utf8') : '';
+    check(/DM-player 启动：v/.test(logT) && /安装扩展 /.test(logT) && /== 扩展程序 ==/.test(logT), `关于 → 导出日志：保存到 ${logF}（含启动、安装扩展、扩展列表）`);
+    await js(`document.querySelector('#updBox [data-a=update]').click()`);
+    for (let i = 0; i < 40 && !(await js(`/9\\.9\\.9/.test(document.querySelector('#updBox h3')?.textContent || '')`)); i++) await sleep(250);
     const up = await js(`({ show: !!document.getElementById('updBox') && !document.getElementById('updBox').hidden, title: document.querySelector('#updBox h3')?.textContent, notes: document.querySelectorAll('#updBox li').length })`);
-    check(up.show && /9\.9\.9/.test(up.title) && up.notes === 2, `设置 → 检查更新：发现“${up.title}”，显示 ${up.notes} 条更新内容`);
+    check(up.show && /9\.9\.9/.test(up.title) && up.notes === 2, `关于 → 检查更新：发现“${up.title}”，显示 ${up.notes} 条更新内容`);
     await shot('b-update.png');
     await js(`document.querySelector('#updBox [data-a=go]').click()`);
     let ut = '';

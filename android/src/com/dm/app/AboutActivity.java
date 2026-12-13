@@ -26,22 +26,16 @@ public final class AboutActivity extends Activity {
         sv.addView(box);
         page.addView(sv, Ui.lp(-1, 0, 1));
 
-        // 软件图标、名字、版本
-        LinearLayout head = Ui.col(this);
-        head.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        head.setPadding(0, Ui.dp(this, 22), 0, Ui.dp(this, 8));
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
-        head.addView(logo, Ui.lp(Ui.dp(this, 72), Ui.dp(this, 72)));
-        head.addView(Ui.text(this, "Download Manager（DM）", 18, Ui.TEXT, true), Ui.margins(Ui.lp(-2, -2), this, 0, 10, 0, 0));
-        head.addView(Ui.text(this, "多线程下载 · 浏览器 · 播放器", 13, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), this, 0, 4, 0, 0));
-        TextView ver = Ui.text(this, "安卓版 v" + BuildInfo.VERSION, 12, Ui.ACCENT, true);
-        ver.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
-        ver.setBackground(Ui.round((Ui.ACCENT & 0x00FFFFFF) | 0x1A000000, Ui.dp(this, 20)));
-        head.addView(ver, Ui.margins(Ui.lp(-2, -2), this, 0, 10, 0, 0));
-        box.addView(head, Ui.lp(-1, -2));
+        // 和 DM-player 一样：第一组“关于 DM”，版本 + 检查更新
+        LinearLayout card = section(box, "关于 DM");
+        TextView verText = Ui.text(this, "v" + BuildInfo.VERSION, 14, Ui.TEXT, false);
+        row(card, "版本", "Download Manager（DM）：多线程下载 + 浏览器 + 播放器。开发者 serven918", verText, 0, null).setBackground(null);
+        TextView upState = Ui.text(this, "打开软件时会自动检查，也可以点右边立即检查", 12, Ui.MUTED, false);
+        Button upBtn = Ui.button(this, "检查更新", true);
+        upBtn.setOnClickListener(v -> Actions.checkUpdate(this, upState));
+        rowView(card, "检查更新", upState, upBtn);
 
-        LinearLayout card = section(box, "主题与外观");
+        card = section(box, "主题与外观");
         String[][] themes = {{"classic", "经典", "蓝色顶栏、白色卡片"}, {"soft", "清新", "灰绿底色、大圆角卡片、悬浮底栏"}};
         LinearLayout pick = Ui.row(this);
         for (String[] t : themes) {
@@ -81,10 +75,7 @@ public final class AboutActivity extends Activity {
         }
         card.addView(pick, Ui.lp(-1, -2));
 
-        card = section(box, "版本与帮助");
-        TextView upState = Ui.text(this, "当前 v" + BuildInfo.VERSION, 13, Ui.MUTED, false);
-        View up = row(card, "检查更新", null, upState, 0, null);
-        up.setOnClickListener(v -> Actions.checkUpdate(this, upState));
+        card = section(box, "帮助");
         row(card, "版本更新内容", "每个版本改了什么", null, 0, help("help.html", "版本更新内容", "changelog"));
         row(card, "使用说明", "下载、浏览器、播放器怎么用", null, 0, help("help.html", "使用说明", null));
 
@@ -146,6 +137,22 @@ public final class AboutActivity extends Activity {
         };
     }
 
+    /** 一行：标题，下面是会变的说明文字（例如检查更新的结果），右边是按钮 */
+    private void rowView(LinearLayout box, String title, TextView sub, View right) {
+        View line = new View(this);
+        line.setBackgroundColor(Ui.LINE);
+        box.addView(line, Ui.margins(Ui.lp(-1, 1), this, 4, 0, 4, 0));
+        LinearLayout row = Ui.row(this);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10));
+        LinearLayout txt = Ui.col(this);
+        txt.addView(Ui.text(this, title, 15, Ui.TEXT, false));
+        txt.addView(sub, Ui.margins(Ui.lp(-2, -2), this, 0, 3, 0, 0));
+        row.addView(txt, Ui.lp(0, -2, 1));
+        row.addView(right, Ui.margins(Ui.lp(-2, Ui.dp(this, 40)), this, 10, 0, 0, 0));
+        box.addView(row, Ui.lp(-1, -2));
+    }
+
     /** 一行：标题、可选的小字说明、右边的内容（默认是 ›）；同一组里的行之间有分隔线 */
     private View row(LinearLayout box, String title, String sub, View right, int color, View.OnClickListener click) {
         if (box.getChildCount() > 0) {
@@ -161,8 +168,7 @@ public final class AboutActivity extends Activity {
         if (sub != null) txt.addView(Ui.text(this, sub, 12, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), this, 0, 3, 0, 0));
         row.addView(txt, Ui.lp(0, -2, 1));
         if (right != null) row.addView(right, Ui.margins(Ui.lp(-2, -2), this, 8, 0, 6, 0));
-        row.addView(Ui.text(this, "›", 18, Ui.MUTED, false));
-        if (click != null) row.setOnClickListener(click);
+        if (click != null) { row.addView(Ui.text(this, "›", 18, Ui.MUTED, false)); row.setOnClickListener(click); }
         box.addView(row, Ui.lp(-1, -2));
         return row;
     }

@@ -1,14 +1,35 @@
 'use strict';
 // DM-player 自己的下载：网页里的视频、音频（普通文件和 m3u8 视频流），以及下载新版安装包
-const { net } = require('electron');
+const { net, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-/** 用浏览器的网络（系统代理、证书）发请求。onData 有值时边下边交出数据，否则返回整个内容 */
-function request(ses, url, headers, onData, signal) {
+/**
+ * DM-player 自己发请求用的独立网络通道（不装扩展）。
+ * 浏览器会话里装了申请 webRequest 权限的扩展（油小猴、AdGuard 等）后，Electron 从程序里发到这个会话的请求会全部失败（net::ERR_FAILED），
+ * 所以检查更新、下载视频都走这个通道，需要登录信息时把浏览器里的 cookie 带上。
+ */
+let plainSes = null;
+function plain() {
+  if (!plainSes) plainSes = session.fromPartition('dmp-net'); // 不以 persist: 开头：只在内存里，不留数据
+  return plainSes;
+}
+async function withBrowserCookies(ses, url, headers) {
+  const h = Object.assign({}, headers || {});
+  const has = (k) => Object.keys(h).some((x) => x.toLowerCase() === k && h[x]);
+  if (ses && !has('cookie')) {
+    try { const c = (await ses.cookies.get({ url })).map((x) => `${x.name}=${x.value}`).join('; '); if (c) h.Cookie = c; } catch (_) { /* ignore */ }
+  }
+  if (ses && !has('user-agent')) { try { h['User-Agent'] = ses.getUserAgent(); } catch (_) { /* ignore */ } }
+  return h;
+}
+
+/** 发请求（系统代理、证书和浏览器一样）。onData 有值时边下边交出数据，否则返回整个内容 */
+async function request(ses, url, headers, onData, signal) {
+  headers = await withBrowserCookies(ses, url, headers);
   return new Promise((resolve, reject) => {
-    const req = net.request({ url, session: ses, redirect: 'follow', useSessionCookies: true });
+    const req = net.request({ url, session: plain(), redirect: 'follow' });
     for (const [k, v] of Object.entries(headers || {})) if (v) { try { req.setHeader(k, v); } catch (_) { /* 有些头不让改 */ } }
     const abort = () => { try { req.abort(); } catch (_) { /* ignore */ } reject(new Error('已取消')); };
     if (signal) { if (signal.aborted) return abort(); signal.addEventListener('abort', abort, { once: true }); }

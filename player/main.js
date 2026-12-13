@@ -8,6 +8,8 @@ const { pathToFileURL, fileURLToPath } = require('url');
 const adblock = require('./adblock');
 const mdl = require('./media-dl');
 const exts = require('./extensions');
+const extBridge = require('./ext-bridge');
+const log = require('./logger');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
 
@@ -193,10 +195,12 @@ function setupBrowserSession() {
       item.setSaveDialogOptions({ title: '保存文件', defaultPath: path.join(app.getPath('downloads'), item.getFilename()) });
       return;
     }
+    // 取消之前先记下文件名：取消后下载项就失效了，再读会出错（以前因此提示不显示，DM 没开时也没改用自己下载）
+    const fname = item.getFilename();
     e.preventDefault();
     const referer = wc ? wc.getURL() : '';
-    sendToDM({ url, filename: item.getFilename(), referer, ses }).then((ok) => {
-      if (win) win.webContents.send('toast', ok ? `已交给 DM 下载：${item.getFilename()}` : 'DM 没有打开，改用 DM-player 自己下载');
+    sendToDM({ url, filename: fname, referer, ses }).then((ok) => {
+      if (win) win.webContents.send('toast', ok ? `已交给 DM 下载：${fname}` : 'DM 没有打开，改用 DM-player 自己下载');
       if (!ok && wc) { selfDownload.add(url); wc.downloadURL(url); }
     });
   });
@@ -220,13 +224,14 @@ async function sendToDM({ url, filename, referer, ses, kind }) {
   let cookies = '';
   try { cookies = (await (ses || session.fromPartition(PARTITION)).cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
   const body = { urls: [url], filename: filename || '', referrer: referer || '', cookies, userAgent: session.fromPartition(PARTITION).getUserAgent(), kind: kind || '', source: kind ? 'video' : 'browser' };
-  if (await postToDM(body)) return true;
+  if (await postToDM(body)) { log.w('交给 DM 下载', log.host(url), filename || ''); return true; }
   // DM 没在运行：先唤起（不弹窗口），最多等 15 秒
-  if (!(await launchDM(false))) return false;
+  if (!(await launchDM(false))) { log.w('交给 DM 失败：打不开 DM', log.host(url)); return false; }
   for (let i = 0; i < 30; i++) {
     await new Promise((r) => setTimeout(r, 500));
-    if (await postToDM(body)) return true;
+    if (await postToDM(body)) { log.w('交给 DM 下载（先打开了 DM）', log.host(url), filename || ''); return true; }
   }
+  log.w('交给 DM 失败：DM 打开后 15 秒内没有响应', log.host(url));
   return false;
 }
 
@@ -358,10 +363,12 @@ ipcMain.handle('media-download', async (_e, o) => {
   job.onProgress = (p) => send({ state: 'running', ...p });
   mediaJobs.set(id, { ctrl });
   send({ state: 'running', done: 0 });
+  log.w('DM-player 自己下载', log.host(job.url), job.name, job.isHls ? '(视频流)' : '');
   mdl.download(ses, job).then((file) => {
     mediaJobs.get(id).file = file;
+    log.w('下载完成', path.basename(file));
     send({ state: 'done', file, name: path.basename(file) });
-  }).catch((e) => send({ state: ctrl.signal.aborted ? 'canceled' : 'error', error: e.message }));
+  }).catch((e) => { if (!ctrl.signal.aborted) log.w('下载出错', log.host(job.url), e.message); send({ state: ctrl.signal.aborted ? 'canceled' : 'error', error: e.message }); });
   return id;
 });
 ipcMain.handle('media-cancel', (_e, id) => { const j = mediaJobs.get(id); if (j) j.ctrl.abort(); });
@@ -379,6 +386,8 @@ ipcMain.handle('default-dl-dir', () => path.join(app.getPath('downloads'), 'DM-p
 
 // ---------- 扩展程序（chrome://extensions） ----------
 ipcMain.handle('ext-list', () => exts.info());
+// 点了没有弹出窗口的扩展图标：打开它的侧边栏（有的话），并通知扩展
+ipcMain.handle('ext-action', (_e, id, wcId) => extBridge.actionClicked(id, wcId));
 ipcMain.handle('ext-enable', (_e, key, on) => exts.setEnabled(key, on));
 ipcMain.handle('ext-remove', (_e, key) => exts.remove(key));
 ipcMain.handle('ext-scan', () => exts.scanBrowsers());
@@ -417,7 +426,11 @@ async function checkUpdate() {
     return { ok: false, current, error: /HTTP 404/.test(e.message) ? 'GitHub 上找不到更新信息' : '连接 GitHub 失败：' + e.message };
   }
 }
-ipcMain.handle('check-update', () => checkUpdate());
+ipcMain.handle('check-update', async () => {
+  const r = await checkUpdate();
+  log.w('检查更新：', r.ok ? (r.newer ? '有新版本 v' + r.latest : '已是最新') : '失败 ' + r.error);
+  return r;
+});
 let updating = null;
 ipcMain.handle('install-update', async (_e, info) => {
   if (updating) return { ok: false, error: '正在下载新版本' };
@@ -446,6 +459,7 @@ app.on('web-contents-created', (_e, wc) => {
   });
   wc.on('did-start-navigation', (_ev, _u, inPage, isMain) => { if (isMain && !inPage) blockedCount.set(wc.id, 0); });
   wc.on('dom-ready', () => {
+    extBridge.injectUserScripts(wc); // 扩展注册的用户脚本（例如 AdGuard 的去广告脚本）
     const host = (() => { try { return new URL(wc.getURL()).hostname; } catch (_) { return ''; } })();
     if (settings.adblock && !adAllowed(host)) {
       wc.insertCSS(adblock.CSS).catch(() => {});
@@ -500,6 +514,9 @@ app.on('web-contents-created', (_e, wc) => {
     if (p.isEditable) {
       t.push({ label: '撤销', role: 'undo' }, { label: '剪切', role: 'cut' }, { label: '复制', role: 'copy' }, { label: '粘贴', role: 'paste' }, { label: '全选', role: 'selectAll' }, { type: 'separator' });
     }
+    // 扩展加的右键菜单（例如“翻译这段文字”）
+    const extItems = extBridge.menuItems(wc, p);
+    if (extItems.length) t.push(...extItems, { type: 'separator' });
     t.push({ label: '后退', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() });
     t.push({ label: '前进', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() });
     t.push({ label: '重新加载', click: () => wc.reload() });
@@ -598,6 +615,13 @@ ipcMain.handle('set-play-headers', (_e, url, headers) => { playHeaders.set(url, 
 ipcMain.handle('always-on-top', (_e, on) => { win.setAlwaysOnTop(!!on, 'floating'); return win.isAlwaysOnTop(); });
 ipcMain.handle('toggle-fullscreen', (_e, on) => { win.setFullScreen(on == null ? !win.isFullScreen() : !!on); return win.isFullScreen(); });
 ipcMain.handle('version', () => app.getVersion());
+// 导出日志：存到“下载”文件夹并打开所在位置
+ipcMain.handle('export-log', () => {
+  const ex = exts.info().map((x) => `${x.name} v${x.version} ${x.enabled ? '开' : '关'}${x.error ? ' 加载失败：' + x.error : ''}${x.rules ? ' 拦截规则 ' + x.rules + ' 条' : ''}`).join('\n');
+  const f = log.exportTo(app.getPath('downloads'), '== 扩展程序 ==\n' + (ex || '（没有）'));
+  if (!process.env.DMP_TEST) shell.showItemInFolder(f);
+  return f;
+});
 ipcMain.handle('clear-browser-data', async (_e, what) => {
   const ses = session.fromPartition(PARTITION);
   if (what === 'cache') await ses.clearCache();
@@ -649,13 +673,21 @@ app.on('second-instance', (_e, argv) => {
 app.on('open-file', (e, f) => { e.preventDefault(); if (win) win.webContents.send('open-files', [f]); else pendingFiles.push(f); });
 
 app.whenReady().then(() => {
+  log.init(app, 'DM-player');
   Menu.setApplicationMenu(null);
   pendingFiles.push(...filesFromArgs(process.argv));
   registerFileProtocol();
   setupBrowserSession();
   setupPlayHeaders();
   // 先加载扩展程序，再打开窗口（网页打开时扩展已经就绪）
-  exts.init(session.fromPartition(PARTITION)).catch((e) => console.error('加载扩展失败', e)).finally(() => createWindow());
+  // 扩展功能通道（cookies、下载、通知、右键菜单、侧边栏等）要在加载扩展之前开好
+  const bses = session.fromPartition(PARTITION);
+  extBridge.start(bses, {
+    getWin: () => win,
+    extName: (id) => { const x = exts.info().find((e) => e.id === id); return x ? x.name : '扩展'; },
+    downloadDir: () => settings.downloadDir || path.join(app.getPath('downloads'), 'DM-player'),
+  }).then((b) => require('./ext-compat').setBridge(b)).catch((e) => console.error('扩展功能通道打不开', e))
+    .then(() => exts.init(bses)).catch((e) => console.error('加载扩展失败', e)).finally(() => createWindow());
 });
 app.on('window-all-closed', () => app.quit());
 

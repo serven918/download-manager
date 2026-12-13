@@ -575,11 +575,7 @@ function renderSettings(el) {
     ${row('清除浏览数据', 'Cookie、缓存、历史记录', '<button class="btn" data-act="clear">清除…</button>')}
     ${row('不屏蔽广告的网站', (settings.adAllow || []).join('、') || '没有', '<button class="btn" data-act="allow">管理…</button>')}
   </div>
-  <div class="set-group"><h3>关于 DM-player</h3>
-    ${row('版本', 'DM-player 是 DM（Download Manager）的姊妹软件：视频播放器 + 浏览器。开发者 serven918', '<span class="ver"></span>')}
-    ${row('检查更新', '<span class="updmsg">打开软件时会自动检查，也可以点右边立即检查</span>', '<button class="btn primary" data-act="update">检查更新</button>')}
-  </div></div>`;
-  window.dmp.version().then((v) => { $('.ver', el).textContent = 'v' + v; });
+  <p class="muted" style="text-align:center;margin:18px 0 0;font-size:12px">版本和检查更新在播放器主页面右上角的“关于”里</p></div>`;
   $$('[data-k]', el).forEach((i) => {
     i.onchange = () => {
       const k = i.dataset.k;
@@ -595,17 +591,6 @@ function renderSettings(el) {
   const showDir = async () => { $('.dldir', el).textContent = settings.downloadDir || await window.dmp.defaultDlDir(); };
   showDir();
   $('[data-act=dldir]', el).onclick = async () => { const d = await window.dmp.pickDir(); if (d) { saveSettings({ downloadDir: d }); showDir(); } };
-  $('[data-act=update]', el).onclick = async (e) => {
-    const btn = e.currentTarget, msg = $('.updmsg', el);
-    btn.disabled = true; btn.textContent = '正在检查…';
-    const r = await window.dmp.checkUpdate();
-    btn.disabled = false; btn.textContent = '检查更新';
-    if (!r.ok) { msg.textContent = r.error; msg.style.color = 'var(--err)'; return; }
-    msg.style.color = '';
-    if (!r.newer) { msg.textContent = `已是最新版本（v${r.current}）`; toast('已是最新版本'); return; }
-    msg.textContent = `发现新版本 v${r.latest}`;
-    showUpdate(r, false);
-  };
   $('[data-act=allow]', el).onclick = async () => {
     const r = await ask('不屏蔽广告的网站', [{ key: 'list', label: '每个网站之间用逗号分开，例如 example.com', value: (settings.adAllow || []).join(', ') }], '保存');
     if (r) { saveSettings({ adAllow: r.list.split(/[,，\s]+/).filter(Boolean) }); render(active); }

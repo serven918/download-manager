@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('dmp', {
   extLoadUnpacked: call('ext-load-unpacked'),
   extInstallCrx: call('ext-install-crx'),
   extPopup: call('ext-popup'),
+  extAction: call('ext-action'),
+  exportLog: call('export-log'),
   onExtChanged: on('ext-changed'),
   mediaDownload: call('media-download'),
   mediaCancel: call('media-cancel'),

@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('idw', {
   chooseDir: invoke('dialog:chooseDir'),
   copy: invoke('clipboard:write'),
   version: invoke('app:version'),
+  exportLog: invoke('app:exportLog'),
   newTask: invoke('app:newTask'),
   fitWindow: (h) => ipcRenderer.send('win:fit', h),
   help: invoke('app:help'),

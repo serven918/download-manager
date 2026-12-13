@@ -227,6 +227,7 @@ class Manager extends EventEmitter {
 
   async remove(ids, deleteFiles = false) {
     ids = [].concat(ids);
+    this.emit('log', `删除任务 ${ids.join(',')} 同时删文件=${!!deleteFiles}`);
     await this.pause(ids);
     for (const id of ids) {
       const t = this.find(id);
@@ -373,8 +374,10 @@ class Manager extends EventEmitter {
     });
     this.active.set(task.id, d);
     this.lastSample.set(task.id, { bytes: task.downloaded, time: Date.now() });
+    this.emit('log', `开始下载 [${task.id}] ${task.filename} 类型=${task.kind} 已下=${task.downloaded} 大小=${task.size}`, task);
     d.run()
       .then((result) => {
+        this.emit('log', `下载结束 [${task.id}] ${task.filename} 结果=${result}`, task);
         if (result === 'done') {
           task.state = 'done';
           task.completedAt = Date.now();
@@ -395,6 +398,7 @@ class Manager extends EventEmitter {
         }
         task.state = 'error';
         task.error = friendlyError(e);
+        this.emit('log', `下载出错 [${task.id}] ${task.filename}：${task.error}（${e && (e.code || e.message)}）`, task);
       })
       .finally(() => {
         delete task._pauseTo;

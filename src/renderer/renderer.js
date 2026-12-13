@@ -758,6 +758,9 @@ api.shutdownGet().then(renderShutdown);
 
 // —— 检查更新 ——
 let updInfo = null;
+document.getElementById('btnExportLog').onclick = async () => {
+  try { const f = await api.exportLog(); toast('日志已保存到：' + f); } catch (e) { toast('导出日志失败：' + e.message); }
+};
 document.getElementById('btnCheckUpdate').onclick = async () => {
   const st = document.getElementById('updStatus');
   const btn = document.getElementById('btnCheckUpdate');

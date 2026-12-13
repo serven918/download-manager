@@ -6,12 +6,15 @@ const fs = require('fs');
 const path = require('path');
 
 // ---------- 1) 补接口 ----------
-const SHIM = String.raw`/* DM-player：补上 DM-player 没有的扩展接口 */
+const SHIM = String.raw`/* DM-player：补上 DM-player 没有的扩展接口（cookies、下载、通知、右键菜单、侧边栏、离屏页面、用户脚本等），由 DM-player 执行 */
 (function () {
+  var B = __DMB__;
   var g = typeof globalThis !== 'undefined' ? globalThis : self;
   var c = g.chrome;
   if (!c || c.__dmCompat) return;
   try { Object.defineProperty(c, '__dmCompat', { value: true }); } catch (e) { return; }
+  var EXT = c.runtime && c.runtime.id;
+  var isBg = typeof ServiceWorkerGlobalScope !== 'undefined' && g instanceof ServiceWorkerGlobalScope;
   function ev() {
     var ls = [];
     return {
@@ -29,37 +32,117 @@ const SHIM = String.raw`/* DM-player：补上 DM-player 没有的扩展接口 */
   }
   var DEF = {
     getAll: [], query: [], getDynamicRules: [], getSessionRules: [], getMatchedRules: { rulesMatchedInfo: [] },
-    getAvailableStaticRuleCount: 300000, isRegexSupported: { isSupported: true }, getDisabledRuleIds: [],
+    getAvailableStaticRuleCount: 300000, isRegexSupported: { isSupported: true }, getDisabledRuleIds: [], getEnabledRulesets: [],
     contains: true, request: true, getContexts: [], getBadgeText: '', getTitle: '', getPopup: '', isEnabled: true,
     getUserSettings: { isOnToolbar: true }, hasDocument: false, getPermissionLevel: 'granted',
+    get: { value: false, levelOfControl: 'controllable_by_this_extension' },
   };
-  function ns(name, extra) {
+  var enumProxy = new Proxy({}, { get: function (_, e) { return typeof e === 'string' ? e.toLowerCase() : undefined; } });
+  // 没有专门实现的接口：调用不出错（返回空结果），属性、事件、常量都能访问
+  function make(target, name) {
     var cache = {};
-    return new Proxy(extra || {}, {
+    return new Proxy(target, {
       get: function (t, k) {
-        if (k in t) return t[k];
         if (typeof k !== 'string' || k === 'then') return undefined;
+        if (Object.prototype.hasOwnProperty.call(t, k) && typeof t !== 'function') return t[k];
         if (cache[k]) return cache[k];
         var v;
-        if (/^on[A-Z]/.test(k)) v = ev();
+        if (/^on[A-Z]/.test(k)) v = evFor(name, k);
         else if (/^[A-Z0-9_]+$/.test(k)) v = 100000;
-        else if (/^[A-Z]/.test(k)) v = new Proxy({}, { get: function (_, e) { return typeof e === 'string' ? e.toLowerCase() : undefined; } });
-        else v = function () { return done(arguments, DEF.hasOwnProperty(k) ? DEF[k] : undefined); };
+        else if (/^[A-Z]/.test(k)) v = enumProxy;
+        else v = make(function () { return done(arguments, DEF.hasOwnProperty(k) ? DEF[k] : undefined); }, k);
         cache[k] = v;
         return v;
       },
-      set: function (t, k, v) { t[k] = v; return true; },
+      set: function (t, k, v) { cache[k] = v; return true; },
     });
   }
-  function put(obj, k, v) {
-    try { obj[k] = v; } catch (e) { /* ignore */ }
-    if (obj[k] !== v) { try { Object.defineProperty(obj, k, { value: v, configurable: true, writable: true }); } catch (e) { /* ignore */ } }
+  // ---- 和 DM-player 通信 ----
+  function call(api, method, args) {
+    if (!B || !EXT) return Promise.resolve(undefined);
+    return fetch('http://127.0.0.1:' + B.port + '/call', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DM-Token': B.token }, body: JSON.stringify({ ext: EXT, api: api, method: method, args: args }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.error) throw new Error(j.error); return j ? j.result : undefined; });
   }
-  // 右键菜单：create 要同步返回编号
+  function bridged(api, method, prep) {
+    return function () {
+      var args = [].slice.call(arguments);
+      var cb = args.length && typeof args[args.length - 1] === 'function' ? args.pop() : null;
+      var p = Promise.resolve(prep ? prep(args) : args).then(function (a) { return call(api, method, a); });
+      if (cb) { p.then(function (v) { cb(v); }, function (e) { console.warn('[DM-player]', api + '.' + method, e.message); cb(); }); return undefined; }
+      return p;
+    };
+  }
+  var evs = {};
+  function evFor(api, name) { var k = api + '.' + name; return evs[k] || (evs[k] = ev()); }
+  var menuClicks = {};
+  if (isBg && B && EXT) {
+    (function poll() {
+      fetch('http://127.0.0.1:' + B.port + '/events?ext=' + EXT + '&token=' + B.token)
+        .then(function (r) { return r.json(); })
+        .then(function (list) {
+          (list || []).forEach(function (e) {
+            var api = e.api === 'menus' ? 'contextMenus' : e.api;
+            [api, api === 'contextMenus' ? 'menus' : api === 'action' ? 'browserAction' : ''].forEach(function (a) { var x = evs[a + '.' + e.event]; if (a && x) x._fire.apply(null, e.args || []); });
+            if (api === 'contextMenus' && e.event === 'onClicked' && e.args && e.args[0]) { var f = menuClicks[e.args[0].menuItemId]; if (f) { try { f.apply(null, e.args); } catch (er) { console.error(er); } } }
+          });
+          poll();
+        }, function () { setTimeout(poll, 3000); });
+    })();
+  }
+  function api(name, methods) {
+    var o = {};
+    Object.keys(methods).forEach(function (k) { o[k] = methods[k]; });
+    return make(o, name);
+  }
+  function fill(name, methods) {
+    if (c[name]) return;
+    var v = api(name, methods);
+    try { c[name] = v; } catch (e) { /* ignore */ }
+    if (c[name] !== v) { try { Object.defineProperty(c, name, { value: v, configurable: true, writable: true }); } catch (e) { /* ignore */ } }
+  }
+  // 右键菜单：create 同步返回编号，菜单显示在网页右键里
   var menuId = 0;
-  var menus = { create: function (p) { var a = arguments; var id = p && p.id != null ? p.id : ++menuId; var cb = typeof a[a.length - 1] === 'function' ? a[a.length - 1] : null; if (cb) setTimeout(cb, 0); return id; } };
+  var menus = {
+    create: function (p, cb) {
+      p = Object.assign({}, p || {});
+      if (p.id == null) p.id = 'dm' + (++menuId);
+      if (typeof p.onclick === 'function') { menuClicks[p.id] = p.onclick; delete p.onclick; }
+      call('contextMenus', 'create', [p]).then(function () { if (typeof cb === 'function') cb(); }, function () { if (typeof cb === 'function') cb(); });
+      return p.id;
+    },
+    update: bridged('contextMenus', 'update', function (a) { if (a[1] && typeof a[1].onclick === 'function') { menuClicks[a[0]] = a[1].onclick; a[1] = Object.assign({}, a[1]); delete a[1].onclick; } return a; }),
+    remove: bridged('contextMenus', 'remove'),
+    removeAll: bridged('contextMenus', 'removeAll'),
+  };
+  fill('contextMenus', menus);
+  fill('menus', menus);
+  fill('cookies', { get: bridged('cookies', 'get'), getAll: bridged('cookies', 'getAll'), set: bridged('cookies', 'set'), remove: bridged('cookies', 'remove'), getAllCookieStores: bridged('cookies', 'getAllCookieStores') });
+  // 下载：扩展自己生成的文件（blob:）先转成 data: 再交给 DM-player
+  function toData(u) {
+    return fetch(u).then(function (r) { return r.blob(); }).then(function (b) {
+      return b.arrayBuffer().then(function (buf) {
+        var bytes = new Uint8Array(buf), bin = '';
+        for (var i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+        return 'data:' + (b.type || 'application/octet-stream') + ';base64,' + btoa(bin);
+      });
+    });
+  }
+  fill('downloads', {
+    download: bridged('downloads', 'download', function (a) {
+      var o = Object.assign({}, a[0] || {});
+      if (/^blob:/.test(o.url || '')) return toData(o.url).then(function (d) { o.url = d; return [o]; });
+      return [o];
+    }),
+    search: bridged('downloads', 'search'), erase: bridged('downloads', 'erase'),
+  });
+  fill('notifications', { create: bridged('notifications', 'create'), clear: bridged('notifications', 'clear'), getAll: bridged('notifications', 'getAll') });
+  fill('offscreen', { createDocument: bridged('offscreen', 'createDocument'), closeDocument: bridged('offscreen', 'closeDocument'), hasDocument: bridged('offscreen', 'hasDocument') });
+  fill('sidePanel', { setOptions: bridged('sidePanel', 'setOptions'), getOptions: bridged('sidePanel', 'getOptions'), setPanelBehavior: bridged('sidePanel', 'setPanelBehavior'), getPanelBehavior: bridged('sidePanel', 'getPanelBehavior'), open: bridged('sidePanel', 'open') });
+  fill('userScripts', { register: bridged('userScripts', 'register'), update: bridged('userScripts', 'update'), unregister: bridged('userScripts', 'unregister'), getScripts: bridged('userScripts', 'getScripts'),
+    configureWorld: bridged('userScripts', 'configureWorld'), resetWorldConfiguration: bridged('userScripts', 'resetWorldConfiguration'), getWorldConfigurations: bridged('userScripts', 'getWorldConfigurations') });
   // 定时器（alarms）：用普通定时器实现
-  var alarmEv = ev(), alarms = {};
+  var alarmEv = evFor('alarms', 'onAlarm'), alarms = {};
   var alarmApi = {
     onAlarm: alarmEv,
     create: function (name, info) {
@@ -81,26 +164,28 @@ const SHIM = String.raw`/* DM-player：补上 DM-player 没有的扩展接口 */
     clear: function (name) { name = typeof name === 'string' ? name : ''; var a = alarms[name]; if (a) { clearTimeout(a._t); delete alarms[name]; } return done(arguments, !!a); },
     clearAll: function () { Object.keys(alarms).forEach(function (k) { clearTimeout(alarms[k]._t); }); alarms = {}; return done(arguments, true); },
   };
-  var extras = { contextMenus: menus, menus: menus, alarms: alarmApi };
-  ['contextMenus', 'declarativeNetRequest', 'notifications', 'alarms', 'commands', 'action', 'browserAction', 'pageAction',
-    'sidePanel', 'offscreen', 'cookies', 'downloads', 'permissions', 'webNavigation', 'tts', 'idle', 'privacy', 'proxy',
-    'declarativeContent', 'fontSettings', 'history', 'bookmarks', 'search', 'sessions', 'windows', 'identity', 'userScripts',
-    'tabGroups', 'contentSettings', 'browsingData', 'readingList', 'topSites', 'system', 'debugger', 'pageCapture', 'tabCapture'].forEach(function (k) {
-    if (!c[k]) put(c, k, ns(k, extras[k]));
-  });
+  fill('alarms', alarmApi);
+  ['declarativeNetRequest', 'commands', 'action', 'browserAction', 'pageAction', 'permissions', 'webNavigation', 'tts', 'idle', 'privacy', 'proxy',
+    'declarativeContent', 'fontSettings', 'history', 'bookmarks', 'search', 'sessions', 'windows', 'identity', 'tabGroups', 'contentSettings',
+    'browsingData', 'readingList', 'topSites', 'system', 'debugger', 'pageCapture', 'tabCapture'].forEach(function (k) { fill(k, {}); });
   // 已有的接口里缺的方法也补上
-  function fill(o, names) { if (!o) return; names.forEach(function (n) { if (typeof o[n] === 'undefined') put(o, n, /^on[A-Z]/.test(n) ? ev() : function () { return done(arguments, DEF.hasOwnProperty(n) ? DEF[n] : undefined); }); }); }
-  fill(c.runtime, ['setUninstallURL', 'openOptionsPage', 'requestUpdateCheck', 'getContexts', 'onStartup', 'onInstalled', 'onUpdateAvailable', 'onSuspend', 'onConnectExternal', 'onMessageExternal']);
+  function put(o, n, v) { try { o[n] = v; } catch (e) { /* ignore */ } if (o[n] !== v) { try { Object.defineProperty(o, n, { value: v, configurable: true, writable: true }); } catch (e) { /* ignore */ } } }
+  function stub(o, names) { if (!o) return; names.forEach(function (n) { if (typeof o[n] === 'undefined') put(o, n, /^on[A-Z]/.test(n) ? ev() : function () { return done(arguments, DEF.hasOwnProperty(n) ? DEF[n] : undefined); }); }); }
+  if (c.runtime && !c.runtime.getContexts) put(c.runtime, 'getContexts', bridged('runtime', 'getContexts'));
+  stub(c.runtime, ['setUninstallURL', 'openOptionsPage', 'requestUpdateCheck', 'onStartup', 'onInstalled', 'onUpdateAvailable', 'onSuspend', 'onConnectExternal', 'onMessageExternal']);
   if (c.runtime && !c.runtime.getPlatformInfo) put(c.runtime, 'getPlatformInfo', function () { return done(arguments, { os: 'win', arch: 'x86-64', nacl_arch: 'x86-64' }); });
-  fill(c.tabs, ['query', 'create', 'remove', 'captureVisibleTab', 'getZoom', 'detectLanguage', 'onActivated', 'onUpdated', 'onRemoved', 'onCreated', 'onReplaced', 'onHighlighted']);
-  fill(c.i18n, ['getAcceptLanguages']);
+  stub(c.tabs, ['query', 'create', 'remove', 'captureVisibleTab', 'getZoom', 'detectLanguage', 'onActivated', 'onUpdated', 'onRemoved', 'onCreated', 'onReplaced', 'onHighlighted']);
+  stub(c.i18n, ['getAcceptLanguages']);
   if (c.storage) {
     if (!c.storage.session && c.storage.local) put(c.storage, 'session', c.storage.local);
-    if (!c.storage.managed) put(c.storage, 'managed', ns('managed', { get: function () { return done(arguments, {}); } }));
+    if (!c.storage.managed) put(c.storage, 'managed', make({ get: function () { return done(arguments, {}); } }, 'managed'));
     if (!c.storage.sync && c.storage.local) put(c.storage, 'sync', c.storage.local);
   }
 })();
 `;
+
+let bridge = null; // { port, token }：DM-player 的扩展功能通道，每次启动不同
+function setBridge(b) { bridge = b; }
 
 function readJson(p) { return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^﻿/, '')); }
 
@@ -109,7 +194,7 @@ function patch(root) {
   const mf = path.join(root, 'manifest.json');
   let m;
   try { m = readJson(mf); } catch (_) { return; }
-  fs.writeFileSync(path.join(root, 'dm-compat.js'), SHIM);
+  fs.writeFileSync(path.join(root, 'dm-compat.js'), SHIM.replace('__DMB__', JSON.stringify(bridge)));
   const infoFile = path.join(root, 'dm-compat.json');
   let info = {};
   try { info = readJson(infoFile); } catch (_) { /* 第一次 */ }
@@ -294,4 +379,4 @@ function check(url, pageUrl, resourceType) {
   return null;
 }
 
-module.exports = { patch, loadRules, unloadRules, ruleCount, check, filterToRegex, SHIM };
+module.exports = { setBridge, patch, loadRules, unloadRules, ruleCount, check, filterToRegex, SHIM };

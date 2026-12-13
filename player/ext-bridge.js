@@ -331,7 +331,11 @@ function start(session, opts) {
       let b = '';
       req.on('data', (c) => { b += c; if (b.length > 64 * 1024 * 1024) req.destroy(); });
       req.on('end', async () => {
-        try { sendJson(res, { result: await handle(JSON.parse(b || '{}')) }); } catch (e) { sendJson(res, { error: e.message || String(e) }); }
+        let body = {};
+        try { body = JSON.parse(b || '{}'); sendJson(res, { result: await handle(body) }); } catch (e) {
+          require('./logger').w(`扩展功能出错 ${extName(body.ext)} ${body.api}.${body.method}：`, e.message || String(e));
+          sendJson(res, { error: e.message || String(e) });
+        }
       });
     });
     server.listen(0, '127.0.0.1', () => { port = server.address().port; resolve({ port, token }); });

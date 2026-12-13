@@ -11,7 +11,8 @@ let ses = null;
 // DM-player 的内核（Electron）支持的扩展功能；用到其他功能的扩展可能打不开或不起作用（例如 AdGuard 的规则拦截）
 const compat = require('./ext-compat');
 // contextMenus 等由 ext-compat 补上（不会出错），declarativeNetRequest 的拦截规则由 DM-player 执行
-const SUPPORTED = new Set(['declarativeNetRequest', 'declarativeNetRequestWithHostAccess', 'declarativeNetRequestFeedback', 'contextMenus', 'alarms', 'storage', 'unlimitedStorage', 'tabs', 'activeTab', 'scripting', 'webRequest', 'webRequestBlocking', 'management', 'i18n', 'runtime', 'extension', 'webNavigation']);
+// cookies、downloads、notifications、offscreen、sidePanel、userScripts、privacy 由 ext-bridge 实现
+const SUPPORTED = new Set(['cookies', 'downloads', 'downloads.open', 'downloads.shelf', 'downloads.ui', 'notifications', 'offscreen', 'sidePanel', 'userScripts', 'privacy', 'menus', 'unlimitedStorage', 'background', 'declarativeNetRequest', 'declarativeNetRequestWithHostAccess', 'declarativeNetRequestFeedback', 'contextMenus', 'alarms', 'storage', 'unlimitedStorage', 'tabs', 'activeTab', 'scripting', 'webRequest', 'webRequestBlocking', 'management', 'i18n', 'runtime', 'extension', 'webNavigation']);
 const dir = () => path.join(app.getPath('userData'), 'extensions');
 const listFile = () => path.join(app.getPath('userData'), 'extensions.json');
 let list = []; // [{ id(安装目录名), path, enabled, from }]
@@ -68,7 +69,7 @@ async function init(session) {
     if (seen.has(sig)) { list = list.filter((x) => x !== it); try { fs.rmSync(it.path, { recursive: true, force: true }); } catch (_) { /* ignore */ } }
     else seen.add(sig);
   }
-  for (const it of list) if (it.enabled) { try { await loadOne(it); } catch (e) { it.error = e.message; } }
+  for (const it of list) if (it.enabled) { try { await loadOne(it); } catch (e) { it.error = e.message; require('./logger').w('加载扩展失败', it.id, e.message); } }
 }
 
 /** 给界面看的列表 */
@@ -85,7 +86,7 @@ function info() {
     const unsupported = [...new Set([...(m.permissions || []), ...(m.optional_permissions || [])].filter((p) => typeof p === 'string' && !SUPPORTED.has(p) && !/[:/*]/.test(p)))];
     return {
       key: it.id, id: ext ? ext.id : '', name: m.name || it.id, version: m.version || '', description: m.description || '', mv: m.manifest_version,
-      enabled: !!it.enabled, rules: compat.ruleCount(it.id), from: it.from || '', icon: iconData, popup: act.default_popup || '', options: opt, error: it.error || '', path: it.path, unsupported,
+      enabled: !!it.enabled, rules: compat.ruleCount(it.id), from: it.from || '', icon: iconData, popup: act.default_popup || '', sidePanel: (m.side_panel || {}).default_path || '', options: opt, error: it.error || '', path: it.path, unsupported,
     };
   });
 }
@@ -132,6 +133,7 @@ async function install(src, from, key) {
   list.push(item);
   try { await loadOne(item); } catch (e) { item.error = e.message; }
   save();
+  require('./logger').w(`安装扩展 ${m.name} v${m.version} 来自 ${from}`, item.error ? '加载失败：' + item.error : '成功');
   return { ok: !item.error, name: m.name, error: item.error };
 }
 
@@ -247,7 +249,7 @@ async function installCrxFile(file) { return installCrxBuffer(fs.readFileSync(fi
 
 function fetchBuf(url) {
   return new Promise((resolve, reject) => {
-    const req = net.request({ url, session: ses, redirect: 'follow' });
+    const req = net.request({ url, session: require('electron').session.fromPartition('dmp-net'), redirect: 'follow' }); // 不走装了扩展的浏览器会话（会失败）
     req.on('response', (res) => {
       if (res.statusCode >= 400) return reject(new Error('HTTP ' + res.statusCode));
       const c = [];

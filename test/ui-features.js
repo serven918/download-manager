@@ -482,7 +482,17 @@ app.whenReady().then(async () => {
   await fw.webContents.executeJavaScript(`document.getElementById('ball').dispatchEvent(new MouseEvent('mouseleave'))`);
   await sleep(1200);
   await shot(fw, 'f-float-mini.png');
+  // 再关掉 DM 主窗口：悬浮窗重新摆放后仍是小圆图标（以前变成展开宽度的扁椭圆）
+  win.close();
+  await sleep(1800);
+  const fAfter = { w: fw.getBounds().width, h: fw.getBounds().height, mini: await fw.webContents.executeJavaScript(`document.getElementById('ball').classList.contains('mini')`) };
+  check(fw.isVisible() && fAfter.mini && fAfter.w === 56 && fAfter.h === 56, `关掉 DM 后悬浮窗还是小圆图标（${fAfter.w}×${fAfter.h}），不会变成扁椭圆`);
+  await shot(fw, 'f-float-after-close.png');
 
+  // 导出日志
+  const logF = await js(`window.idw.exportLog()`);
+  const logT = fs.existsSync(logF) ? fs.readFileSync(logF, 'utf8') : '';
+  check(/DM 启动：v/.test(logT) && /开始下载 \[/.test(logT) && /== 现在的任务 ==/.test(logT), `关于 → 导出日志：保存到 ${logF}（含启动、下载记录、当前任务）`);
   console.log(results.every(Boolean) ? '全部通过' : '有失败');
   app.exit(results.every(Boolean) ? 0 : 1);
 });

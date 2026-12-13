@@ -5,6 +5,7 @@ const path = require('path');
 const http = require('http');
 const fs = require('fs');
 const { spawn, execFile } = require('child_process');
+const log = require('./logger');
 const { Manager } = require('./engine/manager');
 const { probeUrl } = require('./engine/downloader');
 const { probeHls } = require('./engine/hls');
@@ -373,7 +374,18 @@ let floatWin = null;
 const FLOAT_W = 196;
 const FLOAT_H = 56;
 
-const floatMini = { on: false, right: true };
+const floatMini = { on: false, right: true, want: false }; // on：窗口现在是不是收缩的；want：悬浮窗里的图标要不要收缩（不显示时也记着）
+/** 按 want 收缩 / 展开悬浮窗窗口（窗口不显示时只记下，显示时再摆） */
+function applyFloatMini() {
+  if (!floatVisible() || floatMini.want === floatMini.on) return;
+  const on = floatMini.want;
+  const b = floatWin.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  if (on) floatMini.right = b.x + b.width / 2 > wa.x + wa.width / 2;
+  const dx = floatMini.right ? FLOAT_W - FLOAT_H : 0;
+  floatWin.setBounds({ x: on ? b.x + dx : b.x - dx, y: b.y, width: on ? FLOAT_H : FLOAT_W, height: FLOAT_H });
+  floatMini.on = on;
+}
 function floatBounds() {
   const saved = manager.settings.floatPos;
   if (saved) {
@@ -406,14 +418,17 @@ function createFloat() {
   floatWin.setAlwaysOnTop(true, 'floating');
   floatWin.setVisibleOnAllWorkspaces(true);
   floatWin.loadFile(path.join(__dirname, 'renderer', 'float.html'));
-  floatWin.on('closed', () => { floatWin = null; floatMini.on = false; });
+  floatWin.on('closed', () => { floatWin = null; floatMini.on = false; floatMini.want = false; });
 }
 
 function showFloat() {
   if (!floatWin || floatWin.isDestroyed()) createFloat();
+  // 重新显示时先按展开的大小摆好，再按悬浮窗现在的状态收缩（以前关掉 DM 后窗口是展开的大小、图标却是收缩的圆，变成扁椭圆）
   floatWin.setBounds(floatBounds());
-  if (floatWin.webContents.isLoading()) floatWin.once('ready-to-show', () => floatWin.showInactive());
-  else floatWin.showInactive();
+  floatMini.on = false;
+  const shown = () => { floatWin.showInactive(); applyFloatMini(); };
+  if (floatWin.webContents.isLoading()) floatWin.once('ready-to-show', shown);
+  else shown();
   updateTrayMenu();
 }
 
@@ -814,7 +829,9 @@ function registerIpc() {
   });
   ipcMain.handle('tasks:add', (_e, items) => {
     const added = [];
-    for (const it of [].concat(items)) added.push(manager.add(it).id);
+    for (const it of [].concat(items)) {
+      try { const t = manager.add(it); added.push(t.id); log.w(`新建任务 [${t.id}] ${t.filename} 网站=${log.host(t.url)} 来源=${it.source || ''}`); } catch (e) { log.w('新建任务失败', log.host(it && (it.url || (it.urls || [])[0])), e.message); throw e; }
+    }
     return added;
   });
   ipcMain.handle('tasks:start', (_e, ids) => manager.start(ids));
@@ -868,6 +885,7 @@ function registerIpc() {
   ipcMain.handle('app:legal', (_e, section) => openLegal(section));
   ipcMain.handle('app:checkUpdate', async () => {
     const r = await checkUpdate();
+    log.w('检查更新：', r.ok ? (r.newer ? '有新版本 v' + r.latest : '已是最新') : '失败 ' + r.error);
     if (r.ok && r.newer) forcedUpdate = r;
     return r;
   });
@@ -888,6 +906,13 @@ function registerIpc() {
   ipcMain.handle('shutdown:now', () => doShutdown());
   ipcMain.handle('shutdown:cancel', () => { if (manager.settings.shutdownAlways) powerOff.suppress = true; setShutdown(false); if (powerOff.win && !powerOff.win.isDestroyed()) powerOff.win.close(); });
   ipcMain.handle('app:version', () => app.getVersion());
+  // 导出日志：存到“下载”文件夹并打开所在位置
+  ipcMain.handle('app:exportLog', () => {
+    const tasks = manager.tasks.map((t) => `[${t.id}] ${t.filename} 状态=${t.state} 类型=${t.kind} 已下=${t.downloaded} 大小=${t.size} 网站=${log.host(t.url)}${t.error ? ' 错误=' + t.error : ''}`).join('\n');
+    const f = log.exportTo(app.getPath('downloads'), '== 现在的任务 ==\n' + (tasks || '（没有任务）'));
+    if (!process.env.IDW_TEST) shell.showItemInFolder(f);
+    return f;
+  });
   ipcMain.handle('app:uninstallInfo', () => {
     const done = manager.tasks.filter((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));
     const recent = Object.keys(extBrowsers).filter((b) => Date.now() - extBrowsers[b] < 3 * 60 * 1000);
@@ -918,15 +943,7 @@ function registerIpc() {
     manager.updateSettings({ floatPos: { x: floatMini.on && floatMini.right ? x - (FLOAT_W - FLOAT_H) : x, y } });
   });
   // 不下载时收缩成只有图标的小圆块；靠屏幕右边时向右收，靠左时向左收
-  ipcMain.handle('float:mini', (_e, on) => {
-    if (!floatVisible() || !!on === floatMini.on) return;
-    const b = floatWin.getBounds();
-    const wa = screen.getDisplayMatching(b).workArea;
-    if (on) floatMini.right = b.x + b.width / 2 > wa.x + wa.width / 2;
-    const dx = floatMini.right ? FLOAT_W - FLOAT_H : 0;
-    floatWin.setBounds({ x: on ? b.x + dx : b.x - dx, y: b.y, width: on ? FLOAT_H : FLOAT_W, height: FLOAT_H });
-    floatMini.on = !!on;
-  });
+  ipcMain.handle('float:mini', (_e, on) => { floatMini.want = !!on; applyFloatMini(); });
   ipcMain.handle('float:openMain', () => showWindow());
   ipcMain.handle('float:menu', () => floatContextMenu());
   ipcMain.handle('float:drop', (_e, urls) => promptAdd({ urls: [].concat(urls).slice(0, 500), source: 'float' }));
@@ -956,6 +973,7 @@ function migrateFromIDW() {
 }
 
 app.whenReady().then(() => {
+  log.init(app, 'DM');
   migrateFromIDW();
   // 注册 dmdl:// 唤起链接（安装程序也会写，这里再保证一次）
   if (app.isPackaged) {
@@ -963,6 +981,7 @@ app.whenReady().then(() => {
   }
   installElectronNet(); // 下载走 Chromium 网络栈：系统代理、系统证书
   manager = new Manager(path.join(app.getPath('userData'), 'data'), path.join(app.getPath('downloads'), 'DM'));
+  manager.on('log', (msg, t) => log.w(msg + (t ? ' 网站=' + log.host(t.url) : '')));
   manager.on('update', (list) => {
     checkShutdown();
     if (win && !win.isDestroyed()) win.webContents.send('tasks:update', list);
