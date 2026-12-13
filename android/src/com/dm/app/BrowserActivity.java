@@ -776,9 +776,58 @@ public final class BrowserActivity extends Activity {
             String name = com.dm.core.Util.nameFromUrl(u);
             items[i] = "[" + ("M3U8".equals(ext) ? "视频流" : ext) + "]  " + (name == null ? u : name);
         }
-        new AlertDialog.Builder(this).setTitle("本页检测到 " + items.length + " 个视频 / 音频")
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("本页检测到 " + items.length + " 个视频 / 音频")
                 .setItems(items, (d, w) -> mediaActions(list.get(w).getKey(), list.get(w).getValue()))
-                .setNegativeButton("关闭", null).show();
+                .setNegativeButton("关闭", null);
+        if (list.size() > 1) b.setPositiveButton("全部下载", (d, w) -> downloadAll(list));
+        b.show();
+    }
+
+    /** 全部下载：按列表从上到下依次下载，文件名是“名字1、名字2、名字3…”（单个下载时就叫“名字”） */
+    private void downloadAll(List<Map.Entry<String, String>> list) {
+        String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
+        String def = t.isEmpty() ? "视频" : t;
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setSingleLine();
+        et.setText(def);
+        et.setSelectAllOnFocus(true);
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
+        box.addView(et);
+        final TextView hint = Ui.text(this, "", 13, Ui.MUTED, false);
+        box.addView(hint, Ui.margins(Ui.lp(-1, -2), this, 4, 6, 0, 0));
+        Runnable upd = () -> { String n = et.getText().toString().trim(); if (n.isEmpty()) n = def; hint.setText("按列表从上到下依次下载 " + list.size() + " 个，文件名：" + n + "1、" + n + "2、" + n + "3…"); };
+        upd.run();
+        et.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { upd.run(); }
+        });
+        new AlertDialog.Builder(this).setTitle("全部下载（" + list.size() + " 个）").setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开始下载", (d, w) -> {
+                    String base = com.dm.core.Util.sanitize(et.getText().toString().trim());
+                    if (base.isEmpty()) base = def;
+                    com.dm.core.TaskManager m = DmApp.get().manager();
+                    int th = (int) Math.max(1, m.num("threads"));
+                    int ok = 0;
+                    String err = null;
+                    for (int i = 0; i < list.size(); i++) {
+                        String u = list.get(i).getKey();
+                        String path = u.replaceAll("[?#].*$", "");
+                        boolean hls = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
+                        String ext = hls ? "ts" : (path.lastIndexOf('.') > path.lastIndexOf('/') ? path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "");
+                        if (!ext.matches("[a-z0-9]{1,5}")) ext = "";
+                        String fn = base + (i + 1) + (ext.isEmpty() ? "" : "." + ext);
+                        try {
+                            m.add(u, fn, null, th, headersFor(u, list.get(i).getValue()), hls ? "hls" : null, true);
+                            ok++;
+                        } catch (Exception e) { err = e.getMessage(); }
+                    }
+                    com.dm.core.DmLog.w("全部下载：" + ok + " / " + list.size() + " 个，文件名 " + base + "1…" + (err == null ? "" : " 出错：" + err));
+                    DmApp.get().ensureService();
+                    Toast.makeText(this, "已开始依次下载 " + ok + " 个：" + base + "1 ~ " + base + list.size() + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
+                }).show();
     }
 
     private void mediaActions(String url, String referer) {
