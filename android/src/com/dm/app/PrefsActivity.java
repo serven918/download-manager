@@ -135,8 +135,8 @@ public final class PrefsActivity extends Activity {
         choice(c, "屏幕方向", "右上角的旋转按钮可以随时切换", "orientation", "sensor",
                 new String[]{"sensor", "portrait", "landscape", "auto"},
                 new String[]{"跟着手机自动旋转（默认）", "固定竖屏", "固定横屏", "跟随视频（横视频横屏、竖视频竖屏）"});
-        choice(c, "画面比例", "播放时点右上角的“全屏 / 裁剪 / 原比例”也能切换", "videoScale", "stretch",
-                new String[]{"stretch", "crop", "fit"}, new String[]{"全屏：拉伸铺满整个屏幕（默认）", "裁剪：铺满屏幕，多出来的裁掉", "原比例：保持视频原来的比例"});
+        choice(c, "画面比例", "播放时点右上角的“自动 / 全屏 / 裁剪 / 原比例”也能切换", "videoScale", "auto",
+                new String[]{"auto", "stretch", "crop", "fit"}, new String[]{"自动：横屏铺满，竖屏正常比例（默认）", "全屏：拉伸铺满整个屏幕", "裁剪：铺满屏幕，多出来的裁掉", "原比例：保持视频原来的比例"});
         choice(c, "默认播放速度", "在播放器里改倍速也会记住", "speed", "1",
                 new String[]{"0.5", "0.75", "1", "1.25", "1.5", "2", "3"}, new String[]{"0.5 倍", "0.75 倍", "1 倍（正常）", "1.25 倍", "1.5 倍", "2 倍", "3 倍"});
         toggle(c, "记住播放位置", "下次打开同一个视频，从上次看到的地方继续", "resume", true);

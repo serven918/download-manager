@@ -142,7 +142,9 @@ public final class PlayerActivity extends Activity {
         root.setBackgroundColor(Color.BLACK);
 
         video = new ScaleVideoView(this);
-        video.setMode(prefs.getString("videoScale", ScaleVideoView.STRETCH)); // 默认拉伸铺满整个屏幕
+        // 默认“自动”：横屏铺满，竖屏正常比例（1.21.0 默认是拉伸，竖屏拉伸太厉害，升级时改回自动）
+        if (!prefs.getBoolean("scaleAutoV2", false)) prefs.edit().putBoolean("scaleAutoV2", true).putString("videoScale", ScaleVideoView.AUTO).apply();
+        video.setMode(prefs.getString("videoScale", ScaleVideoView.AUTO));
         root.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
         audioCover = Ui.text(this, "", 18, Color.WHITE, true);
@@ -830,7 +832,7 @@ public final class PlayerActivity extends Activity {
      * 看着像没有导航栏，但 Home、返回键（或手势条）还在、还能用
      */
     private TextView scaleBtn;
-    private static final String[][] SCALES = {{ScaleVideoView.STRETCH, "全屏", "拉伸铺满整个屏幕"}, {ScaleVideoView.CROP, "裁剪", "铺满屏幕，多出来的裁掉"}, {ScaleVideoView.FIT, "原比例", "保持原来的比例"}};
+    private static final String[][] SCALES = {{ScaleVideoView.AUTO, "自动", "横屏铺满，竖屏正常比例"}, {ScaleVideoView.STRETCH, "全屏", "拉伸铺满整个屏幕"}, {ScaleVideoView.CROP, "裁剪", "铺满屏幕，多出来的裁掉"}, {ScaleVideoView.FIT, "原比例", "保持原来的比例"}};
 
     private void updateScaleText() {
         for (String[] x : SCALES) if (x[0].equals(video.mode())) scaleBtn.setText(x[1]);
