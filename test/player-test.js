@@ -225,9 +225,13 @@ app.whenReady().then(async () => {
     await js(`makeTab('dm://newtab', { background: true })`);
     await sleep(300);
     const nTabs = await js(`tabs.length`);
-    await js(`document.querySelector('.tab:last-child').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    // 和真实双击一样：连按两下（第一下会重画标签栏，第二下点到的是新画出来的标签）
+    await js(`document.querySelector('.tab:last-child').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
+    await sleep(120);
+    await js(`document.querySelector('.tab:last-child').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
     await sleep(300);
     check(await js(`tabs.length`) === nTabs - 1, `双击标签页：关闭这个标签页（${nTabs} 个 → ${await js('tabs.length')} 个）`);
+    check(await js(`document.querySelector('.tab.pinned').draggable`) === true, '“DM 播放器”标签也可以按住拖动');
 
     // 14. 地址栏后面的历史记录、书签：下拉打开
     await js(`navigate('http://127.0.0.1:${site.address().port}/', active.pinned ? null : active)`);
@@ -352,6 +356,30 @@ app.whenReady().then(async () => {
     if (pop) ptxt = await pop.webContents.executeJavaScript('document.body.innerText');
     check(pop && /扩展弹窗/.test(ptxt), `点扩展图标：弹出它的小窗口（${pop ? pop.getBounds().width + '×' + pop.getBounds().height + '，' + ptxt : '没有弹出'}）`);
     if (pop) pop.close();
+
+    // 21. 新标签页的“添加快捷方式”可以从书签里选
+    await js(`openSpecial('dm://newtab')`);
+    await sleep(400);
+    const sitesBefore = await js(`sites().length`);
+    await js(`pickBookmarksForSites()`);
+    await sleep(300);
+    const rows = await js(`document.querySelectorAll('#extImport .imp-row').length`);
+    await js(`document.querySelectorAll('#extImport input:not(:disabled)').forEach(i => i.checked = true); document.querySelector('#extImport [data-a=ok]').click()`);
+    await sleep(400);
+    const sitesAfter = await js(`sites().length`);
+    check(rows >= 1 && sitesAfter === sitesBefore + 1, `新标签页“添加快捷方式”→ 从书签里添加：列出 ${rows} 个书签，加了 ${sitesAfter - sitesBefore} 个快捷方式`);
+    await shot('b-ntp-from-bookmarks.png');
+
+    // 22. 清新风格
+    await js(`saveSettings({ theme: 'soft' }); applyTheme()`);
+    await sleep(300);
+    const soft = await js(`({ on: document.body.classList.contains('theme-soft'), bg: getComputedStyle(document.body).getPropertyValue('--strip').trim() })`);
+    check(soft.on && soft.bg === '#d5e0dd', `设置 → 主题与外观 → 清新：整个界面换成灰绿色（${soft.bg}）`);
+    await shot('b-theme-soft.png');
+    await js(`openSpecial('dm://settings')`);
+    await sleep(400);
+    await shot('b-theme-soft-settings.png');
+    await js(`saveSettings({ theme: 'classic' }); applyTheme()`);
 
     // 19. 设置里检查更新：发现新版本，下载安装包
     await js(`openSpecial('dm://settings')`);

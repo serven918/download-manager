@@ -125,16 +125,23 @@ public final class SettingsActivity extends Activity {
         return c;
     }
 
+    /** 一组里的一项：同一张卡片里，项和项之间一条细线（不再每项单独一个白框） */
     private void item(LinearLayout box, String title, String desc, android.view.View control) {
+        if (box.getChildCount() > 0) {
+            android.view.View d = new android.view.View(this);
+            d.setBackgroundColor(Ui.LINE);
+            box.addView(d, Ui.margins(Ui.lp(-1, 1), this, 4, 0, 4, 0));
+        }
         LinearLayout row = Ui.row(this);
-        row.setBackground(Ui.round(Color.WHITE, Ui.dp(this, 10)));
-        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 0), Ui.dp(this, 12));
+        if (control instanceof Switch) Ui.styleSwitch((Switch) control);
         LinearLayout texts = Ui.col(this);
         texts.addView(Ui.text(this, title, 15, Ui.TEXT, false));
         texts.addView(Ui.text(this, desc, 12, Ui.MUTED, false));
         row.addView(texts, Ui.lp(0, -2, 1));
         row.addView(control);
-        box.addView(row, Ui.margins(Ui.lp(-1, -2), this, 0, 0, 0, 8));
+        box.addView(row, Ui.lp(-1, -2));
     }
 
     static void unused(ImageButton b) { }

@@ -15,6 +15,8 @@ const DEFAULTS = {
   holdSpeed: 2, subSize: 100, subColor: '#ffffff', autoSub: true, autoFolder: true, showThumb: true, viz: true,
   // 浏览器
   search: 'baidu', home: 'ntp', homeUrl: '', adblock: true, sendToDM: true, showBookmarksBar: true, adAllow: [], downloadDir: '',
+  // 外观
+  theme: 'classic',
 };
 const SEARCH = {
   baidu: ['百度', 'https://www.baidu.com/s?wd='],
@@ -30,6 +32,14 @@ function saveSettings(patch) {
   window.dmp.setSettings({ adblock: settings.adblock, sendToDM: settings.sendToDM, adAllow: settings.adAllow, downloadDir: settings.downloadDir });
 }
 window.dmp.setSettings({ adblock: settings.adblock, sendToDM: settings.sendToDM, adAllow: settings.adAllow, downloadDir: settings.downloadDir });
+
+/** 界面风格：classic 经典（仿 Chrome 灰白）、soft 清新（灰绿底色、大圆角、半透明卡片） */
+function applyTheme() {
+  const soft = settings.theme === 'soft';
+  document.body.classList.toggle('theme-soft', soft);
+  window.dmp.setOverlay(soft ? { color: '#d5e0dd', symbolColor: '#2f3a3d' } : { color: '#dee1e6', symbolColor: '#3c4043' }); // 右上角最小化、关闭按钮的底色
+}
+applyTheme();
 
 function fmtTime(s) {
   if (!isFinite(s) || s < 0) s = 0;

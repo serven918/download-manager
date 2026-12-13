@@ -201,7 +201,7 @@ public final class PrefsActivity extends Activity {
     private LinearLayout row(LinearLayout card, String title, String desc) {
         if (card.getChildCount() > 0) {
             View d = new View(this);
-            d.setBackgroundColor(0xFFEEF0F4);
+            d.setBackgroundColor(Ui.soft ? Ui.LINE : 0xFFEEF0F4);
             card.addView(d, Ui.margins(Ui.lp(-1, 1), this, 16, 0, 0, 0));
         }
         LinearLayout r = Ui.row(this);
@@ -224,6 +224,7 @@ public final class PrefsActivity extends Activity {
     private void toggle(LinearLayout card, String title, String desc, String key, boolean def) {
         LinearLayout r = row(card, title, desc);
         Switch s = new Switch(this);
+        Ui.styleSwitch(s);
         s.setChecked(p.getBoolean(key, def));
         s.setClickable(false);
         r.addView(s);

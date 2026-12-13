@@ -40,6 +40,14 @@ public final class Ui {
         c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putString("theme", theme).apply();
         loadTheme(c);
     }
+    /** 开关的颜色：清新风格用深灰绿，经典风格保持系统蓝色 */
+    public static void styleSwitch(android.widget.Switch s) {
+        if (!soft) return;
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new ColorStateList(st, new int[]{0xFF2F3A3D, 0xFFF4F7F6}));
+        s.setTrackTintList(new ColorStateList(st, new int[]{0x802F3A3D, 0x33000000}));
+    }
+
     /** 分组卡片的背景 */
     public static GradientDrawable panel(Context c) {
         GradientDrawable g = new GradientDrawable();
@@ -320,11 +328,13 @@ public final class Ui {
             GradientDrawable mask = new GradientDrawable();
             mask.setColor(Color.WHITE);
             mask.setCornerRadius(dp(c, 12));
-            b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), gradient(GRAD_A, GRAD_B, dp(c, 12)), mask));
-            b.setElevation(dp(c, 2));
+            mask.setCornerRadius(dp(c, soft ? 22 : 12));
+            b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                    soft ? round(0xFF2F3A3D, dp(c, 22)) : gradient(GRAD_A, GRAD_B, dp(c, 12)), mask));
+            if (!soft) b.setElevation(dp(c, 2));
         } else {
             b.setTextColor(TEXT);
-            b.setBackground(stroke(Color.WHITE, LINE, dp(c, 12), dp(c, 1)));
+            b.setBackground(soft ? round(0x14000000, dp(c, 22)) : stroke(Color.WHITE, LINE, dp(c, 12), dp(c, 1)));
         }
         return b;
     }
@@ -393,7 +403,12 @@ public final class Ui {
             // 清新：顶栏和页面同色、大号深色标题；状态栏也浅色
             bar.setBackgroundColor(0xFFE6EEEC);
             a.getWindow().setStatusBarColor(0xFFE6EEEC);
-            if (android.os.Build.VERSION.SDK_INT >= 23) a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            // 底部导航栏也换成浅色（不再是黑条），按键变深色
+            a.getWindow().setNavigationBarColor(0xFFD3DFDC);
+            int ui = 0;
+            if (android.os.Build.VERSION.SDK_INT >= 23) ui |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (android.os.Build.VERSION.SDK_INT >= 26) ui |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            a.getWindow().getDecorView().setSystemUiVisibility(ui);
             bar.setPadding(dp(a, 20), dp(a, 14), dp(a, 8), dp(a, 8));
             bar.setMinimumHeight(dp(a, 64));
             TextView t = text(a, title, 26, TEXT, true);

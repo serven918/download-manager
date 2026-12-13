@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('dmp', {
   clearBrowserData: call('clear-browser-data'),
   popupMenu: call('popup-menu'),
   openDM: call('open-dm'),
+  setOverlay: call('set-overlay'),
   extList: call('ext-list'),
   extEnable: call('ext-enable'),
   extRemove: call('ext-remove'),

@@ -126,6 +126,7 @@ function closeTab(t) {
 }
 const closed = [];
 
+let lastTabDown = { id: 0, at: 0 };
 function renderTabs() {
   tabsEl.innerHTML = '';
   for (const t of tabs) {
@@ -141,24 +142,26 @@ function renderTabs() {
     d.innerHTML = `${fav}<span class="t">${esc(t.title || '新标签页')}</span>${t.pinned ? '' : '<button class="x" title="关闭标签页 (Ctrl+W)">✕</button>'}`;
     d.onmousedown = (e) => {
       if (e.button === 1) { e.preventDefault(); closeTab(t); return; }
-      if (e.button === 0 && !e.target.closest('.x')) activate(t);
+      if (e.button !== 0 || e.target.closest('.x')) return;
+      // 双击关闭：按下第一下就会重画标签栏，浏览器认不出双击，所以自己算两次按下的间隔
+      const now = Date.now();
+      if (lastTabDown.id === t.id && now - lastTabDown.at < 450 && !t.pinned) { lastTabDown = { id: 0, at: 0 }; closeTab(t); return; }
+      lastTabDown = { id: t.id, at: now };
+      activate(t);
     };
     const x = d.querySelector('.x');
     if (x) x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t); };
-    d.ondblclick = (e) => { if (!e.target.closest('.x')) closeTab(t); }; // 双击标签页关闭
-    // 拖动调整标签页顺序
-    if (!t.pinned) {
-      d.draggable = true;
-      d.ondragstart = (e) => { e.dataTransfer.setData('dmp/tab', String(t.id)); d.classList.add('dragging'); };
-      d.ondragend = () => d.classList.remove('dragging');
-    }
+    // 按住拖动调整标签页顺序（“DM 播放器”标签也可以拖）
+    d.draggable = true;
+    d.ondragstart = (e) => { e.dataTransfer.setData('dmp/tab', String(t.id)); d.classList.add('dragging'); };
+    d.ondragend = () => d.classList.remove('dragging');
     d.ondragover = (e) => { if ([...e.dataTransfer.types].includes('dmp/tab')) e.preventDefault(); };
     d.ondrop = (e) => {
       const id = Number(e.dataTransfer.getData('dmp/tab'));
       const from = tabs.findIndex((x) => x.id === id);
       let to = tabs.indexOf(t);
-      if (from < 0 || from === to || tabs[to].pinned) return;
+      if (from < 0 || from === to) return;
       const [m] = tabs.splice(from, 1);
       tabs.splice(to, 0, m);
       renderTabs();
@@ -452,11 +455,43 @@ function renderNtp(el, t) {
     add.className = 'tile add';
     add.innerHTML = '<b>＋</b><span>添加快捷方式</span>';
     add.onclick = async () => {
+      // 先选：手动输入网址，还是从书签里选
+      const how = await window.dmp.popupMenu([{ id: 'url', label: '添加网址…' }, { id: 'bm', label: `从书签里添加…（${bookmarks().length} 个书签）`, enabled: bookmarks().length > 0 }]);
+      if (how === 'bm') return pickBookmarksForSites();
+      if (how !== 'url') return;
       const r = await ask('添加快捷方式', [{ key: 'title', label: '名称' }, { key: 'url', label: '网址', placeholder: 'https://' }], '添加');
       if (r && r.url) { const all = sites(); all.push({ title: r.title || r.url, url: toUrl(r.url) }); store.set('sites', all); refreshSpecial(); }
     };
     box.appendChild(add);
   }
+}
+
+/** 从书签里选几个加到新标签页的快捷方式（已经有的标出来） */
+function pickBookmarksForSites() {
+  const bms = bookmarks();
+  const have = new Set(sites().map((s) => s.url));
+  let box = $('#extImport');
+  if (!box) { box = document.createElement('div'); box.id = 'extImport'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 4px">从书签里添加快捷方式</h3><div class="muted small">勾选要放到新标签页上的网站（最多 15 个快捷方式）</div>
+    <div class="imp-list">${bms.map((b, i) => `<label class="imp-row"><input type="checkbox" data-i="${i}" ${have.has(b.url) ? 'disabled checked' : ''}><img src="https://${esc((() => { try { return new URL(b.url).hostname; } catch (_) { return ''; } })())}/favicon.ico" alt="" onerror="this.style.visibility='hidden'"><div class="dd-main"><div class="dd-t">${esc(b.title || b.url)}</div><div class="dd-u">${have.has(b.url) ? '已在快捷方式里' : esc(b.url)}</div></div></label>`).join('')}</div>
+    <div class="actions"><button class="btn" data-a="cancel">取消</button><button class="btn primary" data-a="ok">添加</button></div></div>`;
+  box.hidden = false;
+  $('[data-a=cancel]', box).onclick = () => { box.hidden = true; };
+  $('[data-a=ok]', box).onclick = () => {
+    const all = sites();
+    let n = 0;
+    for (const i of $$('input:checked:not(:disabled)', box)) {
+      const b = bms[Number(i.dataset.i)];
+      if (all.length >= 15) break;
+      all.push({ title: (b.title || b.url).replace(/\s*[-_|–—]\s*[^-_|–—]*$/, '').slice(0, 20) || b.url, url: b.url });
+      n++;
+    }
+    box.hidden = true;
+    if (!n) return;
+    store.set('sites', all);
+    refreshSpecial();
+    toast(`已添加 ${n} 个快捷方式`);
+  };
 }
 
 // ================= 设置页 =================
@@ -465,6 +500,9 @@ function renderSettings(el) {
   const sw = (key) => `<label class="switch"><input type="checkbox" data-k="${key}"${settings[key] ? ' checked' : ''}><i></i></label>`;
   const row = (l, s, c) => `<div class="set-row"><div class="l">${l}${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
   el.innerHTML = `<div class="listpage"><h2>设置</h2>
+  <div class="set-group"><h3>主题与外观</h3>
+    ${row('界面风格', '经典：仿 Chrome 的灰白色；清新：灰绿底色、大圆角、半透明卡片', sel('theme', [['classic', '经典'], ['soft', '清新']]))}
+  </div>
   <div class="set-group"><h3>播放器</h3>
     ${row('记住播放位置', '下次打开同一个视频，从上次看到的地方继续', sw('resume'))}
     ${row('自动播放下一个', '播完自动播放列表里的下一个', sw('autoNext'))}
@@ -500,6 +538,7 @@ function renderSettings(el) {
       if (typeof DEFAULTS_NUM[k] === 'number') v = Number(v);
       saveSettings({ [k]: v });
       if (k === 'showBookmarksBar') renderBookmarksBar();
+      if (k === 'theme') applyTheme();
       updateBar();
     };
   });

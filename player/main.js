@@ -230,6 +230,7 @@ async function launchDM(show) {
   }
   try { await shell.openExternal(show ? 'dmdl://show' : 'dmdl://launch'); return 'started'; } catch (_) { return 'missing'; }
 }
+ipcMain.handle('set-overlay', (_e, o) => { try { win.setTitleBarOverlay({ color: o.color, symbolColor: o.symbolColor, height: 40 }); } catch (_) { /* 不是 Windows */ } });
 ipcMain.handle('open-dm', async () => {
   if (await postShow()) return 'shown';
   const exe = await findDMExe();
