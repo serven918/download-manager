@@ -403,10 +403,17 @@ app.whenReady().then(async () => {
 
     // 23. 网页比窗口宽：自动按比例缩小
     await js(`navigate('http://127.0.0.1:${site.address().port}/wide', active)`);
-    await sleep(3500);
+    for (let i = 0; i < 20 && (await js('active.zoom')) === 1; i++) await sleep(500); // 加载完后会量几次，最多等 10 秒
     const fz = await js(`({ zoom: active.zoom, w: active.wv.clientWidth })`);
     check(fz.zoom < 1 && fz.zoom >= 0.5, `网页比窗口宽（1800 像素）：自动缩小到 ${Math.round(fz.zoom * 100)}%，刚好放下（窗口内宽 ${fz.w}）`);
     await shot('b-fit-width.png');
+
+    // 24. 在扩展网站（例如 crxsoso.com）点下载 .crx：自动装进 DM-player
+    const extBefore = (await js('window.dmp.extList()')).length;
+    await js(`active.wv.executeJavaScript("var a=document.createElement('a');a.href='/crx/translator.crx';a.download='沉浸式翻译.crx';document.body.appendChild(a);a.click();")`);
+    let extAfter = extBefore;
+    for (let i = 0; i < 20 && extAfter === extBefore; i++) { await sleep(500); extAfter = (await js('window.dmp.extList()')).length; }
+    check(extAfter === extBefore + 1, `在网页里下载 .crx：自动装进 DM-player（扩展 ${extBefore} 个 → ${extAfter} 个）`);
 
     // 19. 设置里检查更新：发现新版本，下载安装包
     await js(`openSpecial('dm://settings')`);

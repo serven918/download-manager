@@ -258,7 +258,9 @@ function showUpdate(r, forced) {
     e.currentTarget.textContent = '正在下载…';
     if (later) later.hidden = true;
     $('.upd-prog', box).hidden = false;
+    updDone = false;
     const res = await window.dmp.installUpdate(r);
+    updDone = true; // 之后迟到的进度消息不再覆盖结果
     if (!res.ok) {
       $('.upd-prog span', box).textContent = '更新失败：' + res.error;
       e.target.disabled = false;
@@ -268,9 +270,10 @@ function showUpdate(r, forced) {
     }
   };
 }
+let updDone = false;
 window.dmp.onUpdateProgress((p) => {
   const box = $('#updBox');
-  if (!box) return;
+  if (!box || updDone) return;
   const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
   $('.upd-prog i', box).style.width = pct + '%';
   $('.upd-prog span', box).textContent = `${fmtSize(p.done)}${p.total ? ' / ' + fmtSize(p.total) : ''}${p.speed ? ' · ' + fmtSize(p.speed) + '/s' : ''}`;
@@ -335,9 +338,10 @@ async function renderExtensions(el) {
       <button class="btn primary" data-a="import">从 Chrome / Edge 导入</button>
       <button class="btn" data-a="store">从 Chrome 网上应用店安装</button>
       <button class="btn" data-a="unpacked">加载已解压的扩展程序</button>
-      <button class="btn" data-a="crx">安装 .crx 文件</button>
+      <button class="btn" data-a="crx">安装 .crx / .zip 文件</button>
+      <button class="btn" data-a="crxsoso">去 crxsoso.com 找扩展</button>
     </div>
-    <p class="muted small">DM-player 的浏览器和 Chrome 用同一个内核，大部分扩展（广告拦截、翻译、脚本、主题网页工具等）可以直接用；少数依赖 Chrome 专有功能的扩展可能只能用一部分。</p>
+    <p class="muted small">国内打不开 Chrome 网上应用店时：点“去 crxsoso.com 找扩展”，在扩展页面点下载 .crx（或离线包 .zip 后用“安装 .crx / .zip 文件”），DM-player 会问你是否安装。<br>DM-player 的浏览器和 Chrome 用同一个内核，大部分扩展（广告拦截、翻译、脚本、主题网页工具等）可以直接用；少数依赖 Chrome 专有功能的扩展可能只能用一部分。</p>
     <div class="ext-grid"></div></div>`;
   $('[data-a=import]', el).onclick = importFromChrome;
   $('[data-a=store]', el).onclick = async () => {
@@ -348,6 +352,8 @@ async function renderExtensions(el) {
   };
   $('[data-a=unpacked]', el).onclick = async () => report(await window.dmp.extLoadUnpacked());
   $('[data-a=crx]', el).onclick = async () => report(await window.dmp.extInstallCrx());
+  // 国内打不开 Chrome 网上应用店：在扩展网站上点下载 .crx，DM-player 会自动安装
+  $('[data-a=crxsoso]', el).onclick = () => makeTab('https://www.crxsoso.com/');
   const grid = $('.ext-grid', el);
   const card = (icon, name, ver, desc, extra, body) => {
     const c = document.createElement('div');
@@ -379,6 +385,7 @@ function report(r) {
   refreshExtPage();
 }
 function refreshExtPage() { for (const t of tabs) if (t.url === EXTENSIONS) render(t); }
+window.dmp.onExtChanged(refreshExtPage); // 从网页里下载 .crx 装好后刷新扩展程序页面
 /** 从 Chrome / Edge 导入：列出已装的扩展，勾选后导入 */
 async function importFromChrome() {
   const found = await window.dmp.extScan();

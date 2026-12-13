@@ -212,6 +212,11 @@ async function installCrxBuffer(buf, from, key) {
   const tmp = path.join(app.getPath('temp'), 'dmp-crx-' + Date.now());
   try {
     unzip(crxToZip(buf), tmp);
+    // 离线包（.zip）里面装的是一个 .crx：再解一层
+    if (!findRoot(tmp)) {
+      const inner = fs.readdirSync(tmp).find((n) => /\.crx$/i.test(n));
+      if (inner) return await installCrxBuffer(fs.readFileSync(path.join(tmp, inner)), from, key);
+    }
     return await install(tmp, from, key);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
@@ -239,7 +244,7 @@ async function installFromStore(text) {
   const base = process.env.DMP_CRX_URL || 'https://clients2.google.com/service/update2/crx';
   const url = `${base}?response=redirect&prodversion=${process.versions.chrome}&acceptformat=crx2,crx3&x=id%3D${id}%26uc`;
   let buf;
-  try { buf = await fetchBuf(url); } catch (e) { return { ok: false, error: '下载失败（' + e.message + '）。打不开 Google 的网站时，可以先在 Chrome 里装好，再用“从 Chrome 导入”' }; }
+  try { buf = await fetchBuf(url); } catch (e) { return { ok: false, error: '连不上 Google（国内网络常见）。可以点“去 crxsoso.com 找扩展”，在网页里点下载 .crx，DM-player 会自动安装' }; }
   if (buf.length < 100) return { ok: false, error: '网上应用店没有返回这个扩展' };
   return installCrxBuffer(buf, 'Chrome 网上应用店', id);
 }

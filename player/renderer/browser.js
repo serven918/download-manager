@@ -705,6 +705,8 @@ async function fitWidth(t) {
 }
 /** 网页排版要一点时间：加载完后隔几次再量（图片、字体加载后宽度会变） */
 function scheduleFit(t) { for (const ms of [200, 800, 2000, 4000]) setTimeout(() => fitWidth(t), ms); }
+// 当前标签每 2 秒再量一次：网页后来才变宽（图片、广告位加载完）也能跟上
+setInterval(() => { if (active && active.wv && !active.manualZoom && settings.fitWidth && !document.hidden) fitWidth(active); }, 2000);
 let fitTimer = 0;
 window.addEventListener('resize', () => {
   clearTimeout(fitTimer);

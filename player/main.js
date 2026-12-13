@@ -158,6 +158,27 @@ function setupBrowserSession() {
   // 下载：交给 DM（DM 没开会自动唤起）；不想用 DM 或 DM 不在时用自己保存
   ses.on('will-download', (e, item, wc) => {
     const url = item.getURL();
+    // 网页里下载的 Chrome 扩展（.crx，例如 crxsoso.com）：下载后问一声就直接装进 DM-player
+    if (/\.crx$/i.test(item.getFilename()) || /x-chrome-extension/i.test(item.getMimeType()) || /\.crx([?#]|$)/i.test(url)) {
+      const tmp = path.join(app.getPath('temp'), 'dmp-ext-' + Date.now() + '.crx');
+      const name = item.getFilename();
+      item.setSavePath(tmp);
+      item.once('done', async (_ev, state) => {
+        if (state !== 'completed') { if (win) win.webContents.send('toast', '扩展下载失败：' + name); return; }
+        const r = process.env.DMP_TEST ? { response: 0 } : await dialog.showMessageBox(win, {
+          type: 'question', title: '安装扩展程序', message: `把扩展程序“${name.replace(/\.crx$/i, '')}”装进 DM-player？`,
+          detail: '只安装你信任的扩展：扩展可以读取和修改你打开的网页。', buttons: ['安装', '取消'], defaultId: 0, cancelId: 1,
+        });
+        if (r.response !== 0) { fs.rm(tmp, { force: true }, () => {}); return; }
+        const res = await exts.installCrxFile(tmp).catch((err) => ({ ok: false, error: err.message }));
+        fs.rm(tmp, { force: true }, () => {});
+        if (win) {
+          win.webContents.send('toast', res.ok ? `已安装扩展“${res.name}”，刷新网页后生效` : '安装失败：' + res.error);
+          win.webContents.send('ext-changed');
+        }
+      });
+      return;
+    }
     if (!settings.sendToDM || selfDownload.has(url)) {
       selfDownload.delete(url);
       item.setSaveDialogOptions({ title: '保存文件', defaultPath: path.join(app.getPath('downloads'), item.getFilename()) });
