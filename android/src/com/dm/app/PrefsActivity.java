@@ -157,6 +157,10 @@ public final class PrefsActivity extends Activity {
         toggle(c, "按 Home 键自动变成小窗", "播放中切到别的 App 时继续用小窗播放（Android 8.0 及以上）", "autoPip", true);
         toggle(c, "保持屏幕常亮", "播放时屏幕不自动熄灭", "keepOn", true);
 
+        c = card("隐藏的视频");
+        action(c, "隐藏视频密码", HideLock.hasPassword(this) ? "已设置：打开“已隐藏”需要输入密码（点这里修改或关闭）" : "没有设置：点这里设置后，打开“已隐藏”要输入密码",
+                () -> HideLock.manage(this, this::render));
+
         c = card("播放记录");
         int n = 0;
         for (Map.Entry<String, ?> e : p.getAll().entrySet()) if (e.getKey().startsWith("pos:")) n++;

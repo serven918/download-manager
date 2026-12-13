@@ -44,6 +44,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     private final List<Item> shown = new ArrayList<>();
     private final List<Item> hiddenItems = new ArrayList<>(); // 已隐藏的视频
     private TextView hideBtn; // 多选栏里的“隐藏 / 恢复”
+    private boolean unlocked;   // 已输入隐藏密码（离开播放器界面后重新上锁；去播放视频不算离开）
+    private boolean keepUnlock;
     private String filter = "all";
     private final List<TextView> chips = new ArrayList<>();
     private BaseAdapter adapter;
@@ -112,7 +114,13 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             TextView t = Ui.text(this, x[1], 14, Ui.TEXT, false);
             t.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
             t.setTag(x[0]);
-            t.setOnClickListener(v -> { filter = (String) v.getTag(); if (selecting) setSelecting(false); render(); });
+            t.setOnClickListener(v -> {
+                String want = (String) v.getTag();
+                Runnable go = () -> { filter = want; if (selecting) setSelecting(false); render(); };
+                // 打开“已隐藏”：设置了密码就要先输入密码
+                if ("hidden".equals(want) && !unlocked && HideLock.hasPassword(this)) HideLock.unlock(this, () -> { unlocked = true; go.run(); });
+                else go.run();
+            });
             chips.add(t);
             tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
         }
@@ -168,6 +176,17 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     protected void onPause() {
         super.onPause();
         DmApp.get().manager().removeListener(this);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // 离开播放器界面（回桌面、切到别的界面）：重新上锁，隐藏的视频不再显示
+        if (!keepUnlock && HideLock.hasPassword(this)) {
+            unlocked = false;
+            if ("hidden".equals(filter)) { filter = "all"; if (selecting) setSelecting(false); render(); }
+        }
+        keepUnlock = false;
     }
 
     @Override public void onUpdate() { }
@@ -334,7 +353,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         return l;
     }
 
-    private void play(Item it) { PlayerActivity.playFile(this, it.file, playlist()); }
+    private void play(Item it) { keepUnlock = true; PlayerActivity.playFile(this, it.file, playlist()); }
 
     private void menu(Item it) {
         List<String> items = new ArrayList<>();
@@ -433,6 +452,13 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             runOnUiThread(() -> {
                 if (selecting) setSelecting(false);
                 reload();
+                if (hide && fok > 0 && !HideLock.hasPassword(this) && !pos.getBoolean("askedHidePw", false)) {
+                    pos.edit().putBoolean("askedHidePw", true).apply();
+                    new AlertDialog.Builder(this).setTitle("设置隐藏密码？")
+                            .setMessage("设置后，要输入密码才能打开“已隐藏”。以后也可以在播放器设置里设置。")
+                            .setNegativeButton("以后再说", null)
+                            .setPositiveButton("设置密码", (d, w) -> HideLock.setNew(this, () -> unlocked = true)).show();
+                }
                 Toast.makeText(this, (hide ? "已隐藏 " : "已恢复 ") + fok + " 个" + (ffail > 0 ? "，" + ffail + " 个失败（文件可能不是 DM 下载或导入的）" : "")
                         + (hide ? "\n点“已隐藏”可以查看和恢复" : ""), Toast.LENGTH_LONG).show();
             });
