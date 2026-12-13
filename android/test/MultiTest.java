@@ -51,6 +51,11 @@ public class MultiTest {
       {b2, "255人混战！玩家做的战地1离线人机补丁太牛了！"},
     };
     for (String[] tt : titles) { String got = MediaSniff.titleFromShare(tt[0], Links.find(tt[0])); ok(got.equals(tt[1]), "分享文字取文件名：" + got + (got.equals(tt[1]) ? "" : "（应为 " + tt[1] + "）")); }
+    String tk = "https://vt.tiktok.com/ZSGkG6umr/\n\n\nhttps://vt.tiktok.com/ZSGkGB8we/";
+    ok("https://vt.tiktok.com/ZSGkG6umr/".equals(Links.find(tk)) && "tiktok".equals(Links.platform(Links.find(tk))), "TikTok 短链接（两个链接一起粘贴时取第一个）：" + Links.find(tk));
+    ok("tiktok".equals(Links.platform("https://vt.tiktok.com/ZSGkGB8we/")), "第二个 TikTok 链接也识别");
+    String ig = "https://www.instagram.com/p/Dgr-a1CBa9d/?utm_source=ig_web_copy_link&jplx=NTc4MTIwNjQ2YQ==";
+    ok(ig.equals(Links.find(ig)) && "instagram".equals(Links.platform(Links.find(ig))), "Instagram 链接（结尾的 == 也保留）：" + Links.find(ig));
     System.out.println("全部通过");
   }
 }

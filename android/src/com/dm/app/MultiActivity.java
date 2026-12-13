@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -46,7 +47,7 @@ import java.util.Map;
 public final class MultiActivity extends Activity implements MultiJobs.Watcher {
     private SharedPreferences p;
     private EditText input;
-    private LinearLayout result, found, jobsBox;
+    private LinearLayout result, found, jobsBox, loginBox;
     private TextView status, titleView;
     private EditText nameInput;
     private Button dlBtn;
@@ -125,6 +126,9 @@ public final class MultiActivity extends Activity implements MultiJobs.Watcher {
         mode.setTag("mode");
         result.addView(mode, Ui.margins(Ui.lp(-1, -2), this, 2, 6, 2, 0));
 
+        // 平台登录状态（在解析结果下面）
+        loginBox = panel(box);
+
         // 最近的下载
         box.addView(Ui.text(this, "最近的下载", 13, Ui.ACCENT, true), Ui.margins(Ui.lp(-1, -2), this, 6, 18, 0, 6));
         jobsBox = Ui.col(this);
@@ -152,6 +156,7 @@ public final class MultiActivity extends Activity implements MultiJobs.Watcher {
         super.onResume();
         MultiJobs.watch(this);
         renderJobs();
+        renderLogin(); // 从 DM 浏览器登录回来后刷新
         UpdateGate.check(this);
         TextView mode = result.findViewWithTag("mode");
         if (mode != null) mode.setText("保存模式：" + modeName(p.getString("mode", "merged")) + "（在设置里改）");
@@ -396,6 +401,87 @@ public final class MultiActivity extends Activity implements MultiJobs.Watcher {
         if (pageUrl != null && pageUrl.startsWith("http")) hd.put("Referer", pageUrl);
         hd.put("User-Agent", ua);
         return m.add(it.url, filename, dir.getAbsolutePath(), 0, hd, "hls".equals(it.kind) ? "hls" : "file", true);
+    }
+
+    // ================= 平台登录状态 =================
+    /** 平台、登录后才有的 Cookie、登录页 */
+    private static final String[][] LOGIN = {
+            {"douyin", "https://www.douyin.com/", "sessionid,sessionid_ss", "https://www.douyin.com/"},
+            {"tiktok", "https://www.tiktok.com/", "sessionid,sessionid_ss", "https://www.tiktok.com/login"},
+            {"xiaohongshu", "https://www.xiaohongshu.com/", "customer-sso-sid,access-token-creator.xiaohongshu.com", "https://www.xiaohongshu.com/explore"},
+            {"bilibili", "https://www.bilibili.com/", "SESSDATA", "https://passport.bilibili.com/login"},
+            {"youtube", "https://www.youtube.com/", "LOGIN_INFO,SAPISID", "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2F"},
+            {"instagram", "https://www.instagram.com/", "sessionid", "https://www.instagram.com/accounts/login/"},
+    };
+
+    /** 看 DM 浏览器里有没有这个平台登录后才有的 Cookie（只在手机上判断，不联网） */
+    static boolean loggedIn(String site, String names) {
+        String c = CookieManager.getInstance().getCookie(site);
+        if (c == null) return false;
+        for (String part : c.split(";")) {
+            String[] kv = part.trim().split("=", 2);
+            if (kv.length == 2 && kv[1].trim().length() > 8) for (String n : names.split(",")) if (n.equals(kv[0].trim())) return true;
+        }
+        return false;
+    }
+
+    private void renderLogin() {
+        loginBox.removeAllViews();
+        loginBox.addView(Ui.text(this, "平台登录状态", 16, Ui.TEXT, true), Ui.margins(Ui.lp(-1, -2), this, 2, 0, 0, 6));
+        for (int i = 0; i < LOGIN.length; i++) {
+            String[] L = LOGIN[i];
+            if (i > 0) {
+                View d = new View(this);
+                d.setBackgroundColor(Ui.LINE);
+                loginBox.addView(d, Ui.lp(-1, 1));
+            }
+            boolean on = loggedIn(L[1], L[2]);
+            LinearLayout row = Ui.row(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10));
+            row.setBackground(Ui.ripple(this));
+            TextView tag = Ui.text(this, Links.name(L[0]), 13, Color.WHITE, true);
+            tag.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+            tag.setBackground(Ui.round(platformColor(L[0]), Ui.dp(this, 8)));
+            row.addView(tag);
+            row.addView(new View(this), Ui.lp(0, 1, 1));
+            row.addView(Ui.text(this, on ? "已登录" : "未检测到登录  ›", 14, on ? Ui.ACCENT : Ui.MUTED, on));
+            row.setOnClickListener(v -> {
+                if (on) {
+                    new AlertDialog.Builder(this).setTitle(Links.name(L[0]) + " 已登录")
+                            .setItems(new String[]{"打开" + Links.name(L[0]) + "（查看或切换账号）", "退出登录（清除 DM 里这个平台的登录信息）"}, (d, w) -> {
+                                if (w == 0) openLogin(L[3]);
+                                else { logout(L[1]); renderLogin(); toast("已退出 " + Links.name(L[0])); }
+                            }).setNegativeButton("取消", null).show();
+                } else {
+                    if ("youtube".equals(L[0])) toast("Google 可能不允许在 App 内置浏览器里登录；登不上也可以先解析公开视频");
+                    openLogin(L[3]);
+                }
+            });
+            loginBox.addView(row, Ui.lp(-1, -2));
+        }
+        loginBox.addView(Ui.text(this, "登录状态根据 DM 浏览器里的登录信息判断（只在手机上判断，不联网）。未登录时部分作品可能解析不到；点平台就在 DM 浏览器里打开登录页，登录后回到这里即可。", 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 2, 8, 2, 0));
+    }
+
+    private void openLogin(String url) {
+        startActivity(new Intent(this, BrowserActivity.class).putExtra("url", url).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+    }
+
+    /** 清除这个平台在 DM 里的 Cookie（把每个 Cookie 设成已过期） */
+    private void logout(String site) {
+        CookieManager cm = CookieManager.getInstance();
+        String c = cm.getCookie(site);
+        if (c == null) return;
+        String host = Uri.parse(site).getHost();
+        String domain = host == null ? "" : host.replaceFirst("^www\\.", "");
+        for (String part : c.split(";")) {
+            String name = part.trim().split("=", 2)[0];
+            if (name.isEmpty()) continue;
+            String exp = name + "=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/";
+            cm.setCookie(site, exp);
+            cm.setCookie(site, exp + "; Domain=." + domain);
+        }
+        cm.flush();
     }
 
     // ================= 最近的下载 =================
