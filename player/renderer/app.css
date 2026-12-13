@@ -340,3 +340,9 @@ body.theme-soft .ntp .search input, body.theme-soft .ntp .search { border-radius
 body.theme-soft #dropdown, body.theme-soft .upd-card, body.theme-soft .ext-card { border-radius: 22px; background: #f3f7f6; }
 body.theme-soft .btn.primary, body.theme-soft .dd-media .acts button.pri, body.theme-soft .dd-dl .acts button.pri { background: #2f3a3d; border-color: #2f3a3d; color: #fff; }
 body.theme-soft .ib:hover, body.theme-soft .ib.open { background: rgba(0, 0, 0, .07); }
+body.theme-soft .inner { background: transparent; }
+body.theme-soft .set-group h3 { border-bottom: 1px solid var(--line); }
+body.theme-soft .btn { border: 0; background: rgba(0, 0, 0, .06); }
+body.theme-soft .modal-box { border-radius: 22px; background: #f3f7f6; }
+body.theme-soft select { border-radius: 10px; border: 0; background: rgba(0, 0, 0, .06); padding: 4px 8px; }
+body.theme-soft .switch input:checked + i { background: #2f3a3d; }

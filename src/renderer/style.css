@@ -304,3 +304,28 @@ dialog::backdrop { background: rgba(15, 23, 42, .35); backdrop-filter: blur(2px)
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: rgba(120, 130, 150, .35); border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: rgba(120, 130, 150, .55); }
+
+
+/* ================= 清新风格（设置 → 常规 → 界面风格） ================= */
+body.theme-soft {
+  --bg: #dde6e4; --panel: rgba(243, 247, 246, .88); --line: rgba(0, 0, 0, .08); --text: #1f2a2c; --muted: #637173;
+  --accent: #2f3a3d; --accent-soft: rgba(47, 58, 61, .1); --row-hover: rgba(255, 255, 255, .45); --row-sel: rgba(47, 58, 61, .12);
+  --bar-bg: rgba(0, 0, 0, .08); --seg-done: #8fb3aa; --seg-active: #3d8a7e;
+  color-scheme: light;
+  background: linear-gradient(#e6eeec, #d3dfdc) fixed;
+}
+body.theme-soft .toolbar { background: transparent; border-bottom: 0; }
+body.theme-soft .toolbar button, body.theme-soft .btn { border-radius: 18px; }
+body.theme-soft .btn.primary, body.theme-soft button.primary { background: #2f3a3d; border-color: #2f3a3d; color: #fff; }
+body.theme-soft dialog { border-radius: 24px; background: #f3f7f6; border: 0; box-shadow: 0 20px 60px rgba(0, 0, 0, .25); }
+body.theme-soft input, body.theme-soft select, body.theme-soft textarea { border-radius: 10px; }
+body.theme-soft .tabs { border-bottom-color: var(--line); }
+body.theme-soft .sidebar { background: transparent; border-right: 0; }
+body.theme-soft .filter { border-radius: 16px; height: 34px; }
+body.theme-soft .filter.active { background: rgba(47, 58, 61, .12); color: var(--text); }
+body.theme-soft .content { margin: 0 10px 0 0; }
+body.theme-soft .table-wrap { border-radius: 22px; background: var(--panel); box-shadow: 0 1px 3px rgba(0, 0, 0, .05); }
+body.theme-soft thead th { background: #eef3f2; }
+body.theme-soft .statusbar { background: transparent; border-top: 0; }
+body.theme-soft .filter.active { box-shadow: none; border-left: 0; }
+body.theme-soft .filter.active::before { display: none; }

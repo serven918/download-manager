@@ -432,6 +432,19 @@ app.whenReady().then(async () => {
   await sleep(300);
 
   // 5. 关闭主窗口 → 悬浮窗还在，显示速度
+  // 界面风格：设置 → 常规 → 清新
+  await js(`openSettings(); document.getElementById('sTheme').value = 'soft'; document.getElementById('settingsForm').requestSubmit()`);
+  await sleep(600);
+  const th = await js(`({ on: document.body.classList.contains('theme-soft'), saved: settings.theme, bg: getComputedStyle(document.body).getPropertyValue('--bg').trim() })`);
+  check(th.on && th.saved === 'soft' && th.bg === '#dde6e4', `设置 → 常规 → 界面风格选“清新”：整个界面换成灰绿色并记住（${th.bg}）`);
+  await shot(win, 'u-theme-soft.png');
+  await js(`openSettings()`);
+  await sleep(300);
+  await shot(win, 'u-theme-soft-settings.png');
+  await js(`document.getElementById('sTheme').value = 'classic'; document.getElementById('settingsForm').requestSubmit()`);
+  await sleep(400);
+  check(!(await js(`document.body.classList.contains('theme-soft')`)), '改回“经典”风格');
+
   await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/big-movie.mkv' }])`);
   await sleep(2500);
   win.close();

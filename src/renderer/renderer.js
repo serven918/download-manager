@@ -588,6 +588,7 @@ function openSettings() {
   $('#sShutdownAlways').checked = !!s.shutdownAlways;
   $('#sAllowExt').checked = !!s.allowExtChange;
   $('#sFloatMode').value = s.floatMode || 'always';
+  $('#sTheme').value = s.theme === 'soft' ? 'soft' : 'classic';
   $('#sClip').checked = s.clipboardMonitor;
   $(s.clipboardAction === 'auto' ? '#sClipAuto' : '#sClipPrompt').checked = true;
   $('#sClipSmart').checked = s.clipboardSmart !== false;
@@ -624,6 +625,7 @@ $('#settingsForm').addEventListener('submit', async () => {
     shutdownAlways: $('#sShutdownAlways').checked,
     allowExtChange: $('#sAllowExt').checked,
     floatMode: $('#sFloatMode').value,
+    theme: $('#sTheme').value,
     clipboardMonitor: $('#sClip').checked,
     clipboardAction: $('#sClipAuto').checked ? 'auto' : 'prompt',
     clipboardSmart: $('#sClipSmart').checked,
@@ -631,7 +633,12 @@ $('#settingsForm').addEventListener('submit', async () => {
     schedule: { enabled: $('#sSchedOn').checked, start: $('#sSchedStart').value || '02:00', stop: $('#sSchedStop').value || '07:00' },
   });
   renderStatus();
+  applyTheme();
 });
+
+/** 界面风格：经典 / 清新（选了马上生效，不用重启） */
+function applyTheme() { document.body.classList.toggle('theme-soft', settings.theme === 'soft'); }
+$('#sTheme').addEventListener('change', (e) => document.body.classList.toggle('theme-soft', e.target.value === 'soft')); // 选的时候先预览
 
 function renderStatus() {
   $('#sbLimit').textContent = settings.speedLimitKB ? `限速 ${fmtBytes(settings.speedLimitKB * 1024)}/s` : '';
@@ -647,6 +654,7 @@ window.addEventListener('resize', renderDetail);
   $('#sbVersion').textContent = 'v' + ver;
   $('#setVersion').textContent = 'DM v' + ver;
   settings = await api.getSettings();
+  applyTheme();
   tasks = await api.list();
   renderStatus();
   render();
