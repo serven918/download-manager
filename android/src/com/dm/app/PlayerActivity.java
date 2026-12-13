@@ -191,6 +191,7 @@ public final class PlayerActivity extends Activity {
         hint.setPadding(Ui.dp(this, 24), Ui.dp(this, 14), Ui.dp(this, 24), Ui.dp(this, 14));
         hint.setBackground(Ui.round(0xB3101318, Ui.dp(this, 18)));
         hint.setFontFeatureSettings("tnum");
+        hint.setMinWidth(Ui.dp(this, 168)); // 宽度固定，滑动时文字变化不会让画面反复重新排版
         hint.setVisibility(View.GONE);
         root.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
@@ -304,6 +305,7 @@ public final class PlayerActivity extends Activity {
             prepared = true;
             int w = p.getVideoWidth(), hh = p.getVideoHeight();
             video.setVideoSize(w, hh);
+            p.setOnSeekCompleteListener(x -> seekBusy = false);
             p.setOnVideoSizeChangedListener((x, vw2, vh2) -> video.setVideoSize(vw2, vh2));
             audioCover.setVisibility(w == 0 ? View.VISIBLE : View.GONE);
             if ("auto".equals(prefs.getString("orientation", "portrait")) && w > 0 && hh > 0) {
@@ -590,6 +592,9 @@ public final class PlayerActivity extends Activity {
                         gesture = 1;
                         seekBase = video.getCurrentPosition();
                         seekTarget = seekBase;
+                        // 滑动时先暂停：边播边跳会让解码器忙不过来，画面卡顿
+                        resumeAfterSeek = video.isPlaying();
+                        if (resumeAfterSeek) video.pause();
                         lastX = e.getX();
                         lastMoveAt = System.currentTimeMillis();
                         userSeeking = true;          // 进度条跟着手指走，不被播放进度覆盖
@@ -630,9 +635,11 @@ public final class PlayerActivity extends Activity {
                     hint.setText((diff >= 0 ? "▶▶  +" : "◀◀  -") + fmt(Math.abs(diff) * 1000L) + "\n" + fmt(seekTarget) + " / " + fmt(dur));
                     hint.setVisibility(View.VISIBLE);
                     if (dur > 0) { seek.setProgress((int) ((long) seekTarget * 1000 / dur)); timeCur.setText(fmt(seekTarget)); }
-                    // 边滑边看：每 250 毫秒把画面跳到当前位置（快速定位到关键帧）
-                    if (now - lastLiveSeek > 250) {
+                    // 边滑边看：上一次跳转完成了才跳下一次（不排队），最快每 150 毫秒一次
+                    if (now - lastLiveSeek > 150 && (!seekBusy || now - lastLiveSeek > 1500) && Math.abs(seekTarget - lastLiveTarget) > 300) {
                         lastLiveSeek = now;
+                        lastLiveTarget = seekTarget;
+                        seekBusy = true;
                         quickSeek(seekTarget);
                     }
                 } else if (gesture == 2) {
@@ -653,7 +660,12 @@ public final class PlayerActivity extends Activity {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (gesture == 1 && prepared) { preciseSeek(seekTarget); userSeeking = false; autoHide(); }
+                if (gesture == 1 && prepared) {
+                    preciseSeek(seekTarget);
+                    userSeeking = false;
+                    if (resumeAfterSeek) { video.start(); resumeAfterSeek = false; }
+                    autoHide();
+                }
                 if (gesture != 0) hint.setVisibility(View.GONE);
                 gesture = 0;
                 stopHoldSpeed();
@@ -665,6 +677,9 @@ public final class PlayerActivity extends Activity {
 
     private float lastX;
     private long lastMoveAt, lastLiveSeek;
+    private int lastLiveTarget = -1;
+    private volatile boolean seekBusy;     // 上一次跳转还没完成
+    private boolean resumeAfterSeek;       // 滑动前在播放，松手后继续播放
 
     /** 滑动时的快速定位（跳到最近的关键帧，画面马上更新） */
     private void quickSeek(int ms) {
