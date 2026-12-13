@@ -1,6 +1,6 @@
 'use strict';
 // DM-player（DM 播放器）：全能视频播放器 + 仿 Chrome 的浏览器。和 DM 下载器是两个独立的软件。
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, session, webContents, clipboard, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, session, webContents, clipboard, nativeImage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -230,6 +230,29 @@ async function launchDM(show) {
   }
   try { await shell.openExternal(show ? 'dmdl://show' : 'dmdl://launch'); return 'started'; } catch (_) { return 'missing'; }
 }
+// 按住“DM 播放器”标签拖动整个窗口（位置用主进程里的鼠标坐标算，缩放比例不同的屏幕也准）
+let winDrag = null;
+ipcMain.on('win-drag', (_e, what) => {
+  if (!win || win.isDestroyed()) return;
+  if (process.env.DMP_TEST) (global.__dmpWinDrag = global.__dmpWinDrag || []).push(what); // 测试用：记下收到的指令
+  const p = screen.getCursorScreenPoint();
+  if (what === 'max') { if (win.isMaximized()) win.unmaximize(); else win.maximize(); return; }
+  if (what === 'start') {
+    if (win.isMaximized() || win.isFullScreen()) {
+      // 最大化时拖动：先还原，窗口跟着鼠标（鼠标在窗口里的横向位置按比例保持）
+      const b = win.getBounds();
+      const ratio = (p.x - b.x) / Math.max(1, b.width);
+      if (win.isFullScreen()) win.setFullScreen(false);
+      win.unmaximize();
+      const nb = win.getBounds();
+      win.setPosition(Math.round(p.x - nb.width * ratio), Math.round(p.y - 18));
+    }
+    const b = win.getBounds();
+    winDrag = { dx: p.x - b.x, dy: p.y - b.y };
+  } else if (what === 'move' && winDrag) {
+    win.setPosition(Math.round(p.x - winDrag.dx), Math.round(p.y - winDrag.dy));
+  } else if (what === 'end') winDrag = null;
+});
 ipcMain.handle('set-overlay', (_e, o) => { try { win.setTitleBarOverlay({ color: o.color, symbolColor: o.symbolColor, height: 40 }); } catch (_) { /* 不是 Windows */ } });
 ipcMain.handle('open-dm', async () => {
   if (await postShow()) return 'shown';

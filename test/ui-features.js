@@ -31,15 +31,13 @@ const chunk = Buffer.alloc(64 * 1024, 3);
 http.createServer((req, res) => {
   if (req.url.startsWith('/upd/package.json')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"name":"dm","version":"99.1.0"}'); }
   if (req.url.startsWith('/upd/CHANGELOG.md')) { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('# 更新日志\n\n## 99.1.0（2027-01-02）\n\n- 新功能甲\n- 新功能乙\n\n## 99.0.0（2027-01-01）\n\n- 新功能丙\n\n## 1.0.0（2026-01-01）\n\n- 很旧的\n'); }
-  // 多平台下载用的假作品页：网页自己加载一个视频
-  if (req.url.startsWith('/mp-page')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><title>测试作品 第一集 - 抖音</title><body><video src="/mp/clip.mp4" autoplay muted></video><script>fetch("/mp/clip.mp4",{headers:{Range:"bytes=0-1023"}})</script></body>'); }
   const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
   const total = req.url.includes('big') ? SIZE * 10 : req.url.includes('tiny') ? 128 * 1024 : req.url.includes('night') ? 3 * 1024 * 1024 : SIZE;
   const start = m ? +m[1] : 0;
   const end = m && m[2] ? +m[2] : total - 1;
   const named = req.url.startsWith('/download') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('季度报告.pdf')}` } : {};
   res.writeHead(m ? 206 : 200, {
-    'Content-Type': req.url.startsWith('/mp/') ? 'video/mp4' : 'application/octet-stream', 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...named,
+    'Content-Type': 'application/octet-stream', 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ...named,
     ...(m ? { 'Content-Range': `bytes ${start}-${end}/${total}` } : {}),
   });
   let left = end - start + 1;
@@ -297,13 +295,11 @@ app.whenReady().then(async () => {
   if (addWin()) addWin().close();
   await sleep(400);
 
-  // 4c1d. 设置 → 关于 DM
-  await js(`document.getElementById('btnSettings').click()`);
-  await sleep(300);
-  await js(`document.querySelector('#settingsDialog .tab[data-tab=about]').click()`);
+  // 4c1d. 主界面 → 关于 DM
+  await js(`document.getElementById('btnAbout').click()`);
   await sleep(300);
   const ab = await js(`({ ver: document.getElementById('aboutVer').textContent, items: [...document.querySelectorAll('[data-about]')].map((b) => b.textContent.replace('›', '').trim()) })`);
-  check(/^v\d/.test(ab.ver) && ab.items.join('、') === '版本更新内容、用户协议、隐私政策、侵权投诉指引、客服中心', `设置里有“关于 DM”：当前版本 ${ab.ver}，${ab.items.join('、')}`);
+  check(/^v\d/.test(ab.ver) && ab.items.join('、') === '版本更新内容、用户协议、隐私政策、侵权投诉指引、客服中心' && await js(`document.getElementById('aboutDialog').open`), `主界面工具栏的“关于”打开“关于 DM”：当前版本 ${ab.ver}，${ab.items.join('、')}`);
   await shot(win, 'ui-about.png');
   await js(`document.querySelector('[data-about=privacy]').click()`);
   await sleep(1500);
@@ -311,17 +307,32 @@ app.whenReady().then(async () => {
   const lt = lw ? await lw.webContents.executeJavaScript(`({ h: [...document.querySelectorAll('h1')].map((x) => x.textContent), hash: location.hash, ver: document.body.innerText.includes('{{VERSION}}') })`) : null;
   check(lt && lt.h.join('、') === '用户协议、隐私政策、侵权投诉指引、客服中心' && lt.hash === '#privacy' && !lt.ver, '点“隐私政策”打开说明页并跳到对应章节，版本号已填好');
   if (lw) { await shot(lw, 'ui-legal.png'); lw.close(); }
+  await js(`document.getElementById('aboutDialog').close()`);
+  // 设置 → 帮助
+  await js(`document.getElementById('btnSettings').click()`);
+  await sleep(300);
+  await js(`document.querySelector('#settingsDialog .tab[data-tab=help]').click()`);
+  await sleep(300);
+  const hp = await js(`[...document.querySelectorAll('[data-help]')].map((b) => b.textContent.replace('›', '').trim())`);
+  check(hp.length === 7 && hp[0] === '使用说明（全部）', `设置里有“帮助”：${hp.join('、')}`);
+  await shot(win, 'ui-settings-help.png');
+  await js(`document.querySelector('[data-help=keys]').click()`);
+  await sleep(1500);
+  const hw = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('help.html'));
+  check(!!hw, '点“快捷键”打开使用说明');
+  if (hw) hw.close();
   await js(`document.getElementById('settingsDialog').close()`);
 
   // 4c1e. 关于 DM → 检查更新（从 GitHub 读取）
-  await js(`document.getElementById('btnSettings').click()`);
+  await js(`document.getElementById('btnAbout').click()`);
   await sleep(300);
-  await js(`document.querySelector('#settingsDialog .tab[data-tab=about]').click(); document.getElementById('btnCheckUpdate').click()`);
+  await js(`document.getElementById('btnCheckUpdate').click()`);
   await sleep(2500);
   const ud2 = await js(`({ open: document.getElementById('updateDialog').open, title: document.getElementById('updTitle').textContent, vers: [...document.querySelectorAll('#updNotes h3')].map((x) => x.textContent), items: document.querySelectorAll('#updNotes li').length })`);
   check(ud2.open && ud2.title === '发现新版本 v99.1.0' && ud2.vers.length === 2 && ud2.items === 3, `检查更新：发现新版本，列出比当前新的 ${ud2.vers.length} 个版本的更新内容（${ud2.vers.join('、')}）`);
   await shot(win, 'ui-update.png');
   await js(`document.getElementById('updateDialog').close()`);
+  await js(`document.getElementById('aboutDialog').close()`);
   await sleep(300);
 
   // 4c1e2. 打开软件时发现新版本：强制更新（不能关闭），下载新版安装包后自动打开安装程序
@@ -434,31 +445,11 @@ app.whenReady().then(async () => {
   await sleep(300);
 
   // 5. 关闭主窗口 → 悬浮窗还在，显示速度
-  // 多平台下载：粘贴分享文字 → 解析（打开作品、抓视频地址）→ 下载
-  await js(`window.idw.openMulti()`);
-  await sleep(1500);
-  const mw = BrowserWindow.getAllWindows().find((w) => w.getTitle() === '多平台下载');
-  check(!!mw, '工具栏“多平台下载”打开多平台下载窗口');
-  const mjs = (c) => mw.webContents.executeJavaScript(c);
-  await mjs(`document.getElementById('text').value = '【测试作品 第一集】 http://127.0.0.1:18998/mp-page 复制此链接，打开抖音，直接观看视频！'; document.getElementById('parse').click()`);
-  let mr = null;
-  for (let i = 0; i < 40; i++) { await sleep(500); mr = await mjs(`({ items: document.querySelectorAll('#items input').length, name: document.getElementById('name').value, status: document.getElementById('status').textContent, dl: !document.getElementById('dlRow').hidden })`); if (mr.dl) break; }
-  check(mr.items === 1 && mr.name === '测试作品 第一集', `解析：打开作品页，抓到网页自己加载的视频（${mr.items} 个），文件名取分享文字里的标题“${mr.name}”`);
-  check(await mjs(`document.querySelectorAll('.lg').length`) === 6, '平台登录状态列出 6 个平台');
-  await shot(mw, 'm-multi-parsed.png');
-  await mjs(`document.getElementById('download').click()`);
-  let jt = '';
-  for (let i = 0; i < 60; i++) { await sleep(500); jt = await mjs(`(document.querySelector('.job .s') || {}).textContent || ''`); if (jt === '已完成') break; }
-  const mfile = path.join(tmp, 'dl', 'DM', '多平台', '测试作品 第一集.mp4');
-  check(jt === '已完成' && fs.existsSync(mfile), `下载：交给 DM 下载引擎，保存到 下载目录/多平台/测试作品 第一集.mp4（${jt}）`);
-  await shot(mw, 'm-multi-done.png');
-  mw.close();
-
   // 界面风格：设置 → 常规 → 清新
   await js(`openSettings(); document.getElementById('sTheme').value = 'soft'; document.getElementById('settingsForm').requestSubmit()`);
   await sleep(600);
   const th = await js(`({ on: document.body.classList.contains('theme-soft'), saved: settings.theme, bg: getComputedStyle(document.body).getPropertyValue('--bg').trim() })`);
-  check(th.on && th.saved === 'soft' && th.bg === '#dde6e4', `设置 → 常规 → 界面风格选“清新”：整个界面换成灰绿色并记住（${th.bg}）`);
+  check(th.on && th.saved === 'soft' && th.bg === '#e2ebe8', `设置 → 常规 → 界面风格选“清新”：整个界面换成灰绿色并记住（${th.bg}）`);
   await shot(win, 'u-theme-soft.png');
   await js(`openSettings()`);
   await sleep(300);

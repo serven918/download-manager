@@ -17,6 +17,7 @@ const DEFAULTS = {
   search: 'baidu', home: 'ntp', homeUrl: '', adblock: true, sendToDM: true, showBookmarksBar: true, adAllow: [], downloadDir: '',
   // 外观
   theme: 'classic',
+  fitWidth: true,
 };
 const SEARCH = {
   baidu: ['百度', 'https://www.baidu.com/s?wd='],

@@ -35,6 +35,9 @@ public final class Ui {
         MUTED = soft ? 0xFF6B7678 : 0xFF7A808A;
         LINE = soft ? 0x1F000000 : 0xFFE3E5E9;
         BG = soft ? 0xFFDDE6E4 : 0xFFF4F5F7;
+        GRAD_A = soft ? 0xFF6BB5A6 : 0xFF3B82F6;
+        GRAD_B = soft ? 0xFF3D8A7E : 0xFF6366F1;
+        CHIP = soft ? 0x141F2A2C : 0xFFF1F3F7;
     }
     public static void setTheme(Context c, String theme) {
         c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putString("theme", theme).apply();
@@ -51,7 +54,7 @@ public final class Ui {
     /** 分组卡片的背景 */
     public static GradientDrawable panel(Context c) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(soft ? 0xD9F3F7F6 : Color.WHITE);
+        g.setColor(soft ? 0xF0F6F9F8 : Color.WHITE);
         g.setCornerRadius(dp(c, soft ? 26 : 14));
         return g;
     }
@@ -101,10 +104,10 @@ public final class Ui {
             bar.setBackgroundColor(0xFFFFFFFF);
             bar.setElevation(dp(a, 8));
         }
-        // 底部：多平台 / 下载 / 浏览器 / 播放器
-        String[] names = {"多平台", "下载", "浏览器", "播放器"};
-        int[] icons = {com.dm.downloader.R.drawable.ic_tab_multi, com.dm.downloader.R.drawable.ic_tab_dl, com.dm.downloader.R.drawable.ic_tab_web, com.dm.downloader.R.drawable.ic_tab_play};
-        Class<?>[] cls = {MultiActivity.class, MainActivity.class, BrowserActivity.class, LibraryActivity.class};
+        // 底部：下载 / 浏览器 / 播放器
+        String[] names = {"下载", "浏览器", "播放器"};
+        int[] icons = {com.dm.downloader.R.drawable.ic_tab_dl, com.dm.downloader.R.drawable.ic_tab_web, com.dm.downloader.R.drawable.ic_tab_play};
+        Class<?>[] cls = {MainActivity.class, BrowserActivity.class, LibraryActivity.class};
         for (int i = 0; i < names.length; i++) {
             final int k = i;
             LinearLayout item = col(a);
@@ -138,7 +141,8 @@ public final class Ui {
     }
 
     // ================= 美化用的公共样式 =================
-    public static final int GRAD_A = 0xFF3B82F6, GRAD_B = 0xFF6366F1; // 品牌渐变：蓝 → 靛
+    public static int GRAD_A = 0xFF3B82F6, GRAD_B = 0xFF6366F1; // 品牌渐变：蓝 → 靛（清新风格是青绿）
+    public static int CHIP = 0xFFF1F3F7; // 没选中的筛选标签
 
     /** 渐变圆角背景 */
     public static GradientDrawable gradient(int a, int b, float radius) {
@@ -208,7 +212,7 @@ public final class Ui {
     /** 列表卡片：白色圆角 + 点按水波纹 + 轻微阴影 */
     public static android.graphics.drawable.Drawable card(Context c, int color) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(soft && color == Color.WHITE ? 0xD9F3F7F6 : color);
+        g.setColor(soft && color == Color.WHITE ? 0xF0F6F9F8 : soft && color == 0xFFE3EDFF ? 0x263D8A7E : color); // 清新：卡片更实、选中是浅青绿
         float r = dp(c, soft ? 24 : 12);
         g.setCornerRadius(r);
         GradientDrawable mask = new GradientDrawable();

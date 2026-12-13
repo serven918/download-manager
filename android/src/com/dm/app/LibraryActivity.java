@@ -154,7 +154,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         empty.setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
         box.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         page.addView(box, Ui.lp(-1, 0, 1));
-        page.addView(Ui.sectionBar(this, 3));
+        page.addView(Ui.sectionBar(this, 2));
         setContentView(page);
     }
 
@@ -341,7 +341,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             boolean on = t.getTag().equals(filter);
             // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
             t.setTextColor(on ? Color.WHITE : 0xFF4E5969);
-            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(0xFFF1F3F7, 0, this));
+            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(Ui.CHIP, 0, this));
         }
         empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(all.isEmpty()
@@ -736,7 +736,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             if (p > 0) {
                 TextView seen = Ui.text(a, "看到 " + PlayerActivity.fmt(p) + (total > 0 ? " / " + PlayerActivity.fmt(total) : ""), 11, Ui.ACCENT, true);
                 seen.setPadding(Ui.dp(a, 7), Ui.dp(a, 1), Ui.dp(a, 7), Ui.dp(a, 1));
-                seen.setBackground(Ui.pill(0xFFEAF1FF, 0, a));
+                seen.setBackground(Ui.pill(Ui.soft ? 0x1F3D8A7E : 0xFFEAF1FF, 0, a));
                 mid.addView(seen, Ui.margins(Ui.lp(-2, -2), a, 0, 5, 0, 0));
             }
             row.addView(mid, Ui.lp(0, -2, 1));

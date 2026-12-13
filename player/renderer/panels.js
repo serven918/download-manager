@@ -300,7 +300,7 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
     const r = document.createElement('div');
     r.className = 'dd-row';
     r.title = x.description;
-    r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : x.popup ? '点一下打开' : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
+    r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : x.unsupported && x.unsupported.length ? '⚠ 可能用不了（DM-player 不支持它用到的功能）' : x.popup ? '点一下打开' : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
     r.onclick = async () => {
       const rr = $('#btnExt').getBoundingClientRect();
       closeDropdown();
@@ -353,7 +353,8 @@ async function renderExtensions(el) {
   $('[data-a=opendm]', dm).onclick = openDM;
   for (const x of await window.dmp.extList()) {
     const c = card(x.icon || DM_EXT_ICON, x.name, x.version, x.description,
-      `<div class="ext-src">${x.from ? '来自 ' + esc(x.from) : ''}${x.mv ? ' · Manifest V' + x.mv : ''}${x.error ? `<span class="err"> · 加载失败：${esc(x.error)}</span>` : ''}</div>`,
+      `<div class="ext-src">${x.from ? '来自 ' + esc(x.from) : ''}${x.mv ? ' · Manifest V' + x.mv : ''}${x.error ? `<span class="err"> · 加载失败：${esc(x.error)}</span>` : ''}</div>`
+        + (x.unsupported && x.unsupported.length ? `<div class="ext-warn">⚠ 可能用不了：用到了 DM-player 不支持的浏览器功能（${esc(x.unsupported.slice(0, 4).join('、'))}${x.unsupported.length > 4 ? ' 等' : ''}），弹出窗口和设置页可能是空白。去广告可以用工具栏的盾牌（自带广告拦截）。</div>` : ''),
       `${x.options && x.id && x.enabled ? '<button class="dd-link" data-a="opt">选项</button>' : ''}<button class="dd-link" data-a="del">移除</button><span class="grow"></span><label class="switch"><input type="checkbox" ${x.enabled ? 'checked' : ''}><i></i></label>`);
     if (!x.enabled) c.classList.add('off');
     $('input', c).onchange = async (e) => { await window.dmp.extEnable(x.key, e.target.checked); toast(e.target.checked ? `已启用“${x.name}”，刷新网页后生效` : `已停用“${x.name}”`); renderExtensions(el); };

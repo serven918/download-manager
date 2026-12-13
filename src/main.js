@@ -27,8 +27,6 @@ app.setAppUserModelId('com.dm.downloader');
 let win = null;
 let tray = null;
 let manager = null;
-let multi = null; // 多平台下载
-const { setupMulti } = require('./multi');
 let quitting = false;
 
 const ICON = path.join(__dirname, 'assets', 'icon.png');
@@ -521,7 +519,6 @@ function updateTrayMenu() {
     Menu.buildFromTemplate([
       { label: '打开主界面', click: showWindow },
       { label: '新建任务…', click: () => promptAdd({ urls: [] }) },
-      { label: '多平台下载…', click: () => multi && multi.open() },
       { type: 'separator' },
       { label: '全部开始', click: () => manager.startAll() },
       { label: '全部暂停', click: () => manager.pauseAll() },
@@ -973,8 +970,6 @@ app.whenReady().then(() => {
   });
   manager.on('schedule', (what) => notify('定时任务', what === 'start' ? '已开始全部下载' : '已暂停全部下载'));
 
-  // 多平台下载（抖音、TikTok、小红书、B站、Instagram、YouTube）
-  multi = setupMulti({ getManager: () => manager, icon: ICON, preload: path.join(__dirname, 'preload.js'), bringToFront, rendererDir: path.join(__dirname, 'renderer') });
   registerIpc();
   createWindow();
   createTray();

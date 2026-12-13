@@ -323,7 +323,6 @@ $('#list tbody').addEventListener('dblclick', (e) => {
 
 const ids = () => [...selected];
 $('#btnAdd').onclick = () => api.newTask();
-$('#btnMulti').onclick = () => api.openMulti(); // 多平台下载
 $('#btnStart').onclick = () => api.start(ids());
 $('#btnPause').onclick = () => api.pause(ids());
 $('#btnDelete').onclick = () => askDelete(ids());
@@ -331,7 +330,8 @@ $('#btnStartAll').onclick = () => api.startAll();
 $('#btnPauseAll').onclick = () => api.pauseAll();
 $('#btnClear').onclick = () => askClearCompleted();
 $('#btnSettings').onclick = openSettings;
-$('#btnHelp').onclick = () => api.help();
+$('#btnAbout').onclick = () => $('#aboutDialog').showModal(); // 主界面上的“关于 DM”
+document.querySelectorAll('[data-help]').forEach((b) => { b.onclick = () => api.help(b.dataset.help || undefined); }); // 设置 → 帮助
 $('#newsAll').onclick = () => { $('#newsDialog').close(); api.help('changelog'); };
 $('#sbVersion').onclick = () => api.help('changelog');
 $('#sbVersion').title = '查看版本更新内容';

@@ -32,6 +32,20 @@
         <item name="android:textColorPrimary">#1D2129</item>
     </style>
 
+    <!-- 清新风格的弹窗：浅灰绿底、更大圆角、青绿色按钮 -->
+    <style name="DmAlertSoft" parent="DmAlert">
+        <item name="android:windowBackground">@drawable/dialog_bg_soft</item>
+        <item name="android:colorAccent">#3D8A7E</item>
+        <item name="android:colorPrimary">#2F3A3D</item>
+        <item name="android:textColorPrimary">#1F2A2C</item>
+    </style>
+    <!-- 清新风格时叠加在每个界面主题上：弹窗换成 DmAlertSoft，开关、勾选框换成青绿 -->
+    <style name="SoftOverlay">
+        <item name="android:alertDialogTheme">@style/DmAlertSoft</item>
+        <item name="android:colorAccent">#3D8A7E</item>
+        <item name="android:statusBarColor">#E6EEEC</item>
+    </style>
+
     <style name="DialogTheme" parent="android:Theme.Material.Light.Dialog">
         <item name="android:windowNoTitle">true</item>
         <item name="android:colorPrimary">@color/primary</item>

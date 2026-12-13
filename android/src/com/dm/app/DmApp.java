@@ -26,6 +26,18 @@ public final class DmApp extends Application {
         super.onCreate();
         instance = this;
         Ui.loadTheme(this); // 经典 / 清新 风格
+        // 清新风格：每个界面打开时叠加清新主题（弹窗、开关、勾选框跟着换颜色）
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) {
+                if (Ui.soft && !(a instanceof PlayerActivity)) a.getTheme().applyStyle(com.dm.downloader.R.style.SoftOverlay, true);
+            }
+            @Override public void onActivityStarted(android.app.Activity a) { }
+            @Override public void onActivityResumed(android.app.Activity a) { }
+            @Override public void onActivityPaused(android.app.Activity a) { }
+            @Override public void onActivityStopped(android.app.Activity a) { }
+            @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { }
+            @Override public void onActivityDestroyed(android.app.Activity a) { }
+        });
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager nm = getSystemService(NotificationManager.class);
             NotificationChannel p = new NotificationChannel(CH_PROGRESS, "下载进度", NotificationManager.IMPORTANCE_LOW);
@@ -55,7 +67,6 @@ public final class DmApp extends Application {
                 }
                 @Override public void onFailed(Task t) { }
             });
-            manager.addListener(MultiJobs.listener(this)); // 多平台下载：下完合成、被拒时风控冷却
         }
         return manager;
     }

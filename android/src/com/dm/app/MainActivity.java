@@ -151,7 +151,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         empty.setLineSpacing(0, 1.2f);
         listBox.addView(empty, new FrameLayout.LayoutParams(-1, -1));
         page.addView(listBox, Ui.lp(-1, 0, 1));
-        page.addView(Ui.sectionBar(this, 1)); // 底部：多平台 / 下载 / 浏览器 / 播放器
+        page.addView(Ui.sectionBar(this, 0)); // 底部：下载 / 浏览器 / 播放器
 
         // 新建按钮
         ImageButton fab = new ImageButton(this);
@@ -316,7 +316,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             boolean on = t.getTag().equals(filter);
             // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
             t.setTextColor(on ? Color.WHITE : 0xFF4E5969);
-            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(0xFFF1F3F7, 0, this));
+            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(Ui.CHIP, 0, this));
         }
     }
 

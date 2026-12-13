@@ -8,6 +8,8 @@ const zlib = require('zlib');
 const os = require('os');
 
 let ses = null;
+// DM-player 的内核（Electron）支持的扩展功能；用到其他功能的扩展可能打不开或不起作用（例如 AdGuard 的规则拦截）
+const SUPPORTED = new Set(['storage', 'unlimitedStorage', 'tabs', 'activeTab', 'scripting', 'webRequest', 'webRequestBlocking', 'management', 'i18n', 'runtime', 'extension', 'webNavigation']);
 const dir = () => path.join(app.getPath('userData'), 'extensions');
 const listFile = () => path.join(app.getPath('userData'), 'extensions.json');
 let list = []; // [{ id(安装目录名), path, enabled, from }]
@@ -66,17 +68,33 @@ function info() {
     let iconData = '';
     try { if (icon && fs.existsSync(icon)) iconData = 'data:image/png;base64,' + fs.readFileSync(icon).toString('base64'); } catch (_) { /* ignore */ }
     const opt = (m.options_ui && m.options_ui.page) || m.options_page || '';
+    const unsupported = [...new Set([...(m.permissions || []), ...(m.optional_permissions || [])].filter((p) => typeof p === 'string' && !SUPPORTED.has(p) && !/[:/*]/.test(p)))];
     return {
       key: it.id, id: ext ? ext.id : '', name: m.name || it.id, version: m.version || '', description: m.description || '', mv: m.manifest_version,
-      enabled: !!it.enabled, from: it.from || '', icon: iconData, popup: act.default_popup || '', options: opt, error: it.error || '', path: it.path,
+      enabled: !!it.enabled, from: it.from || '', icon: iconData, popup: act.default_popup || '', options: opt, error: it.error || '', path: it.path, unsupported,
     };
   });
 }
 
 /** 把一个扩展文件夹复制进来并加载 */
+/** 扩展的文件可能在压缩包里的一层子文件夹里：找到 manifest.json 所在的文件夹 */
+function findRoot(dir, depth = 0) {
+  if (fs.existsSync(path.join(dir, 'manifest.json'))) return dir;
+  if (depth >= 2) return null;
+  for (const n of fs.readdirSync(dir)) {
+    const p = path.join(dir, n);
+    try { if (fs.statSync(p).isDirectory()) { const r = findRoot(p, depth + 1); if (r) return r; } } catch (_) { /* ignore */ }
+  }
+  return null;
+}
+
 async function install(src, from, key) {
+  src = findRoot(src);
+  if (!src) throw new Error('里面没有 manifest.json，不是扩展程序');
   const m = readManifest(src);
-  key = key || (m.name || 'ext').replace(/[^\w一-龥-]+/g, '_').slice(0, 40) + '_' + Date.now().toString(36);
+  // 文件夹名只用英文和数字：路径里有中文时，加载扩展会报“找不到文件夹”
+  key = String(key || '').replace(/[^A-Za-z0-9_-]+/g, '');
+  if (!key) key = 'ext_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const dest = path.join(dir(), key);
   // 已装过同一个（同一个来源 id）：先卸掉旧的
   const old = list.find((x) => x.id === key);
@@ -84,6 +102,7 @@ async function install(src, from, key) {
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(dir(), { recursive: true });
   if (path.resolve(src) !== path.resolve(dest)) fs.cpSync(src, dest, { recursive: true });
+  if (!fs.existsSync(path.join(dest, 'manifest.json'))) throw new Error('复制扩展文件失败，请重试');
   // Chrome 打包时留下的签名文件夹，Electron 不需要
   fs.rmSync(path.join(dest, '_metadata'), { recursive: true, force: true });
   const item = { id: key, path: dest, enabled: true, from };

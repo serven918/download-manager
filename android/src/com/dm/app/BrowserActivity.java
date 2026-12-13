@@ -225,7 +225,7 @@ public final class BrowserActivity extends Activity {
         nav.addView(menu, Ui.lp(0, Ui.dp(this, 46), 1));
         page.addView(Ui.divider(this));
         page.addView(nav);
-        page.addView(Ui.sectionBar(this, 2)); // 多平台 / 下载 / 浏览器 / 播放器
+        page.addView(Ui.sectionBar(this, 1)); // 下载 / 浏览器 / 播放器
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
         buildSwitcher(root);

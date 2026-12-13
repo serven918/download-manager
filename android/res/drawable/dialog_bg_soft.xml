@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 清新风格的对话框：浅灰绿、更大圆角 -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="16dp">
+    <shape android:shape="rectangle">
+        <solid android:color="#F4F8F7" />
+        <corners android:radius="28dp" />
+    </shape>
+</inset>

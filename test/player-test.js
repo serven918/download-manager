@@ -92,6 +92,7 @@ const site = http.createServer((req, res) => {
   if (u.startsWith('/upd/player/package.json')) { res.writeHead(200); return res.end('{"version":"9.9.9"}'); }
   if (u.startsWith('/upd/player/CHANGELOG.md')) { res.writeHead(200); return res.end('# DM-player 更新日志\n\n## 9.9.9（2026-12-13）\n\n- 新功能甲\n- 新功能乙\n'); }
   if (u.startsWith('/dl/DM-player-Setup-9.9.9.exe')) { res.writeHead(200, { 'Content-Length': 200000 }); return res.end(Buffer.alloc(200000, 1)); }
+  if (u === '/wide') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><title>很宽的网页</title><body style="margin:0"><div style="width:1800px;height:300px;background:linear-gradient(90deg,#c7e9ff,#ffd6e7)">这个网页宽 1800 像素</div></body>'); }
   if (u.startsWith('/crx')) { res.writeHead(200, { 'Content-Type': 'application/x-chrome-extension' }); return res.end(crx); }
   if (u.startsWith('/files/')) { res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="setup.zip"' }); return res.end(Buffer.alloc(1024)); }
   if (u.startsWith('/ads/')) { adHits++; res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end('window.__ad=1'); }
@@ -231,7 +232,26 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('.tab:last-child').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
     await sleep(300);
     check(await js(`tabs.length`) === nTabs - 1, `双击标签页：关闭这个标签页（${nTabs} 个 → ${await js('tabs.length')} 个）`);
-    check(await js(`document.querySelector('.tab.pinned').draggable`) === true, '“DM 播放器”标签也可以按住拖动');
+    check(await js(`document.querySelector('.tab.pinned').draggable`) === false && await js(`document.querySelector('.tab:not(.pinned)').draggable`) === true, '网页标签按住拖动调整顺序；“DM 播放器”标签按住拖动是移动窗口');
+    {
+      const { ipcMain } = require('electron');
+      win.maximize();
+      await sleep(400);
+      ipcMain.emit('win-drag', {}, 'start');
+      ipcMain.emit('win-drag', {}, 'move');
+      ipcMain.emit('win-drag', {}, 'end');
+      await sleep(400);
+      const unmax = !win.isMaximized();
+      // 双击“DM 播放器”标签：最大化
+      await js(`(() => { const p = document.querySelector('.tab.pinned'); p.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); document.dispatchEvent(new MouseEvent('mouseup', {})); })()`);
+      await sleep(120);
+      await js(`(() => { const p = document.querySelector('.tab.pinned'); p.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); document.dispatchEvent(new MouseEvent('mouseup', {})); })()`);
+      await sleep(600);
+      const got = (global.__dmpWinDrag || []).join(',');
+      check(unmax && got.endsWith('start,move,end,max'), `按住“DM 播放器”拖动：最大化的窗口先还原再跟着鼠标走；双击“DM 播放器”标签发出最大化 / 还原（收到：${got}）`);
+      win.unmaximize();
+      await sleep(300);
+    }
 
     // 14. 地址栏后面的历史记录、书签：下拉打开
     await js(`navigate('http://127.0.0.1:${site.address().port}/', active.pinned ? null : active)`);
@@ -380,6 +400,13 @@ app.whenReady().then(async () => {
     await sleep(400);
     await shot('b-theme-soft-settings.png');
     await js(`saveSettings({ theme: 'classic' }); applyTheme()`);
+
+    // 23. 网页比窗口宽：自动按比例缩小
+    await js(`navigate('http://127.0.0.1:${site.address().port}/wide', active)`);
+    await sleep(3500);
+    const fz = await js(`({ zoom: active.zoom, w: active.wv.clientWidth })`);
+    check(fz.zoom < 1 && fz.zoom >= 0.5, `网页比窗口宽（1800 像素）：自动缩小到 ${Math.round(fz.zoom * 100)}%，刚好放下（窗口内宽 ${fz.w}）`);
+    await shot('b-fit-width.png');
 
     // 19. 设置里检查更新：发现新版本，下载安装包
     await js(`openSpecial('dm://settings')`);

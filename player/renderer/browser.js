@@ -76,7 +76,8 @@ function hookWebview(t) {
     if (t.zoom !== 1) wv.setZoomFactor(t.zoom);
   });
   wv.addEventListener('did-start-loading', () => { t.loading = true; renderTabs(); if (t === active) updateBar(); });
-  wv.addEventListener('did-stop-loading', () => { t.loading = false; renderTabs(); if (t === active) updateBar(); });
+  wv.addEventListener('did-stop-loading', () => { t.loading = false; renderTabs(); if (t === active) updateBar(); scheduleFit(t); });
+  wv.addEventListener('did-finish-load', () => scheduleFit(t));
   wv.addEventListener('page-title-updated', (e) => { t.title = e.title; renderTabs(); addHistory(t); });
   wv.addEventListener('page-favicon-updated', (e) => { t.favicon = e.favicons[0] || ''; renderTabs(); });
   wv.addEventListener('did-navigate', (e) => {
@@ -127,6 +128,28 @@ function closeTab(t) {
 const closed = [];
 
 let lastTabDown = { id: 0, at: 0 };
+
+/** 按住“DM 播放器”标签移动窗口：移动超过 4 像素才开始（只点一下就是切到播放器） */
+function startWindowDrag(e) {
+  const sx = e.screenX, sy = e.screenY;
+  let started = false, raf = 0;
+  const move = (ev) => {
+    if (!started) {
+      if (Math.abs(ev.screenX - sx) < 4 && Math.abs(ev.screenY - sy) < 4) return;
+      started = true;
+      lastTabDown = { id: 0, at: 0 };
+      window.dmp.windowDragStart();
+    }
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; window.dmp.windowDragMove(); });
+  };
+  const up = () => {
+    document.removeEventListener('mousemove', move);
+    document.removeEventListener('mouseup', up);
+    if (started) window.dmp.windowDragEnd();
+  };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', up);
+}
 function renderTabs() {
   tabsEl.innerHTML = '';
   for (const t of tabs) {
@@ -145,15 +168,18 @@ function renderTabs() {
       if (e.button !== 0 || e.target.closest('.x')) return;
       // 双击关闭：按下第一下就会重画标签栏，浏览器认不出双击，所以自己算两次按下的间隔
       const now = Date.now();
-      if (lastTabDown.id === t.id && now - lastTabDown.at < 450 && !t.pinned) { lastTabDown = { id: 0, at: 0 }; closeTab(t); return; }
+      const dbl = lastTabDown.id === t.id && now - lastTabDown.at < 450;
+      if (dbl && !t.pinned) { lastTabDown = { id: 0, at: 0 }; closeTab(t); return; }
+      if (dbl && t.pinned) { lastTabDown = { id: 0, at: 0 }; window.dmp.toggleMaximize(); return; } // 双击“DM 播放器”：最大化 / 还原
       lastTabDown = { id: t.id, at: now };
       activate(t);
+      if (t.pinned) startWindowDrag(e); // 按住“DM 播放器”拖动：移动整个窗口
     };
     const x = d.querySelector('.x');
     if (x) x.onclick = (e) => { e.stopPropagation(); closeTab(t); };
     d.oncontextmenu = (e) => { e.preventDefault(); tabMenu(t); };
-    // 按住拖动调整标签页顺序（“DM 播放器”标签也可以拖）
-    d.draggable = true;
+    // 按住拖动调整网页标签的顺序；“DM 播放器”标签按住拖动是移动整个窗口
+    d.draggable = !t.pinned;
     d.ondragstart = (e) => { e.dataTransfer.setData('dmp/tab', String(t.id)); d.classList.add('dragging'); };
     d.ondragend = () => d.classList.remove('dragging');
     d.ondragover = (e) => { if ([...e.dataTransfer.types].includes('dmp/tab')) e.preventDefault(); };
@@ -515,6 +541,7 @@ function renderSettings(el) {
   </div>
   <div class="set-group"><h3>浏览器</h3>
     ${row('搜索引擎', '在地址栏输入文字时用它搜索', sel('search', Object.entries(SEARCH).map(([k, v]) => [k, v[0]])))}
+    ${row('窗口变窄时网页按比例缩小', '网页比窗口宽时自动缩小到刚好放得下，不用左右拖；手动缩放（Ctrl + / -）后不再自动调整', sw('fitWidth'))}
     ${row('主页', '点工具栏的主页按钮时打开', sel('home', [['ntp', '新标签页'], ['url', '自定义网址']]))}
     ${row('自定义主页网址', '', `<input type="text" data-k="homeUrl" value="${esc(settings.homeUrl)}" placeholder="https://" style="width:260px">`)}
     ${row('显示书签栏', '', sw('showBookmarksBar'))}
@@ -655,9 +682,42 @@ $('#btnMenu').onclick = async () => {
   if (act) act();
 };
 const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
+/**
+ * 窗口比网页窄时，网页按比例缩小到刚好放得下（不用左右拖）；窗口变宽时恢复。
+ * 手动缩放过（Ctrl + / -）的标签页不自动调整。设置里可以关掉。
+ */
+async function fitWidth(t) {
+  if (!t || !t.wv || t.manualZoom || !settings.fitWidth || !isWeb(t)) return;
+  try {
+    const w = t.wv.clientWidth || $('#content').clientWidth; // 网页刚开始加载时网页框量出来是 0，用外面的区域
+    if (!w) return;
+    const z = t.zoom || 1;
+    const sw = await t.wv.executeJavaScript('Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0)', true);
+    const need = sw * z; // 网页实际需要的宽度（屏幕像素）
+    let nz = need > w + 8 ? Math.max(0.5, Math.floor(w / sw * 100) / 100) : 1; // 网页宽度是 CSS 像素，和缩放无关
+    // 页面在缩小后可能按新宽度重新排版，宽度会变：只有确实放不下才缩小，放得下就回到 100%
+    if (nz >= 0.98) nz = 1;
+    if (Math.abs(nz - z) < 0.02) return;
+    t.zoom = nz;
+    t.wv.setZoomFactor(nz);
+    if (t === active) updateBar();
+  } catch (_) { /* 页面还没好 */ }
+}
+/** 网页排版要一点时间：加载完后隔几次再量（图片、字体加载后宽度会变） */
+function scheduleFit(t) { for (const ms of [200, 800, 2000, 4000]) setTimeout(() => fitWidth(t), ms); }
+let fitTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => {
+    for (const t of tabs) if (t.wv && !t.manualZoom && t.zoom !== 1) { t.zoom = 1; t.wv.setZoomFactor(1); } // 先回到 100% 再量
+    setTimeout(() => { for (const t of tabs) fitWidth(t); }, 300);
+  }, 250);
+});
+
 function zoom(d) {
   const t = active;
   if (!t || !t.wv) return;
+  t.manualZoom = d !== 0; // 手动缩放后不再自动调整；Ctrl+0 恢复自动
   let i = ZOOMS.indexOf(t.zoom);
   if (i < 0) i = 7;
   t.zoom = d === 0 ? 1 : ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + d))];

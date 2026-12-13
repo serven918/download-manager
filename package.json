@@ -1,14 +1,14 @@
 {
   "name": "dm-download-manager",
   "productName": "DM",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "description": "DM（Download Manager）多线程下载管理器",
   "main": "src/main.js",
   "author": "IDW",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node test/engine.test.js && node test/hls.test.js && node test/linkdetect.test.js && node test/multi.test.js",
+    "test": "node test/engine.test.js && node test/hls.test.js && node test/linkdetect.test.js",
     "dist": "electron-builder --win nsis",
     "dist:portable": "electron-builder --win portable",
     "release": "node scripts/release.js"
