@@ -998,30 +998,59 @@ public final class BrowserActivity extends Activity {
         else if (a.startsWith("editSite/")) { try { siteActions(Integer.parseInt(a.substring(9))); } catch (NumberFormatException ignored) { } }
     }
 
-    /** 主页“添加”：从书签里挑网站（可以多选），或者手动输入 */
+    /** 主页“添加”：先选“添加网址”还是“添加书签” */
     private void addSite() {
+        new AlertDialog.Builder(this).setTitle("添加到主页")
+                .setItems(new String[]{"添加网址", "添加书签（从书签里选）"}, (d, w) -> {
+                    if (w == 0) addSiteByUrl();
+                    else addSiteFromBookmarks();
+                })
+                .setNegativeButton("取消", null).show();
+    }
+
+    private void addSiteByUrl() {
+        editPair("添加网址", "", "https://", (n, u) -> {
+            List<Map<String, Object>> l = sites();
+            l.add(item(n.isEmpty() ? u : n, u));
+            saveList("sites", l);
+            afterListChange();
+            Toast.makeText(this, "已添加到主页", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    /** 从书签里选（可以多选）；已经在主页上的标出来 */
+    private void addSiteFromBookmarks() {
         List<Map<String, Object>> bm = loadList("bookmarks");
+        if (bm.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("还没有书签")
+                    .setMessage("打开网页后，点地址栏里的 ☆ 就能加入书签。\n也可以直接添加网址。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("添加网址", (d, w) -> addSiteByUrl()).show();
+            return;
+        }
         List<Map<String, Object>> l = sites();
         java.util.Set<String> have = new java.util.HashSet<>();
         for (Map<String, Object> m : l) have.add(String.valueOf(m.get("url")));
-        final List<Map<String, Object>> cand = new ArrayList<>();
-        for (Map<String, Object> m : bm) if (!have.contains(String.valueOf(m.get("url")))) cand.add(m);
-        if (cand.isEmpty()) {
-            Toast.makeText(this, bm.isEmpty() ? "还没有书签（网页里点地址栏的 ☆ 收藏），先手动输入网址" : "书签里的网站都已经在主页上了，可以手动输入网址", Toast.LENGTH_LONG).show();
-            editPair("添加网站", "", "https://", (n, u) -> { l.add(item(n.isEmpty() ? u : n, u)); saveList("sites", l); afterListChange(); });
-            return;
+        String[] names = new String[bm.size()];
+        final boolean[] checked = new boolean[bm.size()];
+        for (int k = 0; k < names.length; k++) {
+            String t = cleanTitle(String.valueOf(bm.get(k).get("title")));
+            boolean in = have.contains(String.valueOf(bm.get(k).get("url")));
+            names[k] = in ? t + "（已在主页）" : t;
         }
-        String[] names = new String[cand.size()];
-        final boolean[] checked = new boolean[cand.size()];
-        for (int k = 0; k < names.length; k++) names[k] = String.valueOf(cand.get(k).get("title"));
-        new AlertDialog.Builder(this).setTitle("从书签添加到主页（可多选）")
+        new AlertDialog.Builder(this).setTitle("选择要添加到主页的书签（可多选）")
                 .setMultiChoiceItems(names, checked, (d, w, on) -> checked[w] = on)
-                .setNeutralButton("手动输入网址", (d, w) -> editPair("添加网站", "", "https://", (n, u) -> { l.add(item(n.isEmpty() ? u : n, u)); saveList("sites", l); afterListChange(); }))
                 .setNegativeButton("取消", null)
                 .setPositiveButton("添加", (d, w) -> {
                     int n = 0;
-                    for (int k = 0; k < checked.length; k++) if (checked[k]) { l.add(item(cleanTitle(String.valueOf(cand.get(k).get("title"))), String.valueOf(cand.get(k).get("url")))); n++; }
-                    if (n == 0) return;
+                    for (int k = 0; k < checked.length; k++) {
+                        String u = String.valueOf(bm.get(k).get("url"));
+                        if (!checked[k] || have.contains(u)) continue;
+                        l.add(item(cleanTitle(String.valueOf(bm.get(k).get("title"))), u));
+                        have.add(u);
+                        n++;
+                    }
+                    if (n == 0) { Toast.makeText(this, "没有选新的书签", Toast.LENGTH_SHORT).show(); return; }
                     saveList("sites", l);
                     afterListChange();
                     Toast.makeText(this, "已添加 " + n + " 个网站到主页", Toast.LENGTH_SHORT).show();
