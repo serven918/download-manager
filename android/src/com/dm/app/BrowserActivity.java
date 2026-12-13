@@ -639,6 +639,11 @@ public final class BrowserActivity extends Activity {
     /** 非 http 链接（打开某个 App 的链接）：问一下再打开，不让网页偷偷跳走 */
     private boolean handleScheme(Tab t, String url) {
         if (url.startsWith("http://") || url.startsWith("https://")) return false;
+        // DM 主页上的按钮（添加、编辑常用网站，管理书签）：用链接触发，所有手机都可靠
+        if (url.startsWith("dmact:")) {
+            if (t == cur) homeAction(url.substring(6));
+            return true;
+        }
         if (url.startsWith("intent:")) {
             try {
                 Intent i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
@@ -974,14 +979,23 @@ public final class BrowserActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("编辑主页的常用网站（点一项修改或删除）")
                 .setItems(names.toArray(new String[0]), (d, w) -> {
                     if (w < l.size()) siteActions(w);
-                    else if (w == l.size()) editPair("添加网站", "", "https://", (n, u) -> {
-                        l.add(item(n.isEmpty() ? u : n, u));
-                        saveList("sites", l);
-                        afterListChange();
-                    });
+                    else if (w == l.size()) addSite(); // 先从书签里挑，也可以手动输入
                     else { prefs.edit().remove("sites").apply(); afterListChange(); Toast.makeText(this, "已恢复默认网站", Toast.LENGTH_SHORT).show(); }
                 })
                 .setNegativeButton("关闭", null).show();
+    }
+
+    /** 主页按钮。只会弹出对话框，由用户自己决定，所以网页里冒充的链接也做不了什么 */
+    private long lastHomeAction;
+    private void homeAction(String a) {
+        long now = System.currentTimeMillis();
+        if (now - lastHomeAction < 600) return; // 防止连点、网页刷对话框
+        hideKeyboard();
+        lastHomeAction = now;
+        if (a.equals("addSite")) addSite();
+        else if (a.equals("editSites")) manageSites();
+        else if (a.equals("editBookmarks")) manageBookmarks();
+        else if (a.startsWith("editSite/")) { try { siteActions(Integer.parseInt(a.substring(9))); } catch (NumberFormatException ignored) { } }
     }
 
     /** 主页“添加”：从书签里挑网站（可以多选），或者手动输入 */
@@ -1093,19 +1107,19 @@ public final class BrowserActivity extends Activity {
           .append(".l a{display:block;padding:11px 16px;background:#fff;border-bottom:1px solid #eee;color:#222;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}")
           .append(".tip{margin:22px 16px;padding:12px;border-radius:10px;background:#eaf1ff;color:#345;font-size:13px;line-height:1.7}</style></head><body>")
           .append("<h1>DM 浏览器</h1><p class='s'>点下载链接直接用 DM 下载 · 自动检测网页视频</p>")
-          .append("<div class='hd'><b>常用网站</b><a href='#' onclick='DM.editSites();return false'>编辑</a></div><div class='g'>");
+          .append("<div class='hd'><b>常用网站</b><a href='dmact:editSites'>编辑</a></div><div class='g'>");
         List<Map<String, Object>> st = sites();
         for (int i = 0; i < st.size(); i++) {
             String n = String.valueOf(st.get(i).get("title"));
             int color = SITE_COLORS[Math.abs(n.hashCode()) % SITE_COLORS.length];
             for (int k = 0; k < DEFAULT_SITES.length; k++) if (DEFAULT_SITES[k][0].equals(n)) color = SITE_COLORS[k];
-            sb.append("<a href='").append(esc(String.valueOf(st.get(i).get("url")))).append("' oncontextmenu='DM.editSite(").append(i).append(");return false'><b style='background:#")
+            sb.append("<a href='").append(esc(String.valueOf(st.get(i).get("url")))).append("' oncontextmenu='location.href=\"dmact:editSite/").append(i).append("\";return false'><b style='background:#")
               .append(String.format(Locale.ROOT, "%06X", color & 0xFFFFFF)).append("'>").append(esc(n.isEmpty() ? "?" : n.substring(0, 1))).append("</b><span>").append(esc(n)).append("</span></a>");
         }
-        sb.append("<a href='#' class='add' onclick='DM.addSite();return false'><b>＋</b><span>添加</span></a></div>");
+        sb.append("<a href='dmact:addSite' class='add'><b>＋</b><span>添加</span></a></div>");
         List<Map<String, Object>> bm = loadList("bookmarks");
         if (!bm.isEmpty()) {
-            sb.append("<div class='hd'><b>书签</b><a href='#' onclick='DM.editBookmarks();return false'>管理</a></div><div class='l'>");
+            sb.append("<div class='hd'><b>书签</b><a href='dmact:editBookmarks'>管理</a></div><div class='l'>");
             for (Map<String, Object> m : bm) sb.append("<a href='").append(esc(String.valueOf(m.get("url")))).append("'>").append(esc(String.valueOf(m.get("title")))).append("</a>");
             sb.append("</div>");
         }

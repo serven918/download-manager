@@ -67,7 +67,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         subtitle = Ui.text(this, "", 12, 0xCCFFFFFF, false);
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
-        bar.addView(barBtn("播放网址", v -> askUrl()));
+        bar.addView(barBtn("导入", v -> askImport()));
         bar.addView(barBtn("批量删除", v -> setSelecting(true)));
         bar.addView(barBtn("设置", v -> startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "player"))));
         page.addView(bar);
@@ -294,7 +294,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         }
         empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(all.isEmpty()
-                ? "还没有下载好的视频或音频\n\n在“下载”里下载，或者\n点这里去 DM 浏览器找视频"
+                ? "还没有视频或音频\n\n点右上角“导入”，把手机里的视频导进来\n或者点这里去 DM 浏览器找视频"
                 : "这里没有");
         adapter.notifyDataSetChanged();
     }
@@ -342,6 +342,167 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     private static String siteOf(String url) {
         Uri u = Uri.parse(url);
         return u.getScheme() + "://" + u.getHost() + "/";
+    }
+
+    // ================= 导入视频 =================
+    private static final int REQ_FILES = 41, REQ_FOLDER = 42;
+
+    /** “导入”：从手机里选视频和音频、导入整个文件夹，或者播放网址 */
+    private void askImport() {
+        String[] items = {"从手机里选视频和音频（可多选）", "导入整个文件夹", "播放网络视频（输入网址）"};
+        new AlertDialog.Builder(this).setTitle("导入视频")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "audio/*"})
+                                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                        try { startActivityForResult(i, REQ_FILES); } catch (Exception e) { Toast.makeText(this, "这台手机打不开文件选择器", Toast.LENGTH_LONG).show(); }
+                    } else if (w == 1) {
+                        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER); } catch (Exception e) { Toast.makeText(this, "这台手机打不开文件夹选择器", Toast.LENGTH_LONG).show(); }
+                    } else askUrl();
+                })
+                .setNegativeButton("取消", null).show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null) return;
+        List<Uri> uris = new ArrayList<>();
+        if (req == REQ_FILES) {
+            if (data.getClipData() != null) for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+            else if (data.getData() != null) uris.add(data.getData());
+            importUris(uris);
+        } else if (req == REQ_FOLDER && data.getData() != null) {
+            // 列出文件夹里（含子文件夹）的视频和音频
+            final Uri tree = data.getData();
+            new Thread(() -> {
+                List<Uri> found = new ArrayList<>();
+                listTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree), found, 0);
+                runOnUiThread(() -> {
+                    if (found.isEmpty()) Toast.makeText(this, "这个文件夹里没有视频或音频", Toast.LENGTH_LONG).show();
+                    else importUris(found);
+                });
+            }).start();
+        }
+    }
+
+    private void listTree(Uri tree, String docId, List<Uri> out, int depth) {
+        if (depth > 4 || out.size() > 2000) return;
+        Uri kids = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+        try (android.database.Cursor c = getContentResolver().query(kids, new String[]{
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            if (c == null) return;
+            while (c.moveToNext()) {
+                String id = c.getString(0), name = c.getString(1), mime = c.getString(2);
+                if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) listTree(tree, id, out, depth + 1);
+                else if ((mime != null && (mime.startsWith("video/") || mime.startsWith("audio/"))) || (name != null && PlayerActivity.isMedia(name)))
+                    out.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id));
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** 复制到 DM 的下载文件夹（Download/DM），导入后在播放器里就能看到 */
+    private void importUris(List<Uri> uris) {
+        if (uris.isEmpty()) return;
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 4));
+        TextView msg = Ui.text(this, "准备导入 " + uris.size() + " 个文件…", 14, Ui.TEXT, false);
+        box.addView(msg);
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        Ui.styleProgress(pb, 0);
+        pb.setMax(1000);
+        box.addView(pb, Ui.margins(Ui.lp(-1, Ui.dp(this, 8)), this, 0, 14, 0, 6));
+        TextView detail = Ui.text(this, "", 12, Ui.MUTED, false);
+        box.addView(detail);
+        final boolean[] cancel = {false};
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("导入视频").setView(box).setCancelable(false)
+                .setNegativeButton("取消", (d, w) -> cancel[0] = true).show();
+        new Thread(() -> {
+            File dir = DmApp.downloadDir();
+            dir.mkdirs();
+            int ok = 0, skip = 0, fail = 0;
+            File last = null;
+            for (int k = 0; k < uris.size() && !cancel[0]; k++) {
+                Uri u = uris.get(k);
+                String name = displayName(u);
+                long size = sizeOf(u);
+                final int idx = k;
+                final String shownName = name;
+                runOnUiThread(() -> msg.setText("正在导入 " + (idx + 1) + " / " + uris.size() + "\n" + shownName));
+                if (!PlayerActivity.isMedia(name)) {
+                    String mime = getContentResolver().getType(u);
+                    String ext = mime == null ? null : android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+                    if (ext != null) name = name + "." + ext;
+                }
+                File target = new File(dir, name);
+                // 同名同大小的已经导入过：跳过
+                if (target.exists() && size > 0 && target.length() == size) { skip++; continue; }
+                target = new File(dir, Util.uniqueName(dir, name, null));
+                File part = new File(target.getPath() + ".importing");
+                try (java.io.InputStream in = getContentResolver().openInputStream(u);
+                     java.io.OutputStream out = new java.io.FileOutputStream(part)) {
+                    if (in == null) throw new java.io.IOException("打不开");
+                    byte[] buf = new byte[256 * 1024];
+                    long done = 0, lastUi = 0;
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        if (cancel[0]) throw new java.io.IOException("已取消");
+                        out.write(buf, 0, n);
+                        done += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastUi > 200) {
+                            lastUi = now;
+                            final long fd = done;
+                            runOnUiThread(() -> {
+                                pb.setProgress(size > 0 ? (int) (fd * 1000 / size) : 0);
+                                detail.setText(Util.fmtBytes(fd) + (size > 0 ? " / " + Util.fmtBytes(size) : ""));
+                            });
+                        }
+                    }
+                    out.close();
+                    if (!part.renameTo(target)) throw new java.io.IOException("保存失败");
+                    target.setLastModified(System.currentTimeMillis());
+                    last = target;
+                    ok++;
+                } catch (Exception e) {
+                    part.delete();
+                    if (!cancel[0]) fail++;
+                }
+            }
+            final int fok = ok, fskip = skip, ffail = fail;
+            runOnUiThread(() -> {
+                try { dlg.dismiss(); } catch (Exception ignored) { }
+                // 之前在列表里隐藏过的同名文件，导入后重新显示
+                Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
+                if (hidden.removeIf(h -> new File(h).exists())) pos.edit().putStringSet("hidden", hidden).apply();
+                reload();
+                StringBuilder r = new StringBuilder();
+                if (cancel[0]) r.append("已取消。");
+                r.append("导入了 ").append(fok).append(" 个");
+                if (fskip > 0) r.append("，").append(fskip).append(" 个之前已经导入过");
+                if (ffail > 0) r.append("，").append(ffail).append(" 个失败");
+                r.append("\n文件保存在 Download/DM 文件夹");
+                Toast.makeText(this, r.toString(), Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
+    private String displayName(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0).replaceAll("[\\\\/:*?\"<>|]", "_");
+        } catch (Exception ignored) { }
+        String p = u.getLastPathSegment();
+        return p == null ? "导入的视频" : p.replaceAll(".*[/:]", "");
+    }
+
+    private long sizeOf(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception ignored) { }
+        return -1;
     }
 
     private void askUrl() {
