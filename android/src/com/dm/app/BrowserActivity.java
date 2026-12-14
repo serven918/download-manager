@@ -75,6 +75,7 @@ public final class BrowserActivity extends Activity {
         Bitmap thumb;              // 窗口列表里的缩略图
         float speed = 1f;          // 网页视频倍速
         volatile int blocked;      // 本页已拦截的广告数
+        volatile String ua;        // 这个窗口的浏览器身份（后台线程不能读 WebView，先存一份）
         final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>(); // 嗅探到的音视频 → 来源网页
         // 下面几个和 sniffed 一起加锁，“清除重新检测”用（com.dm.core.Redetect）：
         final LinkedHashMap<String, String> seenAll = new LinkedHashMap<>(); // 这个网页加载过的全部音视频（清除后也留着）
@@ -462,6 +463,7 @@ public final class BrowserActivity extends Activity {
         boolean desk = prefs.getBoolean("desktopMode", false);
         String ua = desk ? DESKTOP_UA : mobileUa;
         if (!ua.equals(s.getUserAgentString())) s.setUserAgentString(ua);
+        t.ua = ua;
         boolean noImg = prefs.getBoolean("noImages", false);
         s.setLoadsImagesAutomatically(!noImg);
         s.setBlockNetworkImage(noImg);
@@ -779,8 +781,24 @@ public final class BrowserActivity extends Activity {
         String c = CookieManager.getInstance().getCookie(url);
         if (c != null && !c.isEmpty()) m.put("Cookie", c);
         if (referer != null && referer.startsWith("http")) m.put("Referer", referer);
-        m.put("User-Agent", cur.web.getSettings().getUserAgentString());
+        m.put("User-Agent", Looper.myLooper() == Looper.getMainLooper() ? cur.web.getSettings().getUserAgentString() : uaOf(cur));
         return m;
+    }
+
+    /** 后台线程用：不碰 WebView，用存好的浏览器身份 */
+    private Map<String, String> headersFor(Tab t, String url, String referer) {
+        Map<String, String> m = new HashMap<>();
+        String c = CookieManager.getInstance().getCookie(url);
+        if (c != null && !c.isEmpty()) m.put("Cookie", c);
+        if (referer != null && referer.startsWith("http")) m.put("Referer", referer);
+        m.put("User-Agent", uaOf(t));
+        return m;
+    }
+
+    private String uaOf(Tab t) {
+        String ua = t != null ? t.ua : null;
+        if (ua == null) ua = mobileUa;
+        return ua != null ? ua : "Mozilla/5.0 (Linux; Android " + android.os.Build.VERSION.RELEASE + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
     }
 
     private void sendToDm(String url, String filename, String referer) {
@@ -920,15 +938,18 @@ public final class BrowserActivity extends Activity {
         if (t.seenAll.containsKey(u)) return;
         t.seenAll.put(u, ref);
         if (!com.dm.core.Redetect.key(u).toLowerCase(Locale.ROOT).endsWith(".m3u8")) return;
-        final Map<String, String> hs = headersFor(u, ref);
         new Thread(() -> {
-            com.dm.core.MediaProbe.Info in = com.dm.core.MediaProbe.probe(u, hs);
-            if (!in.ok) return;
-            probed.put(u, in);
-            synchronized (t.sniffed) {
-                if (!t.seenAll.containsKey(u)) return; // 已经换了网页
-                for (String sg : in.segments) t.segOwner.put(com.dm.core.Redetect.key(sg), u);
-                if (in.master) for (String v : in.variants) t.masterOf.put(com.dm.core.Redetect.key(v), u);
+            try {
+                com.dm.core.MediaProbe.Info in = com.dm.core.MediaProbe.probe(u, headersFor(t, u, ref));
+                if (!in.ok) return;
+                probed.put(u, in);
+                synchronized (t.sniffed) {
+                    if (!t.seenAll.containsKey(u)) return; // 已经换了网页
+                    for (String sg : in.segments) t.segOwner.put(com.dm.core.Redetect.key(sg), u);
+                    if (in.master) for (String v : in.variants) t.masterOf.put(com.dm.core.Redetect.key(v), u);
+                }
+            } catch (Throwable e) {
+                com.dm.core.DmLog.w("读视频流出错（不影响使用）：" + e);
             }
         }, "DM-读视频流").start();
     }
@@ -1131,13 +1152,47 @@ public final class BrowserActivity extends Activity {
         final EditText addr = new EditText(this);
         addr.setSingleLine();
         addr.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        addr.setHint("电脑地址，例如 192.168.0.5:50123（找不到电脑时才填）");
+        addr.setHint("电脑地址（填好配对码会自动找）");
         box.addView(addr);
+        final TextView status = Ui.text(this, "", 13, Ui.MUTED, false);
+        box.addView(status);
         if (askAddr) {
-            TextView w = Ui.text(this, "没找到电脑：有的路由器不让设备互相发现。请把电脑同步窗口里显示的地址填在上面。", 13, 0xFFD93025, false);
-            box.addView(w);
+            status.setTextColor(0xFFD93025);
+            status.setText(Tr.t("没找到电脑：有的路由器不让设备互相发现。请把电脑同步窗口里显示的地址填在上面。"));
             addr.requestFocus();
         }
+        // 配对码填满 4 位就自动在 Wi-Fi 里找电脑，找到了把地址填上
+        final String[] searching = {null};
+        Runnable search = () -> {
+            final String c = code.getText().toString().trim();
+            if (!c.matches("\\d{4}") || c.equals(searching[0])) return;
+            searching[0] = c;
+            status.setTextColor(Ui.MUTED);
+            status.setText(Tr.t("正在找电脑…"));
+            new Thread(() -> {
+                String hp = null;
+                try { hp = com.dm.core.BookmarkSync.find(c, 3000, com.dm.core.BookmarkSync.UDP_PORT); } catch (Throwable e) { com.dm.core.DmLog.w("找电脑出错：" + e); }
+                final String found = hp;
+                h.post(() -> {
+                    if (isFinishing() || !c.equals(code.getText().toString().trim())) return;
+                    searching[0] = found == null ? null : c; // 没找到：改一下配对码或再填一次会再找
+                    if (found != null) {
+                        addr.setText(found);
+                        status.setTextColor(0xFF1E8E3E);
+                        status.setText(Tr.t("已找到电脑：") + " " + found + Tr.t("，点“同步”就行"));
+                    } else {
+                        status.setTextColor(0xFFD93025);
+                        status.setText(Tr.t("没自动找到电脑：看看配对码对不对；还不行就把电脑同步窗口里显示的地址填在上面"));
+                    }
+                });
+            }, "DM-找电脑").start();
+        };
+        code.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a1, int a2, int a3) { }
+            @Override public void onTextChanged(CharSequence x, int a1, int a2, int a3) { }
+            @Override public void afterTextChanged(android.text.Editable e) { search.run(); }
+        });
+        if (!askAddr) search.run();
         new Tr.Builder(this).setTitle("和电脑同步书签").setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("同步", (d, w) -> {

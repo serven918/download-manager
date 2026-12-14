@@ -146,18 +146,45 @@ public final class AboutActivity extends Activity {
                     sb.append(new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
                 }
             }
+            byte[] data = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             java.io.File outDir = DmApp.downloadDir();
             outDir.mkdirs();
+            // 原来的 DM日志.txt 可能是以前装的 DM 建的（卸载重装后没有权限覆盖），就删掉重写、换个名字，
+            // 下载文件夹都写不进去就存在 DM 自己的文件夹里直接发出去
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT).format(new java.util.Date());
             java.io.File out = new java.io.File(outDir, "DM日志.txt");
-            try (java.io.FileOutputStream o = new java.io.FileOutputStream(out)) { o.write(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+            boolean shown = true;
+            if (!writeFile(out, data, false) && !writeFile(out, data, true)) {
+                out = new java.io.File(outDir, "DM日志-" + stamp + ".txt");
+                if (!writeFile(out, data, false)) {
+                    java.io.File share = new java.io.File(getCacheDir(), "share");
+                    share.mkdirs();
+                    out = new java.io.File(share, "DM日志-" + stamp + ".txt");
+                    if (!writeFile(out, data, false)) throw new java.io.IOException("没有地方能存日志");
+                    shown = false;
+                }
+            }
+            com.dm.core.DmLog.w("导出日志：" + out.getAbsolutePath());
             Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_STREAM, FilesProvider.uriFor(out))
                     .putExtra(Intent.EXTRA_SUBJECT, "DM 日志")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            Tr.toast(this, "日志已保存到：下载/DM/DM日志.txt", android.widget.Toast.LENGTH_LONG).show();
+            if (shown) Tr.toast(this, "日志已保存到：下载/DM/" + out.getName(), android.widget.Toast.LENGTH_LONG).show();
             startActivity(Intent.createChooser(send, "把日志发给…"));
         } catch (Exception e) {
             Tr.toast(this, "导出日志失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 写文件，写不了返回 false；deleteFirst：先删掉原来的再写 */
+    private static boolean writeFile(java.io.File f, byte[] data, boolean deleteFirst) {
+        try {
+            if (deleteFirst && f.exists() && !f.delete()) return false;
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(data); }
+            return true;
+        } catch (Exception e) {
+            com.dm.core.DmLog.w("写日志文件失败：" + f.getName() + " " + e.getMessage());
+            return false;
         }
     }
 

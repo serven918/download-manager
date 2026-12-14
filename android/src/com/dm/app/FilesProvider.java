@@ -29,7 +29,8 @@ public final class FilesProvider extends ContentProvider {
             String canon = f.getCanonicalPath();
             String allowed = DmApp.downloadDir().getCanonicalPath();
             File custom = new File(DmApp.get().manager().str("downloadDir"));
-            if (!canon.startsWith(allowed + "/") && !canon.startsWith(custom.getCanonicalPath() + "/")) throw new FileNotFoundException("不允许访问");
+            String share = new File(DmApp.get().getCacheDir(), "share").getCanonicalPath(); // 导出的日志（下载文件夹写不进去时）
+            if (!canon.startsWith(allowed + "/") && !canon.startsWith(custom.getCanonicalPath() + "/") && !canon.startsWith(share + "/")) throw new FileNotFoundException("不允许访问");
         } catch (IOException e) {
             throw new FileNotFoundException(e.getMessage());
         }
