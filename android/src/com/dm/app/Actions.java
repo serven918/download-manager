@@ -158,7 +158,7 @@ public final class Actions {
         d.show();
     }
 
-    // ---------- 删除框：取消 / 只从列表删除 / 连文件一起删除（N 个），和电脑版一样 ----------
+    // ---------- 删除框：右上角 ✕ 关闭，下面“只从列表删除 / 连文件一起删除（N 个）”排成一排 ----------
     public interface DelChoice { void go(boolean withFiles); }
 
     /** files：有几个文件可以一起删（0 个就不显示“连文件一起删除”） */
@@ -170,8 +170,9 @@ public final class Actions {
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 8));
         String fileLabel = "连文件一起删除（" + files + " 个）";
-        String[] labels = files > 0 ? new String[]{"取消", listLabel, fileLabel} : new String[]{"取消", listLabel};
-        int[] colors = {Ui.ACCENT, Ui.ACCENT, 0xFFE5484D};
+        // “取消”改成标题右边的 ✕，下面只留两个按钮
+        String[] labels = files > 0 ? new String[]{listLabel, fileLabel} : new String[]{listLabel};
+        int[] colors = {Ui.ACCENT, 0xFFE5484D};
         for (int i = 0; i < labels.length; i++) {
             final int k = i;
             TextView bt = new TextView(a);
@@ -188,12 +189,33 @@ public final class Actions {
             if (a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) bt.setBackgroundResource(tv.resourceId);
             bt.setOnClickListener(v -> {
                 if (dlg[0] != null) dlg[0].dismiss();
-                if (k == 1) cb.go(false); else if (k == 2) cb.go(true);
+                cb.go(k == 1);
             });
             // 宽度按字数分，长的按钮宽一些
             row.addView(bt, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Math.max(2, label.length())));
         }
-        dlg[0] = new Tr.Builder(a).setTitle(title).setMessage(msg).setView(row).create();
+        // 标题这一行：左边标题，右边 ✕（离右上角留一点距离，和其他关闭按钮一样）
+        android.widget.LinearLayout head = new android.widget.LinearLayout(a);
+        head.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(a, 24), Ui.dp(a, 16), Ui.dp(a, 16), 0);
+        TextView tt = new TextView(a);
+        tt.setText(Tr.t(title));
+        tt.setTextSize(20);
+        tt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tt.setTextColor(0xFF1F2430);
+        head.addView(tt, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView x = new TextView(a);
+        x.setText("✕");
+        x.setTextSize(18);
+        x.setTextColor(0xFF6B7280);
+        x.setGravity(android.view.Gravity.CENTER);
+        x.setContentDescription(Tr.t("关闭"));
+        android.util.TypedValue xb = new android.util.TypedValue();
+        if (a.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, xb, true)) x.setBackgroundResource(xb.resourceId);
+        x.setOnClickListener(v -> { if (dlg[0] != null) dlg[0].dismiss(); });
+        head.addView(x, new android.widget.LinearLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36)));
+        dlg[0] = new Tr.Builder(a).setCustomTitle(head).setMessage(msg).setView(row).create();
         dlg[0].show();
     }
 
