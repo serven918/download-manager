@@ -425,3 +425,19 @@ body.theme-soft .switch input:checked + i { background: #2f3a3d; }
 .about-card .ver-line .dev { color: var(--muted); font-size: 12px; }
 .apps-card h3 { margin-top: 4px; }
 .apps-card .about-apps { margin-top: 14px; }
+/* 播放列表上方按钮：小圆角胶囊，一行显示，字不折行 */
+#plTabs, #plSelBar { flex-wrap: wrap; row-gap: 4px; }
+#plTabs button, #plSelBar button, #plSelBar b { white-space: nowrap; flex-shrink: 0; line-height: 18px; }
+#plTabs button { padding: 3px 10px; border-radius: 999px; }
+#plSelBar { padding: 5px 6px 5px 10px; gap: 4px; }
+#plSelBar button { padding: 3px 9px; border-radius: 999px; }
+#plSelBar b { font-weight: 600; margin-right: 4px; }
+#plTabs, #plSelBar { flex-wrap: nowrap; gap: 3px; }
+#plTabs button { padding: 3px 8px; }
+#plTabs button b { margin-left: 3px; }
+#plTabs #plLock { padding: 3px 6px; }
+#plSelBar { padding: 5px 5px 5px 9px; }
+#plSelBar button { padding: 3px 7px; }
+/* 浅色主题里“连文件一起删除”等危险按钮保持红底白字 */
+body.theme-soft .btn.danger, .btn.danger { background: #e5484d; border-color: #e5484d; color: #fff; }
+body.theme-soft .btn.danger:hover { background: #f2555a; }

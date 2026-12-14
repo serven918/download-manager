@@ -404,6 +404,9 @@ app.whenReady().then(async () => {
     await sleep(300);
     const ms2 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, n: document.getElementById('plSelN').textContent })`);
     await shot('p-multi.png');
+    const msH = await js(`Math.max(...[...document.querySelectorAll('#plTabs button, #plSelBar button')].filter(b => b.offsetParent).map(b => b.getBoundingClientRect().height))`);
+    const msOv = await js(`['plTabs', 'plSelBar'].every(id => { const e = document.getElementById(id); return e.scrollWidth <= e.clientWidth + 1 && [...e.querySelectorAll('button')].filter(b => b.offsetParent).every(b => Math.abs(b.getBoundingClientRect().top - e.querySelector('button').getBoundingClientRect().top) < 3); })`);
+    check(msH < 30 && msOv, `“影视 / 音频 / 隐藏 / 多选 / 导入”和“全选 / 反选 …”按钮的字都在一行，不折行（最高 ${Math.round(msH)} 像素）`);
     await js(`document.getElementById('plSelNone').click()`);
     await sleep(200);
     const ms3 = await js(`({ bar: !document.getElementById('plSelBar').hidden, sel: document.querySelectorAll('#plItems .pli.sel').length })`);
@@ -553,6 +556,8 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('plSelRemove').click()`);
     await sleep(300);
     const hz_delDlg = await js(`({ title: document.getElementById('mTitle').textContent, btns: [...document.querySelectorAll('#modal .actions button')].map(b => b.textContent) })`);
+    const hz_red = await js(`(() => { document.body.classList.add('theme-soft'); const c = getComputedStyle(document.querySelector('#modal [data-choose=file]')); const r = [c.backgroundColor, c.color]; document.body.classList.remove('theme-soft'); return r; })()`);
+    check(hz_red[0] === 'rgb(229, 72, 77)' && hz_red[1] === 'rgb(255, 255, 255)', `浅色主题里“连文件一起删除”也是红底白字，看得清（${hz_red.join(' / ')}）`);
     await shot('p-delete-choose.png');
     await js(`document.querySelector('#modal [data-choose=list]').click()`);
     await sleep(400);

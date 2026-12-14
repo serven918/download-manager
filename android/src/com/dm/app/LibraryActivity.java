@@ -266,23 +266,11 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
     /** 删除：可选只从列表里移除（文件留在手机上），或连文件一起删除 */
     private void askDelete(List<Item> list) {
-        android.widget.CheckBox cb = new android.widget.CheckBox(this);
-        cb.setText("同时删除手机里的文件（删除后无法恢复）");
-        cb.setChecked(DmApp.get().manager().flag("deleteFilesDefault"));
-        LinearLayout box = Ui.col(this);
-        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
-        box.addView(cb);
-        TextView note = Ui.text(this, "", 12, Ui.MUTED, false);
-        box.addView(note);
-        Runnable upd = () -> note.setText(cb.isChecked() ? "视频文件会从手机里删除。" : "只从列表里移除，文件还在“Download/DM”文件夹里。");
-        upd.run();
-        cb.setOnCheckedChangeListener((b, c) -> upd.run());
-        new AlertDialog.Builder(this)
-                .setTitle(list.size() == 1 ? "删除“" + list.get(0).file.getName() + "”" : "删除选中的 " + list.size() + " 个")
-                .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", (d, w) -> {
-                    boolean delFiles = cb.isChecked();
+        int files = 0;
+        for (Item it : list) if (it.file.exists()) files++;
+        Actions.askDelete3(this, "删除 " + list.size() + " 个",
+                (list.size() == 1 ? "“" + list.get(0).file.getName() + "”\n" : "") + "“只从列表删除”文件还在；“连文件一起删除”会把文件从手机里删掉，删除后无法恢复。",
+                files, "只从列表删除", (delFiles) -> {
                     List<String> ids = new ArrayList<>();
                     Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
                     SharedPreferences.Editor ed = pos.edit();
@@ -296,16 +284,10 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                     }
                     ed.putStringSet("hidden", hidden).apply();
                     if (!ids.isEmpty()) Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
-                    if (delFiles != DmApp.get().manager().flag("deleteFilesDefault")) {
-                        Map<String, Object> s = new HashMap<>();
-                        s.put("deleteFilesDefault", delFiles);
-                        Actions.bg(() -> DmApp.get().manager().updateSettings(s));
-                    }
                     Toast.makeText(this, (delFiles ? "已删除 " : "已从列表移除 ") + list.size() + " 个", Toast.LENGTH_SHORT).show();
                     if (selecting) setSelecting(false); else render();
                     render();
-                })
-                .show();
+                });
     }
 
     /** 列表排序（播放器设置）：oldest = 最新下载的在最下面（默认），newest = 最新的在最上面，name = 按文件名 */

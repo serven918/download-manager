@@ -172,21 +172,18 @@ app.whenReady().then(async () => {
   await js(`document.getElementById('btnDelete').click()`);
   await sleep(300);
   const delText = await js(`document.getElementById('delText').textContent`);
-  check(delText.includes(`${selCount} 个任务`), `删除确认：“${delText}”`);
+  const delTitle = await js(`document.querySelector('#deleteDialog h2').textContent`);
+  check(delTitle === `删除 ${selCount} 个`, `删除确认：“${delTitle}”`);
   await js(`document.getElementById('deleteDialog').close()`);
 
-  // 4. 删除时记住“同时删除文件”
-  await js(`document.querySelector('#list tbody tr').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+  // 4. 删除框：取消 / 只从列表删除 / 连文件一起删除（N 个）
+  await js(`(async () => { const done = (await window.idw.list()).find((t) => t.state === 'done'); const tr = document.querySelector('#list tbody tr[data-id="' + done.id + '"]'); tr.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); })()`);
+  await sleep(200);
   await js(`document.getElementById('btnDelete').click()`);
   await sleep(300);
-  const first = await js(`document.getElementById('delFiles').checked`);
-  await js(`document.getElementById('delFiles').checked = true; document.getElementById('delOk').click()`);
-  await sleep(800);
-  await js(`document.querySelector('#list tbody tr').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
-  await js(`document.getElementById('btnDelete').click()`);
-  await sleep(300);
-  const second = await js(`document.getElementById('delFiles').checked`);
-  check(first === false && second === true, '删除时勾选“同时删除已下载完成的文件”，下次删除自动保持勾选');
+  const dBtns = await js(`[...document.querySelectorAll('#deleteDialog .actions button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent)`);
+  const dRed = await js(`getComputedStyle(document.getElementById('delOk')).backgroundColor`);
+  check(JSON.stringify(dBtns) === JSON.stringify(['取消', '只从列表删除', '连文件一起删除（1 个）']) && dRed !== 'rgba(0, 0, 0, 0)', `删除框和 DM-player 一样三个按钮：${dBtns.join(' / ')}（红色 ${dRed}）`);
   await shot(win, 'f-delete.png');
   await js(`document.getElementById('deleteDialog').close()`);
 
@@ -270,12 +267,12 @@ app.whenReady().then(async () => {
   await js(`document.getElementById('btnClear').click()`);
   await sleep(300);
   const cdlg = await js(`({ open: document.getElementById('deleteDialog').open, title: document.querySelector('#deleteDialog h2').textContent, text: document.getElementById('delText').textContent })`);
-  check(cdlg.open && /清除已完成/.test(cdlg.title), `点“清除已完成”先弹出确认：“${cdlg.text}”，可勾选“同时删除已下载完成的文件”`);
-  await js(`document.getElementById('delFiles').checked = false; document.getElementById('delOk').click()`);
+  check(cdlg.open && /清除已完成/.test(cdlg.title), `点“清除已完成”先弹出确认：“${cdlg.text}”，可选“只从列表清除”或“连文件一起删除”`);
+  await js(`document.getElementById('delList').click()`);
   await sleep(600);
   const leftDone = (await js(`window.idw.list()`)).filter((t) => t.state === 'done').map((t) => t.filename);
   if (!(doneTask && fs.existsSync(sp) && !leftDone.length)) console.log('DEBUG', !!doneTask, sp, fs.existsSync(sp), leftDone, doneTask && doneTask.dir);
-  check(!!doneTask && fs.existsSync(sp) && !leftDone.length, '不勾选：只清除列表记录，文件保留在磁盘上');
+  check(!!doneTask && fs.existsSync(sp) && !leftDone.length, '点“只从列表清除”：只清除列表记录，文件保留在磁盘上');
 
   // 4c1b2. 选中任务按 D 键删除
   await js(`window.idw.add([{ url: 'http://127.0.0.1:18998/files/press-d.zip' }])`);
@@ -287,8 +284,8 @@ app.whenReady().then(async () => {
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'D' });
   await sleep(400);
   const dDel = await js(`({ open: document.getElementById('deleteDialog').open, text: document.getElementById('delText').textContent, key: document.querySelector('#ctx [data-act=delete] .key').textContent })`);
-  check(dDel.open && /删除/.test(dDel.text) && dDel.key === 'Delete / D', `选中任务按 D 键也能删除（右键菜单显示“${dDel.key}”）`);
-  await js(`document.getElementById('delOk').click()`);
+  check(dDel.open && /已删除/.test(dDel.text) && dDel.key === 'Delete / D', `选中任务按 D 键也能删除（右键菜单显示“${dDel.key}”）`);
+  await js(`document.getElementById('delList').click()`);
   await sleep(500);
 
   // 4c1b3. 扩展转交复制的内容（DM 刚被唤起时）
@@ -508,9 +505,9 @@ app.whenReady().then(async () => {
   await sleep(200);
   await js(`document.getElementById('btnDelete').click()`);
   await sleep(300);
-  await js(`document.getElementById('delFiles').checked = true; document.getElementById('delOk').click()`);
+  await js(`document.getElementById('delOk').click()`);
   await sleep(800);
-  check(hadFile && !fs.existsSync(vFile), `在“全部任务”里删除并勾选“同时删除文件”：文件 ${victim.filename} 已删掉`);
+  check(hadFile && !fs.existsSync(vFile), `在“全部任务”里点“连文件一起删除”：文件 ${victim.filename} 已删掉`);
   await js(`document.querySelector('[data-filter=trash]').click()`);
   await sleep(300);
   const tv = await js(`({ rows: [...document.querySelectorAll('#list tbody tr')].map(r => r.querySelector('.nm').textContent), cnt: document.getElementById('cnt-trash').textContent, start: document.querySelector('#btnStart span').textContent, del: document.querySelector('#btnDelete span').textContent, clear: document.querySelector('#btnClear span').textContent, pauseHidden: document.getElementById('btnPause').style.display === 'none', dateTh: document.getElementById('thDate').textContent, pct: document.querySelector('#list tbody tr .bar em')?.textContent, st: document.querySelector('#list tbody tr .st')?.textContent })`);
@@ -533,7 +530,7 @@ app.whenReady().then(async () => {
   await sleep(200);
   await js(`document.getElementById('btnDelete').click()`);
   await sleep(300);
-  const purgeDlg = await js(`({ title: document.querySelector('#deleteDialog h2').textContent, filesHidden: getComputedStyle(document.getElementById('delFilesRow')).display === 'none' })`);
+  const purgeDlg = await js(`({ title: document.querySelector('#deleteDialog h2').textContent, filesHidden: getComputedStyle(document.getElementById('delList')).display === 'none' })`);
   await js(`document.getElementById('delOk').click()`);
   await sleep(500);
   const n2 = Number(await js(`document.getElementById('cnt-trash').textContent`));

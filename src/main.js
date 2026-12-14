@@ -335,6 +335,7 @@ async function findBrowsers() {
 }
 
 /** 在最前面的 Chrome / Edge 窗口里按 Ctrl+L，输入扩展页地址并回车（只对浏览器窗口这样做，其他程序在最前面就什么都不做） */
+// 用粘贴不用打字：中文输入法会把 : 和 / 变成中文标点（edge：、、extensions）
 function typeIntoBrowser(b) {
   const proc = b.id === 'edge' ? 'msedge' : 'chrome';
   const url = b.page.replace(/\/$/, '');
@@ -346,7 +347,7 @@ public class DmFg { [DllImport("user32.dll")] public static extern IntPtr GetFor
 "@
 $h = [DmFg]::GetForegroundWindow(); $p = 0; [DmFg]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null
 $n = (Get-Process -Id $p).ProcessName
-if ($n -eq '${proc}') { $s = New-Object -ComObject WScript.Shell; $s.SendKeys('^l'); Start-Sleep -Milliseconds 200; $s.SendKeys('${url}{ENTER}'); 'typed' } else { 'skip:' + $n }`;
+if ($n -eq '${proc}') { $s = New-Object -ComObject WScript.Shell; Set-Clipboard -Value '${url}'; $s.SendKeys('^l'); Start-Sleep -Milliseconds 200; $s.SendKeys('^v'); Start-Sleep -Milliseconds 150; $s.SendKeys('{ENTER}'); 'pasted' } else { 'skip:' + $n }`;
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { windowsHide: true, timeout: 15000 }, (err, out) => {
     log.w('在浏览器地址栏输入扩展页地址：', err ? '失败 ' + err.message : String(out || '').trim());
   });

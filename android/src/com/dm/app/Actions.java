@@ -158,27 +158,37 @@ public final class Actions {
         d.show();
     }
 
-    // ---------- 删除（记住“同时删除文件”的选择） ----------
+    // ---------- 删除框：取消 / 只从列表删除 / 连文件一起删除（N 个），和电脑版一样 ----------
+    public interface DelChoice { void go(boolean withFiles); }
+
+    /** files：有几个文件可以一起删（0 个就不显示“连文件一起删除”） */
+    public static void askDelete3(Activity a, String title, String msg, int files, String listLabel, DelChoice cb) {
+        AlertDialog.Builder b = new AlertDialog.Builder(a)
+                .setTitle(title)
+                .setMessage(msg)
+                .setNeutralButton("取消", null)
+                .setNegativeButton(listLabel, (d, w) -> cb.go(false));
+        if (files > 0) b.setPositiveButton("连文件一起删除（" + files + " 个）", (d, w) -> cb.go(true));
+        AlertDialog d = b.create();
+        d.setOnShowListener(x -> {
+            android.widget.Button p = d.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (p != null) p.setTextColor(0xFFE5484D);
+        });
+        d.show();
+    }
+
     public static void delete(Activity a, List<Task> list) { delete(a, list, null); }
 
     /** 删除任务（可选同时删除文件，记住上次的选择）；after：删除后要做的事（例如退出多选） */
     public static void delete(Activity a, List<Task> list, Runnable after) {
         if (list.isEmpty()) return;
-        CheckBox cb = new CheckBox(a);
-        cb.setText("同时删除已下载完成的文件");
-        cb.setChecked(m().flag("deleteFilesDefault"));
-        LinearLayout box = Ui.col(a);
-        box.setPadding(Ui.dp(a, 20), Ui.dp(a, 4), Ui.dp(a, 20), 0);
-        box.addView(cb);
+        int files = 0;
+        for (Task t : list) if (Task.DONE.equals(t.state)) files++;
         com.dm.core.DmLog.w("弹出删除确认框：" + list.size() + " 个任务");
-        new AlertDialog.Builder(a)
-                .setTitle("删除任务")
-                .setMessage(list.size() == 1 ? "确定删除“" + list.get(0).filename + "”？" : "确定删除选中的 " + list.size() + " 个任务？")
-                .setView(box)
-                .setNegativeButton("取消", (d, w) -> com.dm.core.DmLog.w("删除确认框：点了取消"))
-                .setPositiveButton("删除", (d, w) -> {
-                    boolean del = cb.isChecked();
-                    com.dm.core.DmLog.w("删除确认框：点了删除");
+        askDelete3(a, "删除 " + list.size() + " 个",
+                (list.size() == 1 ? "“" + list.get(0).filename + "”\n" : "") + (files > 0 ? "“只从列表删除”文件还在；“连文件一起删除”会把下载好的文件从手机里删掉。" : "确定删除？"),
+                files, "只从列表删除", (del) -> {
+                    com.dm.core.DmLog.w("删除确认框：" + (del ? "连文件一起删除" : "只从列表删除"));
                     List<String> ids = new ArrayList<>();
                     for (Task t : list) ids.add(t.id);
                     bg(() -> {
@@ -189,15 +199,9 @@ public final class Actions {
                             a.runOnUiThread(() -> Toast.makeText(a, "删除出错：" + e, Toast.LENGTH_LONG).show());
                             return;
                         }
-                        if (del != m().flag("deleteFilesDefault")) {
-                            Map<String, Object> p = new HashMap<>();
-                            p.put("deleteFilesDefault", del);
-                            m().updateSettings(p);
-                        }
                     });
                     if (after != null) after.run();
-                })
-                .show();
+                });
     }
 
     // ---------- 检查更新（从 GitHub 仓库获取） ----------
@@ -274,29 +278,8 @@ public final class Actions {
         int n = 0;
         for (Task t : m().list()) if (Task.DONE.equals(t.state)) n++;
         if (n == 0) { Toast.makeText(a, "没有已完成的任务", Toast.LENGTH_SHORT).show(); return; }
-        CheckBox cb = new CheckBox(a);
-        cb.setText("同时删除已下载完成的文件");
-        cb.setChecked(m().flag("deleteFilesDefault"));
-        LinearLayout box = Ui.col(a);
-        box.setPadding(Ui.dp(a, 20), Ui.dp(a, 4), Ui.dp(a, 20), 0);
-        box.addView(cb);
-        new AlertDialog.Builder(a)
-                .setTitle("清除已完成")
-                .setMessage("从列表中清除 " + n + " 个已完成的任务？")
-                .setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("清除", (d, w) -> {
-                    boolean del = cb.isChecked();
-                    bg(() -> {
-                        m().clearCompleted(del);
-                        if (del != m().flag("deleteFilesDefault")) {
-                            Map<String, Object> p = new HashMap<>();
-                            p.put("deleteFilesDefault", del);
-                            m().updateSettings(p);
-                        }
-                    });
-                })
-                .show();
+        askDelete3(a, "清除已完成 " + n + " 个", "“只从列表清除”文件还在；“连文件一起删除”会把下载好的文件从手机里删掉。",
+                n, "只从列表清除", (del) -> bg(() -> m().clearCompleted(del)));
     }
 
     // ---------- 卸载 DM ----------

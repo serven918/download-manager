@@ -459,11 +459,9 @@ function askClearCompleted() {
   if (!n) return;
   clearMode = true;
   trashMode = '';
-  $('#delFilesRow').style.display = '';
-  $('#deleteDialog h2').textContent = '清除已完成';
-  $('#delText').textContent = `从列表中清除 ${n} 个已完成的任务？`;
-  $('#delFiles').checked = !!settings.deleteFilesDefault;
-  $('#delOk').textContent = '清除';
+  delButtons(n, '只从列表清除');
+  $('#deleteDialog h2').textContent = `清除已完成 ${n} 个`;
+  $('#delText').textContent = '“只从列表清除”文件还在；“连文件一起删除”会把下载好的文件从电脑上删掉。';
   $('#deleteDialog').showModal();
 }
 let trashMode = ''; // 'purge' 永久删除选中 / 'empty' 清空已删除
@@ -473,7 +471,8 @@ function askEmptyTrash() {
   clearMode = false;
   $('#deleteDialog h2').textContent = '清空已删除';
   $('#delText').textContent = `永久删除“已删除”里的全部 ${trash.length} 个任务？删除后不能再重新下载（已下载的文件不受影响）。`;
-  $('#delFilesRow').style.display = 'none';
+  $('#delList').style.display = 'none';
+  $('#delOk').style.display = '';
   $('#delOk').textContent = '永久删除';
   $('#deleteDialog').showModal();
 }
@@ -481,37 +480,43 @@ function askDelete(list) {
   if (!list.length) return;
   clearMode = false;
   trashMode = '';
-  $('#delFilesRow').style.display = '';
   if (inTrash()) {
     trashMode = 'purge';
     pendingDelete = list;
     $('#deleteDialog h2').textContent = '永久删除';
     $('#delText').textContent = (list.length === 1 ? `永久删除“${trash.find((t) => t.id === list[0])?.filename}”？` : `永久删除选中的 ${list.length} 个任务？`) + '删除后不能再重新下载（已下载的文件不受影响）。';
-    $('#delFilesRow').style.display = 'none';
+    $('#delList').style.display = 'none';
+    $('#delOk').style.display = '';
     $('#delOk').textContent = '永久删除';
     $('#deleteDialog').showModal();
     return;
   }
-  $('#deleteDialog h2').textContent = '删除任务';
-  $('#delOk').textContent = '删除';
   pendingDelete = list;
   const n = list.length;
-  $('#delText').textContent = (n === 1 ? `确定删除“${tasks.find((t) => t.id === list[0])?.filename}”？` : `确定删除选中的 ${n} 个任务？`) + '删除后可以在左边“已删除”里重新下载。';
-  $('#delFiles').checked = !!settings.deleteFilesDefault; // 记住上次的选择
+  const files = tasks.filter((t) => list.includes(t.id) && t.state === 'done').length;
+  delButtons(files, '只从列表删除');
+  $('#deleteDialog h2').textContent = `删除 ${n} 个`;
+  $('#delText').textContent = (n === 1 ? `“${tasks.find((t) => t.id === list[0])?.filename}”：` : '') + (files ? '“只从列表删除”文件还在；“连文件一起删除”会把下载好的文件从电脑上删掉。' : '') + '删除后可以在左边“已删除”里重新下载。';
   $('#deleteDialog').showModal();
 }
+/** 删除框的按钮：取消 / 只从列表删除 / 连文件一起删除（N 个）；没有下载好的文件就不显示第三个 */
+function delButtons(files, listLabel) {
+  $('#delList').style.display = '';
+  $('#delList').textContent = listLabel;
+  $('#delOk').textContent = `连文件一起删除（${files} 个）`;
+  $('#delOk').style.display = files ? '' : 'none';
+}
 $('#delCancel').onclick = () => $('#deleteDialog').close();
-$('#deleteDialog form').addEventListener('submit', async () => {
+$('#deleteDialog form').addEventListener('submit', async (e) => {
   if (trashMode) {
     if (trashMode === 'empty') api.trashEmpty(); else api.trashPurge(pendingDelete);
     trashMode = '';
     selected.clear();
     return;
   }
-  const del = $('#delFiles').checked;
+  const del = !!(e.submitter && e.submitter.id === 'delOk');
   if (clearMode) api.clearCompleted(del);
   else api.remove(pendingDelete, del);
-  if (del !== !!settings.deleteFilesDefault) settings = await api.setSettings({ deleteFilesDefault: del });
   selected.clear();
 });
 
