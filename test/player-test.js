@@ -557,7 +557,7 @@ app.whenReady().then(async () => {
     await sleep(300);
     const hz_delDlg = await js(`({ title: document.getElementById('mTitle').textContent, btns: [...document.querySelectorAll('#modal .actions button')].map(b => b.textContent) })`);
     const hz_red = await js(`(() => { document.body.classList.add('theme-soft'); const c = getComputedStyle(document.querySelector('#modal [data-choose=file]')); const r = [c.backgroundColor, c.color]; document.body.classList.remove('theme-soft'); return r; })()`);
-    check(hz_red[0] === 'rgb(229, 72, 77)' && hz_red[1] === 'rgb(255, 255, 255)', `浅色主题里“连文件一起删除”也是红底白字，看得清（${hz_red.join(' / ')}）`);
+    check(hz_red[0] === 'rgba(0, 0, 0, 0.06)' && hz_red[1] === 'rgb(229, 72, 77)', `浅色主题里“连文件一起删除”平时灰底红字，鼠标放上去变红（${hz_red.join(' / ')}）`);
     await shot('p-delete-choose.png');
     await js(`document.querySelector('#modal [data-choose=list]').click()`);
     await sleep(400);

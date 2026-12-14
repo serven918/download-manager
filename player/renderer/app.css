@@ -439,5 +439,6 @@ body.theme-soft .switch input:checked + i { background: #2f3a3d; }
 #plSelBar { padding: 5px 5px 5px 9px; }
 #plSelBar button { padding: 3px 7px; }
 /* 浅色主题里“连文件一起删除”等危险按钮保持红底白字 */
-body.theme-soft .btn.danger, .btn.danger { background: #e5484d; border-color: #e5484d; color: #fff; }
-body.theme-soft .btn.danger:hover { background: #f2555a; }
+/* 浅色主题：危险按钮平时灰底红字，鼠标放上去变红底白字（和 1.30.0 一样） */
+body.theme-soft .btn.danger { background: rgba(0, 0, 0, .06); border-color: transparent; color: #e5484d; }
+body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
