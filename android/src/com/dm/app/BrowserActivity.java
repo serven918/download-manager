@@ -309,9 +309,6 @@ public final class BrowserActivity extends Activity {
                         v.evaluateJavascript(VIDEO_JS, null);
                     }
                     if (adBlockOn(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); // 隐藏网页里的广告位
-                    if (prefs.getBoolean("sniff", true)) v.evaluateJavascript(com.dm.core.SiteFix.MEDIA_JS, null); // 读正在播放的视频地址
-                    String fix = com.dm.core.SiteFix.jsFor(hostOf(u)); // 个别网站的修整（例如去掉“去 App 看”的横幅）
-                    if (fix != null) v.evaluateJavascript(fix, null);
                     if (t.speed != 1f) applySpeed(t);
                     if (u.startsWith("http")) addHistory(v.getTitle(), u);
                 }
@@ -707,16 +704,6 @@ public final class BrowserActivity extends Activity {
             });
         }
 
-        /** 网页里正在播放的视频地址（地址没有 .mp4 这类后缀时，按网络请求认不出来） */
-        @JavascriptInterface
-        public void media(String u) {
-            if (u == null || !u.startsWith("http") || !prefs.getBoolean("sniff", true)) return;
-            if (SKIP.matcher(u).matches()) return;
-            final String page = t.url;
-            synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, page); }
-            h.post(() -> { if (t == cur) updateVideoBtn(); });
-        }
-
         @JavascriptInterface
         public void editSite(int i) { h.post(() -> { if (t == cur && onHome(t)) siteActions(i); }); }
 
@@ -860,17 +847,13 @@ public final class BrowserActivity extends Activity {
             com.dm.core.MediaProbe.Item it = list.get(i);
             String u = it.url;
             String path = u.replaceAll("[?#].*$", "");
-            String ext = com.dm.core.SiteFix.mediaExt(u).toUpperCase(Locale.ROOT);
-            if (!path.substring(path.lastIndexOf('/') + 1).contains(".")) ext = "视频"; // 地址里没有后缀
+            String ext = path.substring(path.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT);
             String name = com.dm.core.Util.nameFromUrl(u);
             // 说明文字一段一段翻译（例如“▶ 正在播放 · 1080p · 时长 45:00”）
             StringBuilder lb = new StringBuilder();
             for (String part : it.label().split(" · ")) { if (part.isEmpty()) continue; if (lb.length() > 0) lb.append(" · "); lb.append(Tr.t(part)); }
             String label = lb.toString();
-            boolean hlsU = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
-            // 地址里没有文件名的（例如一串编号），用网页标题来显示
-            if ("视频".equals(ext) && cur.web.getTitle() != null && !cur.web.getTitle().isEmpty()) name = cleanTitle(cur.web.getTitle());
-            items[i] = "[" + Tr.t(hlsU ? "视频流" : ext) + "]  " + (name == null ? u : name) + (label.isEmpty() ? "" : "\n" + label);
+            items[i] = "[" + Tr.t("M3U8".equals(ext) ? "视频流" : ext) + "]  " + (name == null ? u : name) + (label.isEmpty() ? "" : "\n" + label);
         }
         final List<Map.Entry<String, String>> entries = new ArrayList<>();
         for (com.dm.core.MediaProbe.Item it : list) entries.add(new java.util.AbstractMap.SimpleEntry<>(it.url, it.referer));
@@ -914,7 +897,8 @@ public final class BrowserActivity extends Activity {
                         String u = list.get(i).getKey();
                         String path = u.replaceAll("[?#].*$", "");
                         boolean hls = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
-                        String ext = com.dm.core.SiteFix.mediaExt(u);
+                        String ext = hls ? "ts" : (path.lastIndexOf('.') > path.lastIndexOf('/') ? path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "");
+                        if (!ext.matches("[a-z0-9]{1,5}")) ext = "";
                         String fn = base + (i + 1) + (ext.isEmpty() ? "" : "." + ext);
                         try {
                             m.add(u, fn, null, th, headersFor(u, list.get(i).getValue()), hls ? "hls" : null, true);
@@ -932,7 +916,9 @@ public final class BrowserActivity extends Activity {
         String[] items = {"用 DM 下载", "用 DM 播放器播放（倍速、按住快进）", "复制视频地址"};
         new Tr.Builder(this).setTitle(title != null ? title : url).setItems(items, (d, w) -> {
             if (w == 0) {
-                sendToDm(url, title != null && !title.isEmpty() ? title + "." + com.dm.core.SiteFix.mediaExt(url) : null, referer);
+                String path = url.replaceAll("[?#].*$", "");
+                String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+                sendToDm(url, title != null && !title.isEmpty() ? title + "." + ("m3u8".equals(ext) ? "ts" : ext) : null, referer);
             } else if (w == 1) {
                 PlayerActivity.playUrl(this, url, title, headersFor(url, referer));
             } else {
@@ -1054,10 +1040,7 @@ public final class BrowserActivity extends Activity {
     private void manageBookmarks() {
         List<Map<String, Object>> l = loadList("bookmarks");
         if (l.isEmpty()) {
-            new Tr.Builder(this).setTitle("还没有书签")
-                    .setMessage("打开网页后点地址栏里的 ☆ 就能加入书签。\n\n也可以把 Chrome 里的书签导入进来。")
-                    .setNegativeButton("关闭", null)
-                    .setPositiveButton("导入 Chrome 书签", (d, w) -> importBookmarks()).show();
+            Tr.toast(this, "还没有书签。打开网页后点地址栏里的 ☆ 就能加入书签", Toast.LENGTH_LONG).show();
             return;
         }
         String[] names = new String[l.size()];
@@ -1067,74 +1050,7 @@ public final class BrowserActivity extends Activity {
                 .setNeutralButton("全部删除", (d, w) -> new Tr.Builder(this).setMessage("删除全部 " + l.size() + " 个书签？")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("删除", (d2, w2) -> { saveList("bookmarks", new ArrayList<>()); afterListChange(); }).show())
-                .setPositiveButton("导入", (d, w) -> importBookmarks())
                 .setNegativeButton("关闭", null).show();
-    }
-
-    // ================= 导入 Chrome 书签 =================
-    private static final int REQ_BOOKMARKS = 7301;
-
-    /** 手机上的 Chrome 不能导出书签、也不让别的软件读，所以从电脑上的 Chrome（同一个账号，书签是同步的）导出文件再导入 */
-    private void importBookmarks() {
-        new Tr.Builder(this).setTitle("导入 Chrome 书签")
-                .setMessage("手机上的 Chrome 没有“导出书签”，也不让别的软件读取它的书签，所以要从电脑上导出：\n\n"
-                        + "① 电脑上打开 Chrome（登录和手机同一个谷歌账号，书签会自动同步过去）\n"
-                        + "② 按 Ctrl+Shift+O 打开书签管理器，点右上角 ⋮ →“导出书签”，得到一个 .html 文件\n"
-                        + "③ 把这个文件发到手机（微信、QQ、邮件、数据线都行）\n"
-                        + "④ 点下面的“选择书签文件”，选中它\n\n"
-                        + "Edge、Firefox 导出的书签文件也可以。已经有的书签不会重复添加。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("选择书签文件", (d, w) -> {
-                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/html", "application/json", "application/octet-stream", "text/plain", "*/*"});
-                    try { startActivityForResult(i, REQ_BOOKMARKS); } catch (Exception e) { Tr.toast(this, "这台手机打不开文件选择器", Toast.LENGTH_LONG).show(); }
-                }).show();
-    }
-
-    @Override
-    protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req != REQ_BOOKMARKS || res != RESULT_OK || data == null || data.getData() == null) return;
-        final Uri uri = data.getData();
-        new Thread(() -> {
-            String msg;
-            int added = 0;
-            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
-                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) > 0; ) {
-                    bo.write(buf, 0, n);
-                    if (bo.size() > 20 * 1024 * 1024) throw new java.io.IOException("文件太大，不像书签文件");
-                }
-                List<String[]> found = com.dm.core.BookmarkImport.parse(bo.toString("UTF-8"));
-                if (found.isEmpty()) {
-                    msg = "这个文件里没有找到书签。请选电脑 Chrome“导出书签”得到的 .html 文件";
-                } else {
-                    final List<String[]> f = found;
-                    final int[] r = new int[1];
-                    // 书签存在主线程里改，免得和地址栏的 ☆ 同时改
-                    final Object lock = new Object();
-                    h.post(() -> {
-                        List<Map<String, Object>> l = loadList("bookmarks");
-                        java.util.Set<String> have = new java.util.HashSet<>();
-                        for (Map<String, Object> m : l) have.add(String.valueOf(m.get("url")));
-                        for (String[] b : f) if (have.add(b[1])) { l.add(item(b[0], b[1])); r[0]++; }
-                        saveList("bookmarks", l);
-                        afterListChange();
-                        int skip = f.size() - r[0];
-                        Tr.toast(this, r[0] > 0 ? "已导入 " + r[0] + " 个书签" + (skip > 0 ? "（" + skip + " 个已经有了，跳过）" : "")
-                                : "这些书签都已经有了（" + f.size() + " 个）", Toast.LENGTH_LONG).show();
-                        com.dm.core.DmLog.w("导入书签：文件里 " + f.size() + " 个，新加 " + r[0] + " 个");
-                    });
-                    return;
-                }
-            } catch (Exception e) {
-                msg = "读取书签文件失败：" + e.getMessage();
-                com.dm.core.DmLog.e("导入书签失败", e);
-            }
-            final String m2 = msg;
-            h.post(() -> Tr.toast(this, m2, Toast.LENGTH_LONG).show());
-        }).start();
     }
 
     private void bookmarkActions(int i) {

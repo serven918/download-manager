@@ -269,8 +269,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         int files = 0;
         for (Item it : list) if (it.file.exists()) files++;
         Actions.askDelete3(this, "删除 " + list.size() + " 个",
-                (list.size() == 1 ? "“" + list.get(0).file.getName() + "”\n" : "") + "“只从列表删除”文件还在；“连文件一起删除”会把文件从手机里删掉，删除后无法恢复。",
-                files, "只从列表删除", (delFiles) -> {
+                (list.size() == 1 ? "“" + list.get(0).file.getName() + "”\n" : "") + "“只从列表删”文件还在；“文件一起删”会把文件从手机里删掉，删除后无法恢复。",
+                files, "只从列表删", (delFiles) -> {
                     List<String> ids = new ArrayList<>();
                     Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
                     SharedPreferences.Editor ed = pos.edit();

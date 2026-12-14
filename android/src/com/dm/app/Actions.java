@@ -158,17 +158,17 @@ public final class Actions {
         d.show();
     }
 
-    // ---------- 删除框：取消 / 只从列表删除 / 连文件一起删除（N 个），和电脑版一样 ----------
+    // ---------- 删除框：取消 / 只从列表删 / 文件一起删，三个按钮排成一排（字短，手机不会把按钮竖着排） ----------
     public interface DelChoice { void go(boolean withFiles); }
 
-    /** files：有几个文件可以一起删（0 个就不显示“连文件一起删除”） */
+    /** files：有几个文件可以一起删（0 个就不显示“文件一起删”） */
     public static void askDelete3(Activity a, String title, String msg, int files, String listLabel, DelChoice cb) {
         AlertDialog.Builder b = new Tr.Builder(a)
                 .setTitle(title)
                 .setMessage(msg)
                 .setNeutralButton("取消", null)
                 .setNegativeButton(listLabel, (d, w) -> cb.go(false));
-        if (files > 0) b.setPositiveButton("连文件一起删除（" + files + " 个）", (d, w) -> cb.go(true));
+        if (files > 0) b.setPositiveButton("文件一起删", (d, w) -> cb.go(true));
         AlertDialog d = b.create();
         d.setOnShowListener(x -> {
             android.widget.Button p = d.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -186,9 +186,9 @@ public final class Actions {
         for (Task t : list) if (Task.DONE.equals(t.state)) files++;
         com.dm.core.DmLog.w("弹出删除确认框：" + list.size() + " 个任务");
         askDelete3(a, "删除 " + list.size() + " 个",
-                (list.size() == 1 ? "“" + list.get(0).filename + "”\n" : "") + (files > 0 ? "“只从列表删除”文件还在；“连文件一起删除”会把下载好的文件从手机里删掉。" : "确定删除？"),
-                files, "只从列表删除", (del) -> {
-                    com.dm.core.DmLog.w("删除确认框：" + (del ? "连文件一起删除" : "只从列表删除"));
+                (list.size() == 1 ? "“" + list.get(0).filename + "”\n" : "") + (files > 0 ? "“只从列表删”文件还在；“文件一起删”会把下载好的文件从手机里删掉。" : "确定删除？"),
+                files, "只从列表删", (del) -> {
+                    com.dm.core.DmLog.w("删除确认框：" + (del ? "文件一起删" : "只从列表删"));
                     List<String> ids = new ArrayList<>();
                     for (Task t : list) ids.add(t.id);
                     bg(() -> {
@@ -278,8 +278,8 @@ public final class Actions {
         int n = 0;
         for (Task t : m().list()) if (Task.DONE.equals(t.state)) n++;
         if (n == 0) { Tr.toast(a, "没有已完成的任务", Toast.LENGTH_SHORT).show(); return; }
-        askDelete3(a, "清除已完成 " + n + " 个", "“只从列表清除”文件还在；“连文件一起删除”会把下载好的文件从手机里删掉。",
-                n, "只从列表清除", (del) -> bg(() -> m().clearCompleted(del)));
+        askDelete3(a, "清除已完成 " + n + " 个", "“只从列表删”文件还在；“文件一起删”会把下载好的文件从手机里删掉。",
+                n, "只从列表删", (del) -> bg(() -> m().clearCompleted(del)));
     }
 
     // ---------- 卸载 DM ----------
