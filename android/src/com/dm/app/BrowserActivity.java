@@ -309,6 +309,9 @@ public final class BrowserActivity extends Activity {
                         v.evaluateJavascript(VIDEO_JS, null);
                     }
                     if (adBlockOn(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); // 隐藏网页里的广告位
+                    if (prefs.getBoolean("sniff", true)) v.evaluateJavascript(com.dm.core.SiteFix.MEDIA_JS, null); // 读正在播放的视频地址
+                    String fix = com.dm.core.SiteFix.jsFor(hostOf(u)); // 个别网站的修整（例如去掉“去 App 看”的横幅）
+                    if (fix != null) v.evaluateJavascript(fix, null);
                     if (t.speed != 1f) applySpeed(t);
                     if (u.startsWith("http")) addHistory(v.getTitle(), u);
                 }
@@ -704,6 +707,16 @@ public final class BrowserActivity extends Activity {
             });
         }
 
+        /** 网页里正在播放的视频地址（地址没有 .mp4 这类后缀时，按网络请求认不出来） */
+        @JavascriptInterface
+        public void media(String u) {
+            if (u == null || !u.startsWith("http") || !prefs.getBoolean("sniff", true)) return;
+            if (SKIP.matcher(u).matches()) return;
+            final String page = t.url;
+            synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, page); }
+            h.post(() -> { if (t == cur) updateVideoBtn(); });
+        }
+
         @JavascriptInterface
         public void editSite(int i) { h.post(() -> { if (t == cur && onHome(t)) siteActions(i); }); }
 
@@ -847,13 +860,17 @@ public final class BrowserActivity extends Activity {
             com.dm.core.MediaProbe.Item it = list.get(i);
             String u = it.url;
             String path = u.replaceAll("[?#].*$", "");
-            String ext = path.substring(path.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT);
+            String ext = com.dm.core.SiteFix.mediaExt(u).toUpperCase(Locale.ROOT);
+            if (!path.substring(path.lastIndexOf('/') + 1).contains(".")) ext = "视频"; // 地址里没有后缀
             String name = com.dm.core.Util.nameFromUrl(u);
             // 说明文字一段一段翻译（例如“▶ 正在播放 · 1080p · 时长 45:00”）
             StringBuilder lb = new StringBuilder();
             for (String part : it.label().split(" · ")) { if (part.isEmpty()) continue; if (lb.length() > 0) lb.append(" · "); lb.append(Tr.t(part)); }
             String label = lb.toString();
-            items[i] = "[" + Tr.t("M3U8".equals(ext) ? "视频流" : ext) + "]  " + (name == null ? u : name) + (label.isEmpty() ? "" : "\n" + label);
+            boolean hlsU = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
+            // 地址里没有文件名的（例如一串编号），用网页标题来显示
+            if ("视频".equals(ext) && cur.web.getTitle() != null && !cur.web.getTitle().isEmpty()) name = cleanTitle(cur.web.getTitle());
+            items[i] = "[" + Tr.t(hlsU ? "视频流" : ext) + "]  " + (name == null ? u : name) + (label.isEmpty() ? "" : "\n" + label);
         }
         final List<Map.Entry<String, String>> entries = new ArrayList<>();
         for (com.dm.core.MediaProbe.Item it : list) entries.add(new java.util.AbstractMap.SimpleEntry<>(it.url, it.referer));
@@ -897,8 +914,7 @@ public final class BrowserActivity extends Activity {
                         String u = list.get(i).getKey();
                         String path = u.replaceAll("[?#].*$", "");
                         boolean hls = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
-                        String ext = hls ? "ts" : (path.lastIndexOf('.') > path.lastIndexOf('/') ? path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "");
-                        if (!ext.matches("[a-z0-9]{1,5}")) ext = "";
+                        String ext = com.dm.core.SiteFix.mediaExt(u);
                         String fn = base + (i + 1) + (ext.isEmpty() ? "" : "." + ext);
                         try {
                             m.add(u, fn, null, th, headersFor(u, list.get(i).getValue()), hls ? "hls" : null, true);
@@ -916,9 +932,7 @@ public final class BrowserActivity extends Activity {
         String[] items = {"用 DM 下载", "用 DM 播放器播放（倍速、按住快进）", "复制视频地址"};
         new Tr.Builder(this).setTitle(title != null ? title : url).setItems(items, (d, w) -> {
             if (w == 0) {
-                String path = url.replaceAll("[?#].*$", "");
-                String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-                sendToDm(url, title != null && !title.isEmpty() ? title + "." + ("m3u8".equals(ext) ? "ts" : ext) : null, referer);
+                sendToDm(url, title != null && !title.isEmpty() ? title + "." + com.dm.core.SiteFix.mediaExt(url) : null, referer);
             } else if (w == 1) {
                 PlayerActivity.playUrl(this, url, title, headersFor(url, referer));
             } else {
