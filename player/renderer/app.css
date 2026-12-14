@@ -270,6 +270,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 #plSelBar button:hover { background: rgba(255, 255, 255, .26); }
 #plSelBar button.danger { background: #e5484d; }
 #plSelBar button.danger:hover { background: #f2555a; }
+#playlist:not(.selecting) .pli .ck { display: none; } /* 勾选框只在多选时出现 */
+#plTabs #plMulti.on { background: rgba(124, 92, 255, .35); color: #fff; }
 .pli .ck { flex: none; width: 16px; height: 16px; margin-right: 6px; border: 1.5px solid rgba(255, 255, 255, .35); border-radius: 4px; cursor: pointer; display: grid; place-items: center; }
 .pli .ck:hover { border-color: rgba(255, 255, 255, .7); }
 .pli.sel .ck { background: #7c5cff; border-color: #7c5cff; }
@@ -403,9 +405,11 @@ body.theme-soft .switch input:checked + i { background: #2f3a3d; }
 .ext-ok { margin-top: 6px; padding: 6px 8px; border-radius: 8px; background: #e7f6ec; color: #1d6b3a; font-size: 11.5px; line-height: 1.5; }
 
 /* 使用说明 */
-.helppage .help-nav { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 12px; background: var(--bg, #fff); }
+.helppage .help-nav { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 12px; margin: 0 -10px; background: rgba(238, 242, 241, .96); backdrop-filter: blur(4px); border-radius: 0 0 12px 12px; }
 .helppage .help-nav a { padding: 4px 12px; border-radius: 14px; background: rgba(124, 92, 255, .1); color: #5b3fd6; font-size: 13px; text-decoration: none; }
-.helppage .help-sec { scroll-margin-top: 60px; padding: 6px 20px 14px; margin: 0 0 14px; border-radius: 14px; background: var(--panel, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, .06); line-height: 1.8; font-size: 14px; }
+.helppage .help-sec { scroll-margin-top: 60px; padding: 6px 20px 14px; margin: 0 0 14px; border-radius: 14px; background: #ffffff; color: #1f2430; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); line-height: 1.8; font-size: 14px; } /* 说明书固定白底深色字，看得清 */
+.helppage .help-sec b { color: #111827; }
+.helppage .help-sec h3 { color: #111827; }
 .helppage .help-sec h3 { font-size: 16px; margin: 12px 0 6px; }
 .helppage .help-sec p { margin: 6px 0; }
 .helppage .help-sec ul { margin: 4px 0; padding-left: 20px; }
@@ -414,7 +418,7 @@ body.theme-soft .switch input:checked + i { background: #2f3a3d; }
 .helppage table.keys td:first-child { width: 170px; font-weight: 600; white-space: nowrap; }
 
 /* 关于：右上角 ✕ 关闭；开发者写在版本号后面 */
-.about-card .x-close { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }
+.about-card .x-close { position: absolute; top: 16px; right: 16px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }
 .about-card .x-close:hover { background: rgba(0, 0, 0, .07); color: var(--text); }
 .about-card .ver-line { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 4px; }
 .about-card .ver-line .ver-pill { margin: 0; }

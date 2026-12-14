@@ -105,7 +105,7 @@ function ask(title, fields, okText = '确定') {
  * 多个按钮、可带输入框的对话框。fields: [{ key, label, type, placeholder }]，buttons: [{ id, label, primary, danger }]
  * 返回 { id: 点的按钮, values: { key: 输入的内容 } }；点“取消”返回 null
  */
-function choose(title, text, buttons, fields = []) {
+function choose(title, text, buttons, fields = [], opts = {}) {
   return new Promise((resolve) => {
     $('#mTitle').textContent = title;
     const body = $('#mBody');
@@ -129,6 +129,7 @@ function choose(title, text, buttons, fields = []) {
       acts.innerHTML = '';
       saved.forEach((c) => acts.appendChild(c));
       body.onkeydown = null;
+      body.oninput = null;
       resolve(v);
     };
     const values = () => Object.fromEntries([...body.querySelectorAll('input')].map((i) => [i.dataset.key, i.value]));
@@ -150,6 +151,14 @@ function choose(title, text, buttons, fields = []) {
     if (first) first.focus();
     // 输入框里按回车 = 点最后一个按钮
     body.onkeydown = (e) => { if (e.key === 'Enter' && buttons.length) { e.preventDefault(); done({ id: buttons[buttons.length - 1].id, values: values() }); } };
+    // 输对了自动确认（例如隐藏密码）：每输一个字检查一次，对了就当作点了最后一个按钮
+    if (opts.autoOk) {
+      let closed = false;
+      body.oninput = async () => {
+        const v = values();
+        if (!closed && await opts.autoOk(v)) { closed = true; body.oninput = null; done({ id: buttons[buttons.length - 1].id, values: v, auto: true }); }
+      };
+    } else body.oninput = null;
   });
 }
 

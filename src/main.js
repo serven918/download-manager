@@ -334,6 +334,24 @@ async function findBrowsers() {
   return list;
 }
 
+/** 在最前面的 Chrome / Edge 窗口里按 Ctrl+L，输入扩展页地址并回车（只对浏览器窗口这样做，其他程序在最前面就什么都不做） */
+function typeIntoBrowser(b) {
+  const proc = b.id === 'edge' ? 'msedge' : 'chrome';
+  const url = b.page.replace(/\/$/, '');
+  const ps = `
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public class DmFg { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); }
+"@
+$h = [DmFg]::GetForegroundWindow(); $p = 0; [DmFg]::GetWindowThreadProcessId($h, [ref]$p) | Out-Null
+$n = (Get-Process -Id $p).ProcessName
+if ($n -eq '${proc}') { $s = New-Object -ComObject WScript.Shell; $s.SendKeys('^l'); Start-Sleep -Milliseconds 200; $s.SendKeys('${url}{ENTER}'); 'typed' } else { 'skip:' + $n }`;
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { windowsHide: true, timeout: 15000 }, (err, out) => {
+    log.w('在浏览器地址栏输入扩展页地址：', err ? '失败 ' + err.message : String(out || '').trim());
+  });
+}
+
 async function openBrowserExtensions(id) {
   const all = await findBrowsers();
   const b = all.find((x) => x.id === id) || all[0];
@@ -343,6 +361,8 @@ async function openBrowserExtensions(id) {
   try {
     spawn(b.path, ['--new-window', b.page], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
     log.w(`打开浏览器扩展页面：${b.name}（${b.path}）${b.page}`);
+    // 浏览器开着时常常不理会传进来的扩展页地址：等新窗口出来后，如果最前面的是 Chrome / Edge，就替你在地址栏输入地址并回车
+    if (process.platform === 'win32') setTimeout(() => typeIntoBrowser(b), 2000);
   } catch (e) {
     log.w('打开浏览器扩展页面失败', b.path, e.message);
     return { ok: false, error: `打不开 ${b.name}：${e.message}` };

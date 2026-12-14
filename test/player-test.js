@@ -393,7 +393,23 @@ app.whenReady().then(async () => {
     await js(`document.querySelectorAll('#plItems .pli')[3].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(600);
     const s0 = await js(`({ cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, sel: document.querySelectorAll('#plItems .pli.sel').length, rmOff: document.getElementById('plSelRemove').disabled })`);
-    check(s0.cur === s0name && s0.bar && s0.n === '未选择' && s0.sel === 0 && s0.rmOff, `播放列表单击：直接播放点的“${s0.cur}”，不进入多选；上方选择栏固定显示“${s0.n}”，移除 / 删除文件是灰的`);
+    const s0ck = await js(`getComputedStyle(document.querySelector('#plItems .pli .ck')).display`);
+    check(s0.cur === s0name && !s0.bar && s0.sel === 0 && s0ck === 'none', `播放列表单击：直接播放点的“${s0.cur}”；平时不显示选择栏和勾选框`);
+    // 点“多选”：出现勾选框和“全选 / 反选 / 隐藏 / 删除 / 取消”，点一项是选中（不播放）
+    await js(`document.getElementById('plMulti').click()`);
+    await sleep(200);
+    const ms = await js(`({ bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, ck: getComputedStyle(document.querySelector('#plItems .pli .ck')).display, btns: [...document.querySelectorAll('#plSelBar button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent), imp: !!document.getElementById('plImport'), tabs: [...document.querySelectorAll('#plTabs > button')].map(b => b.firstChild.textContent.trim()) })`);
+    const msCur = await js(`document.querySelector('#plItems .pli.cur .m div')?.textContent`);
+    await js(`document.querySelectorAll('#plItems .pli')[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    await sleep(300);
+    const ms2 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, n: document.getElementById('plSelN').textContent })`);
+    await shot('p-multi.png');
+    await js(`document.getElementById('plSelNone').click()`);
+    await sleep(200);
+    const ms3 = await js(`({ bar: !document.getElementById('plSelBar').hidden, sel: document.querySelectorAll('#plItems .pli.sel').length })`);
+    check(JSON.stringify(ms.tabs.slice(0, 5)) === JSON.stringify(['影视', '音频', '隐藏', '多选', '导入']) && ms.bar && ms.n === '未选择' && ms.ck !== 'none' && JSON.stringify(ms.btns) === JSON.stringify(['全选', '反选', '隐藏', '删除', '取消'])
+      && ms2.sel === 1 && ms2.cur === msCur && ms2.n === '已选 1 个' && !ms3.bar && ms3.sel === 0,
+      `“影视 / 音频 / 隐藏”后面有“多选”“导入”；点“多选”出现勾选框和“${ms.btns.join(' / ')}”，点一项是选中（不播放），点“取消”退出多选`);
     // 点左边的序号 / ▶，按下时手稍微动一下：也是播放，不会变成圈选
     await js(`(() => { const n = document.querySelectorAll('#plItems .pli')[1].querySelector('.n'), r = n.getBoundingClientRect();
       n.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 }));
@@ -453,7 +469,8 @@ app.whenReady().then(async () => {
     const shown = await js(`!document.getElementById('playlist').classList.contains('hide')`);
     check(hid && shown, '播放列表右上角“»”：一键隐藏；点右下角的列表按钮再显示');
     // 只留下中间两个，按 Delete 移除
-    await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[1].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); })()`);
+    await js(`document.getElementById('plSelNone').click()`);
+    await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[1].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); })()`);
     await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
     await sleep(300);
     // 按 Delete 也弹出删除对话框：点“只从列表删除”
@@ -502,10 +519,11 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#mBody input').value = '9999'; document.querySelector('#modal [data-choose=ok]').click()`);
     await sleep(400);
     const hz_stillLocked = await js(`!document.getElementById('modal').hidden && !document.querySelector('#plTabs [data-v=hidden]').classList.contains('on')`);
-    await js(`document.querySelector('#mBody input').value = '1234'; document.querySelector('#modal [data-choose=ok]').click()`);
-    await sleep(600);
-    const hz_opened = await js(`document.querySelector('#plTabs [data-v=hidden]').classList.contains('on')`);
-    check(hz_askPw.title === '输入隐藏密码' && hz_askPw.type === 'password' && hz_stillLocked && hz_opened, '设了隐藏密码后：打开“隐藏”要输入密码，输错打不开，输对才打开');
+    // 输对了自动打开：不点“打开”
+    await js(`(() => { const i = document.querySelector('#mBody input'); i.value = '1234'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(800);
+    const hz_opened = await js(`document.querySelector('#plTabs [data-v=hidden]').classList.contains('on') && document.getElementById('modal').hidden`);
+    check(hz_askPw.title === '输入隐藏密码' && hz_askPw.type === 'password' && hz_stillLocked && hz_opened, '设了隐藏密码后：打开“隐藏”要输入密码，输错打不开；输对了自动打开（不用点“打开”）');
     // 管理密码可以改：改了以后旧的管理密码不能再用
     require('../player/vault')._setAdminForTest('oldadmin1'); // 测试里先设一个已知的管理密码（不在代码里写默认的）
     const hz_ch1 = await js(`window.dmp.vaultPw('changeAdmin', 'wrong', 'newadmin1')`);
@@ -707,6 +725,8 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('tbHelp').click()`);
     await sleep(500);
     const hz_helpPage = await js(`({ url: active.url, secs: document.querySelectorAll('.page.active .help-sec').length, title: document.querySelector('.page.active h2')?.textContent })`);
+    const hz_helpColor = await js(`(() => { const sec = document.querySelector('.page.active .help-sec'), p = sec.querySelector('p'); return { bg: getComputedStyle(sec).backgroundColor, fg: getComputedStyle(p || sec).color }; })()`);
+    check(hz_helpColor.bg === 'rgb(255, 255, 255)' && /^rgb\((\d{1,2}), (\d{1,2}), (\d{1,2})\)$/.test(hz_helpColor.fg), `使用说明看得清：白底（${hz_helpColor.bg}）深色字（${hz_helpColor.fg}）`);
     check(hz_help.n === 1 && hz_help.before && hz_helpPage.url === 'dm://help' && hz_helpPage.secs >= 5, `标题栏“帮助”在“关于”前面，点了打开“${hz_helpPage.title}”（${hz_helpPage.secs} 节）`);
     await shot('p-help.png');
     // 19. 播放器主页面右上角“关于”：版本、检查更新；设置里不再有关于

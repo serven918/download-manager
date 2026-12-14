@@ -15,6 +15,7 @@ const player = (() => {
   let shuffleBag = [];
   // 播放列表上面的切换：影视 / 音频 / 隐藏（影视、音频是同一个播放列表按类型分开显示）
   let view = 'list', mainList = null, unlocked = false;
+  let selecting = false; // 多选状态：点了“多选”才显示勾选框和“全选 / 反选 / 删除 / 取消”
   let kind = store.get('plKind', 'video') === 'audio' ? 'audio' : 'video';
   const kindOf = (it) => (it && isAudio(it.name || it.path || '') ? 'audio' : 'video');
   const inKind = (it) => view !== 'list' || kindOf(it) === kind;
@@ -575,6 +576,8 @@ const player = (() => {
   let anchor = -1;
   function selClick(i, e) {
     const u = list[i].url;
+    // 多选状态（和安卓一样）：点一项就是选中 / 取消选中，不播放
+    if (selecting && !e.ctrlKey && !e.metaKey && !e.shiftKey) { if (sel.has(u)) sel.delete(u); else sel.add(u); anchor = i; paintSel(); return; }
     if (e.ctrlKey || e.metaKey) { if (sel.has(u)) sel.delete(u); else sel.add(u); anchor = i; }
     else if (e.shiftKey && anchor >= 0) {
       sel.clear();
@@ -595,12 +598,16 @@ const player = (() => {
     for (const d of $$('#plItems .pli')) d.classList.toggle('sel', sel.has(list[Number(d.dataset.i)].url));
     for (const u of [...sel]) if (!list.some((x) => x.url === u)) sel.delete(u);
     const n = sel.size;
-    // 这一条固定显示在播放列表里（不会选中时才冒出来）：没选东西时按钮变灰
-    $('#plSelBar').hidden = !list.length && view === 'list';
+    if (n) selecting = true; // 按住 Ctrl / Shift 点或圈选了：自动进入多选
+    // 这一条只在多选时出现（点“多选”或选中了东西）
+    $('#plSelBar').hidden = !selecting;
+    $('#playlist').classList.toggle('selecting', selecting);
+    $('#plMulti').classList.toggle('on', selecting);
     $('#plSelBar').classList.toggle('none', n < 1);
     $('#plSelN').textContent = n ? `已选 ${n} 个` : '未选择';
     $('#plSelRemove').disabled = n < 1;
     $('#plSelNone').disabled = n < 1;
+    $('#plSelNone').disabled = false; // “取消”：退出多选
     // 按钮跟着切换：列表 → 隐藏、删除；已隐藏 → 恢复、删除
     $('#plSelHide').style.display = view === 'list' ? '' : 'none';
     $('#plSelRestore').style.display = view === 'list' ? 'none' : '';
@@ -690,6 +697,7 @@ const player = (() => {
     const set = new Set(urls);
     const items = list.filter((x) => set.has(x.url));
     if (!items.length) return;
+    selecting = false; // 做完就退出多选
     if (view === 'hidden') {
       if (!await confirmBox(`删除选中的 ${items.length} 个隐藏的视频？文件会移到电脑的回收站（在回收站里还能找回）。`, '删除')) return;
       stopIf(set);
@@ -729,6 +737,7 @@ const player = (() => {
     const set = new Set(urls);
     const items = list.filter((x) => set.has(x.url) && x.path);
     if (!items.length) return toast('网络视频不能隐藏，只能隐藏电脑里的视频文件');
+    selecting = false; // 做完就退出多选
     stopIf(set);
     const r = await window.dmp.vaultHide(items.map((x) => ({ name: x.name, path: x.path, size: x.size })));
     const gone = new Set(items.filter((x) => r.done.includes(x.path)).map((x) => x.url));
@@ -754,6 +763,7 @@ const player = (() => {
     const set = new Set(urls);
     const items = list.filter((x) => set.has(x.url));
     if (!items.length) return;
+    selecting = false; // 做完就退出多选
     stopIf(set);
     const back = await window.dmp.vaultUnhide(items.map((x) => x.vid));
     addToMain(back);
@@ -764,7 +774,8 @@ const player = (() => {
   // ---- 隐藏密码 ----
   async function unlockHidden() {
     for (;;) {
-      const r = await choose('输入隐藏密码', '打开“隐藏”需要输入密码。', [{ id: 'forgot', label: '忘记密码' }, { id: 'ok', label: '打开', primary: true }], [{ key: 'pw', label: '隐藏密码', type: 'password' }]);
+      const r = await choose('输入隐藏密码', '打开“隐藏”需要输入密码（输对了会自动打开）。', [{ id: 'forgot', label: '忘记密码' }, { id: 'ok', label: '打开', primary: true }], [{ key: 'pw', label: '隐藏密码', type: 'password' }],
+        { autoOk: async (v) => !!v.pw && v.pw.length >= 4 && await window.dmp.vaultPw('check', v.pw) });
       if (!r) return false;
       if (r.id === 'forgot') { if (await forgotHidePw()) { unlocked = true; return true; } continue; }
       if (await window.dmp.vaultPw('check', r.values.pw)) { unlocked = true; return true; }
@@ -832,7 +843,17 @@ const player = (() => {
   $('#plSelRestore').onclick = () => restoreMany([...sel]);
   $('#plSelAll').onclick = () => { list.forEach((x, k) => { if (visible(k)) sel.add(x.url); }); paintSel(); };
   $('#plSelInvert').onclick = () => { list.forEach((x, k) => { if (!visible(k)) return; if (sel.has(x.url)) sel.delete(x.url); else sel.add(x.url); }); paintSel(); };
-  $('#plSelNone').onclick = () => { sel.clear(); paintSel(); };
+  // “取消”：退出多选；“多选”：进入 / 退出多选
+  const exitSelect = () => { selecting = false; sel.clear(); paintSel(); };
+  $('#plSelNone').onclick = exitSelect;
+  $('#plMulti').onclick = () => { if (selecting) exitSelect(); else { selecting = true; paintSel(); } };
+  // “导入”：导入文件 / 文件夹 / 网址（加进“影视”或“音频”）
+  $('#plImport').onclick = async () => {
+    const id = await window.dmp.popupMenu([{ id: 'files', label: '导入视频、音频文件…' }, { id: 'folder', label: '导入文件夹…' }, { id: 'url', label: '导入网址…' }]);
+    if (id === 'files') openDialog(null, false);
+    else if (id === 'folder') openDialog('folder', false);
+    else if (id === 'url') askUrl();
+  };
   // 圈选：在列表空白处或序号上按住鼠标拖
   (() => {
     const box = $('#plItems');

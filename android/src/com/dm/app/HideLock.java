@@ -133,6 +133,18 @@ final class HideLock {
             if (check(a, pw)) { d.dismiss(); ok.run(); }
             else { e.setText(""); e.setError("密码不对"); }
         }));
+        // 输对了就自动打开，不用再点“打开”
+        final boolean[] done = {false};
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int s1, int b1, int a1) { }
+            @Override public void onTextChanged(CharSequence c, int s1, int b1, int a1) { }
+            @Override public void afterTextChanged(android.text.Editable t) {
+                if (done[0] || t.length() < 4 || !check(a, t.toString())) return;
+                done[0] = true;
+                d.dismiss();
+                ok.run();
+            }
+        });
         showKeyboard(d);
         d.show();
     }
