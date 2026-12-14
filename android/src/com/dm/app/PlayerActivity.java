@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.widget.ImageView;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -367,6 +368,11 @@ public final class PlayerActivity extends Activity {
         title.setText(f.getName());
         audioCover.setText("♪\n\n" + f.getName());
         video.setVideoURI(Uri.fromFile(f));
+        updateNavButtons();
+    }
+
+    /** 列表按钮、上一个 / 下一个的状态 */
+    private void updateNavButtons() {
         listBtn.setVisibility(playlist.size() > 1 ? View.VISIBLE : View.GONE);
         prevBtn.setAlpha(index > 0 ? 1f : 0.35f);
         nextBtn.setAlpha(index >= 0 && index + 1 < playlist.size() ? 1f : 0.35f);
@@ -438,14 +444,7 @@ public final class PlayerActivity extends Activity {
                 ? new FrameLayout.LayoutParams(Ui.dp(this, 360), -1, Gravity.END)
                 : new FrameLayout.LayoutParams(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.62f), Gravity.BOTTOM);
         plPanel.setLayoutParams(lp);
-        plTitle.setText("播放列表 · " + playlist.size() + " 个");
-        plList.removeAllViews();
-        View curRow = null;
-        for (int i = 0; i < playlist.size(); i++) {
-            View row = playlistRow(i);
-            if (i == index) curRow = row;
-            plList.addView(row);
-        }
+        View curRow = fillPlaylist();
         plRoot.setVisibility(View.VISIBLE);
         controls.setVisibility(View.GONE);
         lockBtn.setVisibility(View.GONE);
@@ -456,6 +455,58 @@ public final class PlayerActivity extends Activity {
         else { plPanel.setTranslationY(lp.height); plPanel.animate().translationY(0).setDuration(220).start(); }
         final View target = curRow;
         if (target != null) plScroll.post(() -> plScroll.scrollTo(0, Math.max(0, target.getTop() - Ui.dp(this, 80))));
+    }
+
+    /** 把播放列表的每一行放进面板，返回正在播放的那一行 */
+    private View fillPlaylist() {
+        plTitle.setText("播放列表 · " + playlist.size() + " 个");
+        plList.removeAllViews();
+        View curRow = null;
+        for (int i = 0; i < playlist.size(); i++) {
+            View row = playlistRow(i);
+            if (i == index) curRow = row;
+            plList.addView(row);
+        }
+        return curRow;
+    }
+
+    /** 播放列表里删除一个：可以只从列表删除（文件还在），或连文件一起删除 */
+    private void askDeleteAt(int i) {
+        if (i < 0 || i >= playlist.size()) return;
+        final String path = playlist.get(i);
+        final File f = new File(path);
+        Actions.askDelete3(this, "删除 1 个",
+                "“" + f.getName() + "”\n" + "“只从列表删除”文件还在；“连文件一起删除”会把文件从手机里删掉，删除后无法恢复。",
+                f.exists() ? 1 : 0, "只从列表删除", (delFiles) -> {
+                    int at = playlist.indexOf(path);
+                    if (at < 0) return;
+                    boolean wasCur = at == index;
+                    if (wasCur) { video.stopPlayback(); curKey = null; prepared = false; }
+                    // DM 下载的文件：和下载列表一起删；文件夹里的文件：只从列表删就是不再显示
+                    String taskId = null;
+                    for (com.dm.core.Task t : DmApp.get().manager().list())
+                        if (new File(t.dir, t.filename).getAbsolutePath().equals(f.getAbsolutePath())) { taskId = t.id; break; }
+                    SharedPreferences.Editor ed = prefs.edit().remove("pos:" + path).remove("dur:" + path);
+                    if (taskId != null) {
+                        final List<String> ids = java.util.Collections.singletonList(taskId);
+                        Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
+                    } else if (delFiles) {
+                        if (!f.delete() && f.exists()) com.dm.core.DmLog.w("播放器里删除文件失败：" + path);
+                    } else {
+                        java.util.Set<String> hidden = new java.util.HashSet<>(prefs.getStringSet("hidden", new java.util.HashSet<String>()));
+                        hidden.add(path);
+                        ed.putStringSet("hidden", hidden);
+                    }
+                    ed.apply();
+                    com.dm.core.DmLog.w("播放器列表" + (delFiles ? "连文件一起删除：" : "只从列表删除：") + path);
+                    playlist.remove(at);
+                    Tr.toast(this, delFiles ? "已删除" : "已从列表移除", Toast.LENGTH_SHORT).show();
+                    if (playlist.isEmpty()) { finish(); return; }
+                    if (at < index) index--;
+                    else if (wasCur) { index = Math.min(at, playlist.size() - 1); openFile(playlist.get(index)); }
+                    updateNavButtons();
+                    if (plRoot != null && plRoot.getVisibility() == View.VISIBLE) fillPlaylist();
+                });
     }
 
     /** 播放列表里的一行：序号 / 播放中标记、文件名、大小、看到哪里 + 进度条 */
@@ -496,6 +547,14 @@ public final class PlayerActivity extends Activity {
             mid.addView(pb, Ui.margins(Ui.lp(-1, Ui.dp(this, 3)), this, 0, 6, 0, 0));
         }
         row.addView(mid, Ui.lp(0, -2, 1));
+        ImageView del = new ImageView(this);
+        del.setImageResource(R.drawable.ic_delete);
+        del.setColorFilter(0x99FFFFFF);
+        int dp = Ui.dp(this, 9);
+        del.setPadding(dp, dp, dp, dp);
+        del.setContentDescription(Tr.t("删除"));
+        del.setOnClickListener(v -> askDeleteAt(playlist.indexOf(path)));
+        row.addView(del, Ui.lp(Ui.dp(this, 40), Ui.dp(this, 40)));
         row.setOnClickListener(v -> { hidePlaylist(); if (i != index) playAt(i); });
         LinearLayout wrap = Ui.col(this);
         wrap.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));

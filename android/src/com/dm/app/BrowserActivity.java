@@ -76,6 +76,10 @@ public final class BrowserActivity extends Activity {
         float speed = 1f;          // 网页视频倍速
         volatile int blocked;      // 本页已拦截的广告数
         final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>(); // 嗅探到的音视频 → 来源网页
+        // 下面三个和 sniffed 一起加锁：这个网页加载过的全部音视频（清除后也留着）、每个地址最后请求的时间、每个文件夹最后下载分片的时间
+        final LinkedHashMap<String, String> seenAll = new LinkedHashMap<>();
+        final Map<String, Long> lastSeen = new HashMap<>();
+        final Map<String, Long> segAt = new HashMap<>();
     }
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -287,7 +291,7 @@ public final class BrowserActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView v, String u, Bitmap icon) {
-                if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); } t.blocked = 0; }
+                if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); t.seenAll.clear(); t.lastSeen.clear(); t.segAt.clear(); } t.blocked = 0; }
                 if (u.startsWith("http") || u.startsWith("file")) t.atHome = false; // 打开了真正的网页
                 else if (t.atHome && !isHome(u)) u = HOME;
                 t.url = u;
@@ -352,8 +356,10 @@ public final class BrowserActivity extends Activity {
                 }
                 if (prefs.getBoolean("sniff", true) && u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
-                    synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, ref != null ? ref : t.url); }
+                    synchronized (t.sniffed) { noteMedia(t, u, ref != null ? ref : t.url); }
                     h.post(() -> { if (t == cur) updateVideoBtn(); });
+                } else if (u.startsWith("http") && SKIP.matcher(u).matches() && !u.toLowerCase(Locale.ROOT).replaceAll("[?#].*$", "").endsWith(".key")) {
+                    synchronized (t.sniffed) { t.segAt.put(com.dm.core.Redetect.dir(u), System.currentTimeMillis()); }
                 }
                 return null;
             }
@@ -723,7 +729,7 @@ public final class BrowserActivity extends Activity {
             if (u == null || !u.startsWith("http") || !prefs.getBoolean("sniff", true)) return;
             if (SKIP.matcher(u).matches()) return;
             final String page = t.url;
-            synchronized (t.sniffed) { if (!t.sniffed.containsKey(u)) t.sniffed.put(u, page); }
+            synchronized (t.sniffed) { noteMedia(t, u, page); }
             h.post(() -> { if (t == cur) updateVideoBtn(); });
         }
 
@@ -897,14 +903,33 @@ public final class BrowserActivity extends Activity {
         b.show();
     }
 
-    /** 清空检测到的视频，再重新看一遍网页里正在播放的视频（之后播放的也会重新检测到） */
+    /** 检测到一个音视频地址（调用时要锁着 t.sniffed） */
+    private static void noteMedia(Tab t, String u, String ref) {
+        if (!t.sniffed.containsKey(u)) t.sniffed.put(u, ref);
+        if (!t.seenAll.containsKey(u)) t.seenAll.put(u, ref);
+        t.lastSeen.put(u, System.currentTimeMillis());
+    }
+
+    /** 清空检测到的视频，马上从网页里重新找出正在播放的（不用重新播放）；之后播放的也会继续检测到 */
     private void clearSniffed() {
         final Tab t = cur;
-        synchronized (t.sniffed) { t.sniffed.clear(); }
+        synchronized (t.sniffed) {
+            t.sniffed.clear();
+            List<String> now = com.dm.core.Redetect.pick(new ArrayList<>(t.seenAll.keySet()), t.lastSeen, t.segAt);
+            for (String u : now) t.sniffed.put(u, t.seenAll.get(u));
+        }
         probed.clear();
         updateVideoBtn();
         if (prefs.getBoolean("sniff", true)) t.web.evaluateJavascript("window.__dms=0;" + com.dm.core.SiteFix.MEDIA_JS, null);
-        Tr.toast(this, "已清除，重新播放视频就能检测到", Toast.LENGTH_SHORT).show();
+        // 网页里的视频地址报上来要一会儿，稍等再看检测到几个
+        h.postDelayed(() -> {
+            if (t != cur || isFinishing()) return;
+            int n;
+            synchronized (t.sniffed) { n = t.sniffed.size(); }
+            updateVideoBtn();
+            if (n > 0) Tr.toast(this, "已清除，重新检测到 " + n + " 个视频", Toast.LENGTH_SHORT).show();
+            else Tr.toast(this, "已清除，网页里现在没有在播放的视频，播放后会自动检测到", Toast.LENGTH_LONG).show();
+        }, 800);
     }
 
     /** 全部下载：按列表从上到下依次下载，文件名是“名字1、名字2、名字3…”（单个下载时就叫“名字”） */
