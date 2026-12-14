@@ -912,7 +912,9 @@ const player = (() => {
     });
   })();
   function renderList() {
-    $('#plCount').textContent = list.length ? ` · ${list.length} 个` : '';
+    const inTab = list.filter(inKind).length; // 当前分类（影视 / 音频 / 隐藏）里有几个
+    $('#plCount').textContent = inTab ? ` · ${inTab} 个` : '';
+    let shownN = 0;
     const q = $('#plSearch').value.trim().toLowerCase();
     const box = $('#plItems');
     box.innerHTML = '';
@@ -925,12 +927,13 @@ const player = (() => {
     list.forEach((it, i) => {
       if (!inKind(it)) return; // 影视 / 音频分开显示
       if (q && !it.name.toLowerCase().includes(q)) return;
+      shownN++; // 在当前分类里排第几
       const d = document.createElement('div');
       d.className = 'pli' + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
       d.dataset.i = i;
       const pos = store.get('pos.' + it.url, 0), dur = store.get('dur.' + it.url, 0);
       const info = view === 'hidden' ? `${fmtSize(it.size)} · 隐藏中${it.missing ? ' · 文件找不到了' : ''}` : (it.remote ? '网络视频' : fmtSize(it.size));
-      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : i + 1}</span><div class="m"><div title="${esc(it.name)}">${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
+      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : shownN}</span><div class="m"><div title="${esc(it.name)}">${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
       d.onclick = (e) => {
         // 点左边的勾选框：只选中 / 取消选中这一项，不播放
         if (e.target.closest('.ck')) { if (sel.has(it.url)) sel.delete(it.url); else sel.add(it.url); anchor = i; paintSel(); return; }

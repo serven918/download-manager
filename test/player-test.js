@@ -169,8 +169,8 @@ app.whenReady().then(async () => {
     // 2. 打开一个视频：同文件夹的其他视频自动加入播放列表，同名字幕自动加载
     win.webContents.send('open-files', [path.join(media, '第01集.mp4')]);
     await sleep(3500);
-    const p1 = await js(`({ n: document.querySelectorAll('.pli').length, cur: document.querySelector('.pli.cur .m div')?.textContent, t: document.getElementById('video').currentTime, sub: document.getElementById('subtitle').textContent, w: document.getElementById('video').videoWidth })`);
-    check(p1.n === 4 && p1.cur === '第01集.mp4', `打开“第01集.mp4”：同文件夹的 ${p1.n} 个视频 / 音频自动加入播放列表`);
+    const p1 = await js(`({ n: Number(document.getElementById('plVidN').textContent || 0) + Number(document.getElementById('plAudN').textContent || 0), nv: document.getElementById('plVidN').textContent, na: document.getElementById('plAudN').textContent, cur: document.querySelector('.pli.cur .m div')?.textContent, t: document.getElementById('video').currentTime, sub: document.getElementById('subtitle').textContent, w: document.getElementById('video').videoWidth })`);
+    check(p1.n === 4 && p1.cur === '第01集.mp4', `打开“第01集.mp4”：同文件夹的 ${p1.n} 个视频 / 音频自动加入播放列表（影视 ${p1.nv} 个、音频 ${p1.na} 个）`);
     check(p1.t > 0.5 && p1.w === 640, `mp4 正常播放（已播到 ${p1.t.toFixed(1)} 秒，画面 ${p1.w} 宽）`);
     check(/字幕/.test(p1.sub), `自动加载同名字幕：“${p1.sub}”`);
     await shot('p-playing.png');
@@ -385,12 +385,15 @@ app.whenReady().then(async () => {
     await js(`activate(tabs.find(x => x.pinned))`);
     await js(`player.addItems(${JSON.stringify(['第01集.mp4', '第02集.ts', '第03集.flv', '歌曲.mp3'].map((f) => ({ url: 'file:///' + f, name: f, path: path.join(media, f), size: 1000 })))}, false)`);
     await sleep(400);
+    await js(`document.querySelector('#plTabs [data-v=video]').click()`);
+    await sleep(200);
     const before = await js(`document.querySelectorAll('#plItems .pli').length`);
     // 单击：直接播放这一项，不进入多选
+    const s0name = await js(`document.querySelectorAll('#plItems .pli')[3].querySelector('.m div').textContent`);
     await js(`document.querySelectorAll('#plItems .pli')[3].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(600);
     const s0 = await js(`({ cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, sel: document.querySelectorAll('#plItems .pli.sel').length, rmOff: document.getElementById('plSelRemove').disabled })`);
-    check(s0.cur === '歌曲.mp3' && s0.bar && s0.n === '未选择' && s0.sel === 0 && s0.rmOff, `播放列表单击：直接播放点的“${s0.cur}”，不进入多选；上方选择栏固定显示“${s0.n}”，移除 / 删除文件是灰的`);
+    check(s0.cur === s0name && s0.bar && s0.n === '未选择' && s0.sel === 0 && s0.rmOff, `播放列表单击：直接播放点的“${s0.cur}”，不进入多选；上方选择栏固定显示“${s0.n}”，移除 / 删除文件是灰的`);
     // 点左边的序号 / ▶，按下时手稍微动一下：也是播放，不会变成圈选
     await js(`(() => { const n = document.querySelectorAll('#plItems .pli')[1].querySelector('.n'), r = n.getBoundingClientRect();
       n.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 }));
@@ -532,9 +535,9 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('plSelRemove').click()`);
     await sleep(300);
     const hz_delDlg = await js(`({ title: document.getElementById('mTitle').textContent, ck: document.querySelector('#mBody label.m-check')?.textContent.trim(), note: document.getElementById('mDelNote').textContent, btns: [...document.querySelectorAll('#modal .actions button')].map(b => b.textContent) })`);
-    await js(`const c = document.getElementById('mDelFiles'); c.checked = true; c.dispatchEvent(new Event('change'))`);
+    await js(`(() => { const c = document.getElementById('mDelFiles'); c.checked = true; c.dispatchEvent(new Event('change')); })()`);
     const hz_noteOn = await js(`document.getElementById('mDelNote').textContent`);
-    await js(`const c = document.getElementById('mDelFiles'); c.checked = false; c.dispatchEvent(new Event('change'))`);
+    await js(`(() => { const c = document.getElementById('mDelFiles'); c.checked = false; c.dispatchEvent(new Event('change')); })()`);
     await shot('p-delete-choose.png');
     await js(`document.getElementById('mOk').click()`);
     await sleep(400);
@@ -559,6 +562,9 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20 && !hz_fromDM; i++) { await sleep(300); await js(`document.querySelector('#plTabs [data-v=audio]').click()`); hz_fromDM = await js(`[...document.querySelectorAll('#plItems .pli .m div')].some(x => x.textContent === 'DM下载的歌.mp3')`); }
     const hz_fromToast = await js(`document.getElementById('toast').textContent`);
     check(hz_fromDM && /DM 下载好的/.test(hz_fromToast) && fs.readFileSync(path.join(tmp, 'user', 'from-dm.json'), 'utf8') === '[]', `DM 下载好的视频、音频自动加入播放列表（${hz_fromToast}）`);
+
+    // 播放列表的测试做完了：先暂停，免得播完自动跳到下一个（测试里加的几项是假地址，放不了）
+    await js(`document.querySelector('video').pause(); settings.autoNext = false`);
 
     // 20. 扩展程序：chrome://extensions，从 Chrome 导入、从网上应用店安装，网页里生效，点图标弹出窗口
     await js(`activate(tabs[1]); navigate('chrome://extensions', active)`);
