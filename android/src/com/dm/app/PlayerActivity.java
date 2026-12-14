@@ -170,11 +170,11 @@ public final class PlayerActivity extends Activity {
         GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             // 点一下：暂停 / 播放（锁屏时只显示解锁按钮）
-            // 单击：只有点中间三分之一才暂停 / 播放；点左右两边只显示 / 隐藏控制栏（双击左右照样快退 / 快进）
+            // 单击：只有点中间三分之一才暂停 / 播放，其他地方只显示 / 隐藏控制栏（双击左右照样快退 / 快进）
+            // 横屏按左、中、右分；竖屏按上、中、下分
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                 if (locked || !prepared) { toggleControls(); return true; }
-                int w = getWindow().getDecorView().getWidth();
-                if (w > 0 && (e.getX() < w / 3f || e.getX() > w * 2 / 3f)) { toggleControls(); return true; }
+                if (!inMiddleThird(e)) { toggleControls(); return true; }
                 togglePlay();
                 if (video.isPlaying()) { showControls(); autoHide(); }
                 return true;
@@ -848,6 +848,14 @@ public final class PlayerActivity extends Activity {
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         if (Build.VERSION.SDK_INT >= 26 && prefs.getBoolean("autoPip", true) && prepared && video.isPlaying() && !locked) enterPip();
+    }
+
+    /** 点的位置在不在中间三分之一：横屏看左右，竖屏看上下 */
+    private boolean inMiddleThird(MotionEvent e) {
+        View d = getWindow().getDecorView();
+        int w = d.getWidth(), hgt = d.getHeight();
+        if (w <= 0 || hgt <= 0) return true;
+        return com.dm.core.TapZone.middle(e.getX(), e.getY(), w, hgt);
     }
 
     // ---------- 右上角的时间和电量 ----------

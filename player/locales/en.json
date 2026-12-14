@@ -1416,5 +1416,6 @@
  "{0} 种画质，自动选最清晰": "{0} qualities, best picked automatically",
  "空格 / K / 单击画面中间": "Space / K / click the middle of the picture",
  "播放 / 暂停（单击画面左右两边只显示控制栏，不暂停）": "Play / pause (clicking the left or right of the picture only shows the controls)",
- "现在的时间和电量": "Current time and battery"
+ "现在的时间和电量": "Current time and battery",
+ "播放 / 暂停（窗口横着时点左右两边、竖着时点上下两段，只显示控制栏，不暂停）": "Play / pause (clicking the left/right when the window is wide, or the top/bottom when it's tall, only shows the controls)"
 }

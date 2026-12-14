@@ -1170,13 +1170,15 @@ const player = (() => {
   stage.addEventListener('mousemove', wake);
   stage.addEventListener('mouseleave', () => { if (!video.paused) stage.classList.add('idle'); });
   const onVideoArea = (e) => !e.target.closest('#controls, #welcome, .panel, #bigPlay');
-  // 单击：只有点画面中间三分之一才暂停 / 播放；点左右两边只显示控制栏（和安卓 DM 播放器一样）；双击还是全屏
+  // 单击：只有点画面中间三分之一才暂停 / 播放，其他地方只显示控制栏（和安卓 DM 播放器一样）；双击还是全屏
+  // 窗口横着（宽比高大）按左、中、右分；竖着按上、中、下分
   stage.addEventListener('click', (e) => {
     if (!onVideoArea(e) || idx < 0) return;
     clearTimeout(clickTimer);
     const r = stage.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    if (r.width > 0 && (x < r.width / 3 || x > r.width * 2 / 3)) { wake(); return; }
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const mid = r.width >= r.height ? x >= r.width / 3 && x <= r.width * 2 / 3 : y >= r.height / 3 && y <= r.height * 2 / 3;
+    if (r.width > 0 && r.height > 0 && !mid) { wake(); return; }
     clickTimer = setTimeout(togglePlay, 220);
   });
   stage.addEventListener('dblclick', (e) => { if (!onVideoArea(e)) return; clearTimeout(clickTimer); toggleFull(); });
