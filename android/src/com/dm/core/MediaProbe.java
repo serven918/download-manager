@@ -30,6 +30,7 @@ public final class MediaProbe {
         public String resolution = ""; // 最清晰的画质，例如 1920x1080
         public double duration;       // 秒
         public int segs;
+        public final List<String> segments = new ArrayList<>(); // 分片地址（总列表的话是最清晰那个画质的分片）
     }
 
     public static final class Item {
@@ -66,6 +67,7 @@ public final class MediaProbe {
                 parse(v, fetch(in.variants.get(0), headers), in.variants.get(0));
                 in.duration = v.duration;
                 in.segs = v.segs;
+                in.segments.addAll(v.segments);
             }
             in.ok = true;
         } catch (Exception ignored) { /* 读不到就不显示时长 */ }
@@ -98,6 +100,7 @@ public final class MediaProbe {
                 continue;
             }
             if (line.startsWith("#")) continue;
+            if (!stream) in.segments.add(resolve(base, line));
             if (stream) {
                 String u = resolve(base, line);
                 urls.add(u);

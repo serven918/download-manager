@@ -11,9 +11,13 @@ public final class SiteFix {
      * blob: 开头的是网页自己拼出来的，读不到真实地址，这种靠网络请求里的 m3u8 检测。
      */
     public static final String MEDIA_JS = "(function(){if(window.__dms)return;window.__dms=1;var seen={};"
-            + "function scan(){try{document.querySelectorAll('video,audio,video source,audio source').forEach(function(v){var s=v.currentSrc||v.src;"
-            + "if(s&&/^https?:/i.test(s)&&!seen[s]){seen[s]=1;DM.media(s);}});}catch(e){}}"
-            + "scan();setInterval(scan,1500);document.addEventListener('play',scan,true);})();";
+            + "function scan(){try{document.querySelectorAll('video,audio').forEach(function(v){"
+            // 只报真正在播放或播放过的（预览用的、没点过的不算）
+            + "if(v.paused&&!(v.played&&v.played.length))return;"
+            + "var l=[v.currentSrc||v.src];v.querySelectorAll('source').forEach(function(x){l.push(x.src);});"
+            + "l.forEach(function(s){if(s&&/^https?:/i.test(s)&&!seen[s]){seen[s]=1;DM.media(s);}});});}catch(e){}}"
+            + "scan();if(window.__dmsI)clearInterval(window.__dmsI);window.__dmsI=setInterval(scan,1500);"
+            + "if(window.__dmsP)document.removeEventListener('play',window.__dmsP,true);window.__dmsP=scan;document.addEventListener('play',scan,true);})();";
 
     /** 下载时用的后缀：地址里有常见的音视频后缀就用它（m3u8 存成 ts），没有就当 mp4 */
     public static String mediaExt(String url) {

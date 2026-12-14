@@ -44,20 +44,42 @@ public class MediaProbeTest {
         for (MediaProbe.Item it : o3) if (it.playing) marked++;
         check(marked == 1 && o3.get(0).playing && o3.get(0).url.equals(four[0]) && o3.get(3).url.equals(four[3]), "时长差不多的两个：只标最接近的 1:40，顺序不变");
 
-        // 清除重新检测：不用重新播放，找出最近还在加载分片的那个
+        // 清除重新检测：不用重新播放，只找出正在播放的那一个
         long now = 1_000_000;
+        // 截图里的情况：四个视频流几乎同时加载（相差不到 10 秒），分片伪装成别的地址、认不出 → 取最后加载的一个
         List<String> urls = Arrays.asList(four);
-        Map<String, Long> last = new HashMap<>(), seg = new HashMap<>();
-        last.put(four[0], now - 60_000); last.put(four[1], now - 55_000); last.put(four[2], now - 40_000); last.put(four[3], now - 70_000);
-        List<String> none = com.dm.core.Redetect.pick(urls, last, seg);
-        check(none.size() == 1 && none.get(0).equals(four[2]), "没有分片记录时：取最后加载的那个（" + none + "）");
-        String a1 = "https://cdn.test/ep4/index.m3u8", a2 = "https://ad.test/x/ad.m3u8", a3 = "https://cdn.test/ep3/index.m3u8";
-        Map<String, Long> l2 = new HashMap<>(), s2 = new HashMap<>();
-        l2.put(a3, now - 300_000); l2.put(a2, now - 200_000); l2.put(a1, now - 180_000);
-        s2.put("https://cdn.test/ep3/", now - 250_000); s2.put("https://ad.test/x/", now - 190_000); s2.put("https://cdn.test/ep4/", now - 2_000);
-        List<String> got = com.dm.core.Redetect.pick(Arrays.asList(a3, a2, a1), l2, s2);
-        check(got.size() == 1 && got.get(0).equals(a1), "正在播放第4集（分片一直在下）：只检测出第4集，广告和上一集不出来（" + got + "）");
-        check(com.dm.core.Redetect.pick(new ArrayList<>(), l2, s2).isEmpty(), "网页里没加载过视频：什么也不检测出来");
+        Map<String, Long> last = new HashMap<>(), none0 = new HashMap<>();
+        Map<String, String> noMaster = new HashMap<>();
+        last.put(four[0], now - 6_000); last.put(four[1], now - 5_000); last.put(four[2], now - 4_000); last.put(four[3], now - 7_000);
+        List<String> r1 = com.dm.core.Redetect.pick(urls, last, none0, none0, noMaster);
+        check(r1.size() == 1 && r1.get(0).equals(four[2]), "认不出分片：只取最后加载的那一个（" + r1 + "）");
+        // 读出了分片：网页最后下载的是第一个视频流的分片 → 只检测出它，哪怕别的后加载
+        Map<String, Long> seg = new HashMap<>();
+        seg.put(four[0], now - 1_000);
+        List<String> r2 = com.dm.core.Redetect.pick(urls, last, seg, none0, noMaster);
+        check(r2.size() == 1 && r2.get(0).equals(four[0]), "认得出分片：只检测出正在下载分片的那一个（" + r2 + "）");
+        // 暂停了很久：还是最后下载分片的那个
+        seg.put(four[0], now - 600_000); seg.put(four[3], now - 900_000);
+        List<String> r3 = com.dm.core.Redetect.pick(urls, last, seg, none0, noMaster);
+        check(r3.size() == 1 && r3.get(0).equals(four[0]), "暂停很久后：还是它（" + r3 + "）");
+        // 总列表跟着它的画质一起（列表里合成一项）
+        Map<String, String> mo = new HashMap<>();
+        mo.put(com.dm.core.Redetect.key(variant), master);
+        Map<String, Long> seg2 = new HashMap<>();
+        seg2.put(variant, now);
+        List<String> r4 = com.dm.core.Redetect.pick(Arrays.asList(ad, master, variant), last, seg2, none0, mo);
+        check(r4.size() == 2 && r4.contains(master) && r4.contains(variant) && !r4.contains(ad), "总列表跟着画质一起，广告不出来（" + r4 + "）");
+        // 分片 .ts 和视频流在同一个文件夹（列表还没读完时）
+        Map<String, Long> dirs = new HashMap<>();
+        dirs.put("https://cdn.test/ep4/", now - 2_000); dirs.put("https://ad.test/x/", now - 190_000);
+        List<String> r5 = com.dm.core.Redetect.pick(Arrays.asList("https://cdn.test/ep3/index.m3u8", "https://ad.test/x/ad.m3u8", "https://cdn.test/ep4/index.m3u8"), last, none0, dirs, noMaster);
+        check(r5.size() == 1 && r5.get(0).equals("https://cdn.test/ep4/index.m3u8"), "按同文件夹的分片认：只检测出第4集（" + r5 + "）");
+        check(com.dm.core.Redetect.pick(new ArrayList<>(), last, seg, dirs, mo).isEmpty(), "网页里没加载过视频：什么也不检测出来");
+        // 读视频流时记下分片地址
+        MediaProbe.Info sv = new MediaProbe.Info();
+        MediaProbe.parse(sv, "#EXTM3U\n#EXTINF:5,\nseg-1.jpg?t=1\n#EXTINF:5,\nhttps://img.test/a/seg-2.png\n#EXT-X-ENDLIST\n", "https://v.test/p/index.m3u8");
+        check(sv.segments.size() == 2 && sv.segments.get(0).equals("https://v.test/p/seg-1.jpg?t=1") && sv.segments.get(1).equals("https://img.test/a/seg-2.png"), "读出分片地址（伪装成图片的也行）：" + sv.segments);
+        check(m.segments.isEmpty(), "总列表本身没有分片");
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);
     }

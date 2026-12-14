@@ -76,10 +76,13 @@ public final class BrowserActivity extends Activity {
         float speed = 1f;          // 网页视频倍速
         volatile int blocked;      // 本页已拦截的广告数
         final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>(); // 嗅探到的音视频 → 来源网页
-        // 下面三个和 sniffed 一起加锁：这个网页加载过的全部音视频（清除后也留着）、每个地址最后请求的时间、每个文件夹最后下载分片的时间
-        final LinkedHashMap<String, String> seenAll = new LinkedHashMap<>();
-        final Map<String, Long> lastSeen = new HashMap<>();
-        final Map<String, Long> segAt = new HashMap<>();
+        // 下面几个和 sniffed 一起加锁，“清除重新检测”用（com.dm.core.Redetect）：
+        final LinkedHashMap<String, String> seenAll = new LinkedHashMap<>(); // 这个网页加载过的全部音视频（清除后也留着）
+        final Map<String, Long> lastSeen = new HashMap<>();   // 地址 → 最后请求它的时间
+        final Map<String, String> segOwner = new HashMap<>(); // 分片地址 → 它属于哪个视频流
+        final Map<String, String> masterOf = new HashMap<>(); // 画质列表 → 它的总列表
+        final Map<String, Long> segAt = new HashMap<>();      // 视频流 → 最后下载它的分片的时间
+        final Map<String, Long> dirAt = new HashMap<>();      // 文件夹 → 最后下载里面 .ts / .m4s 的时间
     }
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -291,7 +294,7 @@ public final class BrowserActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView v, String u, Bitmap icon) {
-                if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); t.seenAll.clear(); t.lastSeen.clear(); t.segAt.clear(); } t.blocked = 0; }
+                if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); t.seenAll.clear(); t.lastSeen.clear(); t.segOwner.clear(); t.masterOf.clear(); t.segAt.clear(); t.dirAt.clear(); } t.blocked = 0; }
                 if (u.startsWith("http") || u.startsWith("file")) t.atHome = false; // 打开了真正的网页
                 else if (t.atHome && !isHome(u)) u = HOME;
                 t.url = u;
@@ -354,12 +357,19 @@ public final class BrowserActivity extends Activity {
                         return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                     }
                 }
+                if (u.startsWith("http") && !r.isForMainFrame()) {
+                    // 网页在下载哪个视频流的分片（“清除重新检测”靠它认出正在播放的）
+                    long now = System.currentTimeMillis();
+                    synchronized (t.sniffed) {
+                        String owner = t.segOwner.get(com.dm.core.Redetect.key(u));
+                        if (owner != null) t.segAt.put(owner, now);
+                        else if (SKIP.matcher(u).matches() && !com.dm.core.Redetect.key(u).toLowerCase(Locale.ROOT).endsWith(".key")) t.dirAt.put(com.dm.core.Redetect.dir(u), now);
+                    }
+                }
                 if (prefs.getBoolean("sniff", true) && u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
                     synchronized (t.sniffed) { noteMedia(t, u, ref != null ? ref : t.url); }
                     h.post(() -> { if (t == cur) updateVideoBtn(); });
-                } else if (u.startsWith("http") && SKIP.matcher(u).matches() && !u.toLowerCase(Locale.ROOT).replaceAll("[?#].*$", "").endsWith(".key")) {
-                    synchronized (t.sniffed) { t.segAt.put(com.dm.core.Redetect.dir(u), System.currentTimeMillis()); }
                 }
                 return null;
             }
@@ -903,11 +913,24 @@ public final class BrowserActivity extends Activity {
         b.show();
     }
 
-    /** 检测到一个音视频地址（调用时要锁着 t.sniffed） */
-    private static void noteMedia(Tab t, String u, String ref) {
+    /** 检测到一个音视频地址（调用时要锁着 t.sniffed）；第一次见到的视频流在后台读出里面的分片地址 */
+    private void noteMedia(Tab t, String u, String ref) {
         if (!t.sniffed.containsKey(u)) t.sniffed.put(u, ref);
-        if (!t.seenAll.containsKey(u)) t.seenAll.put(u, ref);
         t.lastSeen.put(u, System.currentTimeMillis());
+        if (t.seenAll.containsKey(u)) return;
+        t.seenAll.put(u, ref);
+        if (!com.dm.core.Redetect.key(u).toLowerCase(Locale.ROOT).endsWith(".m3u8")) return;
+        final Map<String, String> hs = headersFor(u, ref);
+        new Thread(() -> {
+            com.dm.core.MediaProbe.Info in = com.dm.core.MediaProbe.probe(u, hs);
+            if (!in.ok) return;
+            probed.put(u, in);
+            synchronized (t.sniffed) {
+                if (!t.seenAll.containsKey(u)) return; // 已经换了网页
+                for (String sg : in.segments) t.segOwner.put(com.dm.core.Redetect.key(sg), u);
+                if (in.master) for (String v : in.variants) t.masterOf.put(com.dm.core.Redetect.key(v), u);
+            }
+        }, "DM-读视频流").start();
     }
 
     /** 清空检测到的视频，马上从网页里重新找出正在播放的（不用重新播放）；之后播放的也会继续检测到 */
@@ -915,7 +938,7 @@ public final class BrowserActivity extends Activity {
         final Tab t = cur;
         synchronized (t.sniffed) {
             t.sniffed.clear();
-            List<String> now = com.dm.core.Redetect.pick(new ArrayList<>(t.seenAll.keySet()), t.lastSeen, t.segAt);
+            List<String> now = com.dm.core.Redetect.pick(new ArrayList<>(t.seenAll.keySet()), t.lastSeen, t.segAt, t.dirAt, t.masterOf);
             for (String u : now) t.sniffed.put(u, t.seenAll.get(u));
         }
         probed.clear();
