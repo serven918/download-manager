@@ -843,18 +843,10 @@ public final class BrowserActivity extends Activity {
                 }).show();
     }
 
+    /** 网页标题当文件名用：去掉网站加的“短剧视频 在线观看 | 某某短剧”这类字（com.dm.core.TitleClean） */
     static String cleanTitle(String t) {
-        String s = t.replaceAll("\\s+", " ").trim();
-        // 只去掉结尾的网站名（例如“片名 - 某某网”）：后面那段要短、而且比前面短；
-        // 像“LULU-068 - 再婚して…”这种后面是片名的，整个保留
-        for (String sep : new String[]{" - ", " | ", "_", " – ", "｜"}) {
-            int i = s.lastIndexOf(sep);
-            if (i < 2) continue;
-            String tail = s.substring(i + sep.length()).trim();
-            if (tail.length() <= 20 && tail.length() < i) { s = s.substring(0, i).trim(); }
-            break;
-        }
-        return s;
+        String s = com.dm.core.TitleClean.clean(t);
+        return s == null ? "" : s;
     }
 
     // ================= 嗅探到的视频 =================

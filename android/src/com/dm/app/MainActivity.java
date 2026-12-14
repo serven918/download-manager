@@ -42,6 +42,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
     private String filter = "all";
     private Adapter adapter;
     private TextView subtitle, empty;
+    private android.widget.Switch silentSw;
     private final List<TextView> tabs = new ArrayList<>();
     private boolean pending;
 
@@ -138,6 +139,27 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         batch.setOnClickListener(v -> setSelecting(true));
         tabBar.addView(batch);
         page.addView(tabBar);
+        // 静默下载：浏览器里点下载、别的 App 分享过来时不弹“新建下载任务”，直接开始下载
+        LinearLayout silentRow = Ui.row(this);
+        silentRow.setGravity(Gravity.CENTER_VERTICAL);
+        silentRow.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
+        silentRow.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 4));
+        LinearLayout st = Ui.col(this);
+        st.addView(Ui.text(this, "静默下载", 14, Ui.TEXT, true));
+        st.addView(Ui.text(this, "点下载链接后不弹出新建窗口，直接开始下载", 12, Ui.MUTED, false));
+        silentRow.addView(st, Ui.lp(0, -2, 1));
+        silentSw = new android.widget.Switch(this);
+        silentSw.setChecked(m.flag("silentDownload"));
+        silentSw.setOnCheckedChangeListener((b, on) -> {
+            java.util.Map<String, Object> patch = new java.util.HashMap<>();
+            patch.put("silentDownload", on);
+            m.updateSettings(patch);
+            com.dm.core.DmLog.w("静默下载：" + (on ? "打开" : "关闭"));
+            Tr.toast(this, on ? "已打开静默下载：点下载链接会直接开始下载" : "已关闭静默下载：下载前会弹出新建窗口确认", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        silentRow.addView(silentSw);
+        silentRow.setOnClickListener(v -> silentSw.toggle());
+        page.addView(silentRow);
         page.addView(Ui.divider(this));
 
         // 列表
@@ -259,6 +281,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
     @Override
     protected void onStart() {
         super.onStart();
+        if (silentSw != null && silentSw.isChecked() != m.flag("silentDownload")) silentSw.setChecked(m.flag("silentDownload"));
         m.addListener(this);
         DmApp.get().ensureService();
         render();

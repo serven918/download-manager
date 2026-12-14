@@ -27,6 +27,7 @@ public final class DmApp extends Application {
         super.onCreate();
         instance = this;
         com.dm.core.DmLog.init(new java.io.File(getFilesDir(), "log"));
+        com.dm.core.TitleClean.setWords(getSharedPreferences("browser", MODE_PRIVATE).getString("titleJunk", null)); // 文件名去掉的字
         com.dm.core.DmLog.w("===== DM 启动：安卓版 v" + BuildInfo.VERSION + " · Android " + android.os.Build.VERSION.RELEASE + " · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {

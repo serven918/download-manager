@@ -98,6 +98,8 @@ public final class PrefsActivity extends Activity {
         choice(c, "网页视频默认倍速", "每个网页打开时自动设置", "defaultSpeed", "1",
                 new String[]{"0.75", "1", "1.25", "1.5", "2"}, new String[]{"0.75 倍", "1 倍（正常）", "1.25 倍", "1.5 倍", "2 倍"});
         toggle(c, "自动检测网页视频", "底部“视频”按钮显示检测到的视频，可下载或播放", "sniff", true);
+        String junk = p.getString("titleJunk", "");
+        action(c, "文件名去掉的字", (junk.trim().isEmpty() ? "默认：" : "") + android.text.TextUtils.join("、", com.dm.core.TitleClean.words(junk)), this::editTitleJunk);
 
         c = card("网页显示");
         choice(c, "文字大小", null, "textZoom", "100",
@@ -122,7 +124,8 @@ public final class PrefsActivity extends Activity {
         action(c, "恢复默认设置", "书签、常用网站、历史不受影响", () -> confirm("把浏览器设置恢复成默认？", () -> {
             SharedPreferences.Editor e = p.edit();
             for (String k : new String[]{"search", "homeMode", "homeUrl", "adblock", "blockPopups", "openApps", "restoreTabs", "videoGesture",
-                    "holdSpeed", "defaultSpeed", "sniff", "textZoom", "desktopMode", "noImages", "askPerms"}) e.remove(k);
+                    "holdSpeed", "defaultSpeed", "sniff", "textZoom", "desktopMode", "noImages", "askPerms", "titleJunk"}) e.remove(k);
+            com.dm.core.TitleClean.setWords(null);
             e.apply();
             render();
             toast("已恢复默认设置");
@@ -380,6 +383,28 @@ public final class PrefsActivity extends Activity {
                     String v = in.getText().toString().trim();
                     if (!v.matches("(?i)^https?://.+")) v = "https://" + v.replaceFirst("(?i)^https?://", "");
                     p.edit().putString(key, v).apply();
+                    render();
+                }).show();
+    }
+
+    /** 网页标题当文件名时去掉的字（例如“短剧视频”“在线观看”），一行一个或用逗号隔开 */
+    private void editTitleJunk() {
+        android.widget.EditText in = new android.widget.EditText(this);
+        in.setMinLines(4);
+        in.setGravity(Gravity.TOP);
+        String cur = p.getString("titleJunk", "");
+        in.setText(android.text.TextUtils.join("\n", com.dm.core.TitleClean.words(cur)));
+        LinearLayout b = Ui.col(this);
+        b.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        b.addView(Ui.text(this, "用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。一行写一个。", 13, Ui.MUTED, false));
+        b.addView(in);
+        new Tr.Builder(this).setTitle("文件名去掉的字").setView(b)
+                .setNegativeButton("取消", null)
+                .setNeutralButton("恢复默认", (d, w) -> { p.edit().remove("titleJunk").apply(); com.dm.core.TitleClean.setWords(null); render(); })
+                .setPositiveButton("保存", (d, w) -> {
+                    String v = in.getText().toString().trim();
+                    p.edit().putString("titleJunk", v).apply();
+                    com.dm.core.TitleClean.setWords(v);
                     render();
                 }).show();
     }

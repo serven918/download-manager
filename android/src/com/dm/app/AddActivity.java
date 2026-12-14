@@ -41,6 +41,8 @@ public final class AddActivity extends Activity {
     private boolean replacingUrl;
     private String pendingName;
     private String pageTitle;   // 从网页里找到视频时，用网页标题命名
+    private boolean silent;     // 静默下载：不显示这个窗口，读完文件信息直接开始下载
+    private float dim = -1;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, String> headers = new LinkedHashMap<>();
     private static final String[] THREADS = {"1", "2", "4", "8", "16", "32"};
@@ -153,7 +155,7 @@ public final class AddActivity extends Activity {
         if (fname != null && list.size() == 1 && !fname.trim().isEmpty()) {
             String cleaned = Util.sanitize(fname.trim());
             String subj = intent.getStringExtra(Intent.EXTRA_SUBJECT);
-            if (subj != null && !subj.trim().isEmpty() && PlayerActivity.isMedia(cleaned)) cleaned = Util.sanitize(subj.trim()) + "." + Util.extOf(cleaned);
+            if (subj != null && !subj.trim().isEmpty() && PlayerActivity.isMedia(cleaned)) cleaned = Util.sanitize(com.dm.core.TitleClean.clean(subj.trim())) + "." + Util.extOf(cleaned);
             pendingName = cleaned;
         }
         String cur = urls.getText().toString().trim();
@@ -164,14 +166,34 @@ public final class AddActivity extends Activity {
             urls.setText(android.text.TextUtils.join("\n", list));
             // 分享时附带的标题（例如网页标题）作为文件名
             if (list.size() == 1 && subject != null && !subject.trim().isEmpty() && Util.isMediaExt(Util.extOf(Util.nameFromUrl(list.get(0)) == null ? "" : Util.nameFromUrl(list.get(0))))) {
-                setName(Util.sanitize(subject.trim()) + "." + Util.extOf(Util.nameFromUrl(list.get(0))));
+                setName(Util.sanitize(com.dm.core.TitleClean.clean(subject.trim())) + "." + Util.extOf(Util.nameFromUrl(list.get(0))));
                 nameTouched = true;
             }
         }
         if (pendingName != null) { setName(pendingName); nameTouched = true; pendingName = null; }
         source.setText("browser".equals(src) ? "来自 DM 浏览器" : "update".equals(src) ? "DM 新版本安装包，下载完成后点它安装" : "share".equals(src) ? "来自分享" : "clipboard".equals(src) ? "来自剪贴板" : "open".equals(src) ? "来自其他 App" : "");
         if (list.isEmpty()) urls.requestFocus();
+        // 静默下载（下载页上的开关）：有链接就不显示窗口，直接下载；DM 自己的更新包照常显示
+        silent = m.flag("silentDownload") && !list.isEmpty() && !"update".equals(src);
+        if (silent) hideSelf(); else showSelf();
         onUrlsChanged();
+        if (silent && parse().size() > 1) submit(true);
+    }
+
+    private void hideSelf() {
+        android.view.Window w = getWindow();
+        if (dim < 0) dim = w.getAttributes().dimAmount;
+        w.setDimAmount(0f);
+        w.getDecorView().setAlpha(0f);
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+    }
+
+    private void showSelf() {
+        if (dim < 0) return; // 没隐藏过
+        android.view.Window w = getWindow();
+        w.setDimAmount(dim);
+        w.getDecorView().setAlpha(1f);
+        w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
     }
 
     /** 输入框里是哪家网盘的分享链接（只有一个链接时） */
@@ -246,7 +268,7 @@ public final class AddActivity extends Activity {
                         try { r = com.dm.core.PageScan.scan(u, headers); } catch (Exception ignored) { }
                         if (r != null && !r.videos.isEmpty()) {
                             foundVideo = r.videos.get(0);
-                            foundTitle = com.dm.core.PageScan.episodeTitle(r.title, u);
+                            foundTitle = com.dm.core.PageScan.episodeTitle(com.dm.core.TitleClean.clean(r.title), u);
                             msg = "这是一个网页，已从网页里找到视频" + (r.videos.size() > 1 ? "（共 " + r.videos.size() + " 个，用第一个）" : "") + "，正在获取视频信息…";
                         } else {
                             msg = "这是一个网页，不是视频文件，网页里也没找到视频地址（会保存为 .html 网页）。\n可以在浏览器里播放视频后，长按视频复制视频地址再试。";
@@ -259,6 +281,8 @@ public final class AddActivity extends Activity {
                                 probe.setTextColor(Ui.ERR);
                                 kind = null;
                                 if (!nameTouched) setName(fs0);
+                                // 静默下载也要问一下：这是网页不是视频
+                                if (silent) { silent = false; showSelf(); }
                             });
                             return;
                         }
@@ -302,6 +326,7 @@ public final class AddActivity extends Activity {
                     String e = Util.extOf(fs);
                     if (!e.isEmpty()) { lockedExt = "." + e; ext.setText(lockedExt); ext.setVisibility(View.VISIBLE); }
                 }
+                if (silent) submit(true);
             });
         }).start();
     }
@@ -320,10 +345,12 @@ public final class AddActivity extends Activity {
             for (String u : list) m.add(u, filename, null, th, headers, list.size() == 1 ? kind : null, start);
         } catch (Exception e) {
             Tr.toast(this, e.getMessage(), Toast.LENGTH_LONG).show();
+            if (silent) { silent = false; showSelf(); }
             return;
         }
         DmApp.get().ensureService();
-        Tr.toast(this, start ? "已开始下载" : "已加入列表", Toast.LENGTH_SHORT).show();
+        if (silent) { String nm = filename != null ? filename : (name.getText().toString().trim() + lockedExt); Toast.makeText(this, Tr.t("已开始下载") + "：" + nm, Toast.LENGTH_SHORT).show(); }
+        else Tr.toast(this, start ? "已开始下载" : "已加入列表", Toast.LENGTH_SHORT).show();
         finish();
     }
 }
