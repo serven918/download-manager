@@ -345,6 +345,9 @@ public final class TaskManager {
                 result = e.run();
             } catch (Exception ex) {
                 err = ex;
+            } catch (OutOfMemoryError oom) {
+                // 内存不够：这个任务出错就行，软件不闪退（闪退后重开又会自动继续下载，变成一直崩溃）
+                err = new java.io.IOException("手机内存不够，无法下载这个视频");
             }
             boolean completed = false, failedNow = false;
             DmLog.w("下载线程结束 " + DmLog.brief(t) + " 结果=" + result + (err == null ? "" : " 出错=" + err));

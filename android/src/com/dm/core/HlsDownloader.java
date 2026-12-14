@@ -33,6 +33,7 @@ public final class HlsDownloader implements Engine {
         List<String[]> variants = new ArrayList<>(); // {url, bandwidth, resolution}
         List<Seg> segs = new ArrayList<>();
         String mapUrl;
+        long mapStart = -1, mapEnd = -1;
         double duration;
     }
 
@@ -80,7 +81,21 @@ public final class HlsDownloader implements Engine {
                 else { key = new Key(); key.method = method; key.uri = a.get("URI") == null ? "" : resolve(base, a.get("URI")); key.iv = a.get("IV"); }
                 continue;
             }
-            if (line.startsWith("#EXT-X-MAP:")) { pl.mapUrl = resolve(base, attrs(line.substring(11)).get("URI")); continue; }
+            if (line.startsWith("#EXT-X-MAP:")) {
+                Map<String, String> ma = attrs(line.substring(11));
+                pl.mapUrl = resolve(base, ma.get("URI"));
+                // 视频头信息也可能只是大文件里的一小段（BYTERANGE="长度@开始位置"），只取这一段
+                String br = ma.get("BYTERANGE");
+                if (br != null && !br.isEmpty()) {
+                    try {
+                        String[] p = br.split("@");
+                        long len = Long.parseLong(p[0].trim());
+                        long st = p.length > 1 ? Long.parseLong(p[1].trim()) : 0;
+                        pl.mapStart = st; pl.mapEnd = st + len - 1;
+                    } catch (NumberFormatException ignored) { /* 格式不对就整段取 */ }
+                }
+                continue;
+            }
             if (line.startsWith("#EXTINF:")) {
                 try { inf = Double.parseDouble(line.substring(8).split(",")[0].trim()); } catch (Exception e) { inf = 0; }
                 continue;
@@ -120,20 +135,25 @@ public final class HlsDownloader implements Engine {
     private String fetchText(String url) throws IOException {
         HttpURLConnection c = Http.open(url, t.headers, null);
         try {
-            return new String(readAll(c.getInputStream(), false), StandardCharsets.UTF_8);
+            return new String(readAll(c.getInputStream(), false, -1), StandardCharsets.UTF_8);
         } finally {
             c.disconnect();
         }
     }
 
-    private byte[] readAll(InputStream in, boolean count) throws IOException {
+    /** 一个分片最多放进内存这么多；再大就是服务器给错了（例如把整部片子都发过来），停下报错，不让手机内存爆掉 */
+    static final long MAX_SEG = 48L * 1024 * 1024;
+
+    /** limit：只要这么多字节（服务器不按范围给数据时，多出来的不要）；-1 表示全要 */
+    private byte[] readAll(InputStream in, boolean count, long limit) throws IOException {
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         byte[] buf = new byte[64 * 1024];
         int n;
         long got = 0;
         try {
-            while ((n = in.read(buf)) > 0) {
+            while ((n = in.read(buf, 0, limit >= 0 ? (int) Math.min(buf.length, limit - bo.size()) : buf.length)) > 0) {
                 if (stopped) throw new IOException("stopped");
+                if (bo.size() + n > MAX_SEG) throw new Fatal("视频分片太大（超过 48MB），手机内存放不下，无法下载这个视频");
                 if (count && limiter != null) limiter.consume(n);
                 bo.write(buf, 0, n);
                 if (count) { got += n; synchronized (t) { t.downloaded += n; } }
@@ -195,6 +215,8 @@ public final class HlsDownloader implements Engine {
             if (!init.exists()) {
                 Seg s = new Seg();
                 s.url = pl.mapUrl;
+                s.rStart = pl.mapStart;
+                s.rEnd = pl.mapEnd;
                 byte[] b = fetchWithRetry(s, false);
                 writeFile(init, b);
             }
@@ -274,7 +296,7 @@ public final class HlsDownloader implements Engine {
         synchronized (keys) { if (keys.containsKey(uri)) return keys.get(uri); }
         HttpURLConnection c = Http.open(uri, t.headers, null);
         try {
-            byte[] k = readAll(c.getInputStream(), false);
+            byte[] k = readAll(c.getInputStream(), false, 4096);
             if (k.length != 16) throw new Fatal("解密密钥格式不对，可能受 DRM 保护");
             synchronized (keys) { keys.put(uri, k); }
             return k;
@@ -291,7 +313,22 @@ public final class HlsDownloader implements Engine {
                 conns.add(c);
                 byte[] b;
                 try {
-                    b = readAll(c.getInputStream(), count);
+                    InputStream in = c.getInputStream();
+                    long limit = -1;
+                    if (s.rStart >= 0) {
+                        limit = s.rEnd - s.rStart + 1;
+                        // 服务器没按范围给（返回整个文件）：先跳过前面不要的部分
+                        if (c.getResponseCode() == 200 && s.rStart > 0) {
+                            long skip = s.rStart;
+                            while (skip > 0) {
+                                if (stopped) throw new IOException("stopped");
+                                long k = in.skip(skip);
+                                if (k <= 0) { if (in.read() < 0) throw new IOException("分片读取失败"); k = 1; }
+                                skip -= k;
+                            }
+                        }
+                    }
+                    b = readAll(in, count, limit);
                 } finally {
                     conns.remove(c);
                     c.disconnect();

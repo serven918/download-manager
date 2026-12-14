@@ -762,11 +762,13 @@ public final class BrowserActivity extends Activity {
                 .setNeutralButton("当普通文件下载", (d, w) -> sendToDm(url, fn, page))
                 .setPositiveButton("导入", (d, w) -> {
                     Tr.toast(this, "正在下载并导入…", Toast.LENGTH_SHORT).show();
+                    // 网页的请求信息要在主线程里取（网页组件只能在主线程用），再交给后台下载
+                    final java.util.Map<String, String> hdrs = headersFor(url, page);
                     new Thread(() -> {
                         String msg;
                         java.io.File f = new java.io.File(getCacheDir(), "import-ext.crx");
                         try {
-                            java.net.HttpURLConnection c = com.dm.core.Http.open(url, headersFor(url, page), null);
+                            java.net.HttpURLConnection c = com.dm.core.Http.open(url, hdrs, null);
                             try (java.io.InputStream in = c.getInputStream(); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
                                 byte[] buf = new byte[65536];
                                 for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
@@ -810,18 +812,55 @@ public final class BrowserActivity extends Activity {
                     .setPositiveButton("知道了", null).show();
             return;
         }
+        // 先读一下每个地址（画质、时长），再看网页上正在播放的视频有多长，好认出是哪一个
+        if (list.size() > 1) Tr.toast(this, "正在识别哪个是当前视频…", Toast.LENGTH_SHORT).show();
+        final List<String[]> found = new ArrayList<>();
+        final Map<String, Map<String, String>> hdrs = new HashMap<>();
+        for (Map.Entry<String, String> e : list) { found.add(new String[]{e.getKey(), e.getValue()}); hdrs.put(e.getKey(), headersFor(e.getKey(), e.getValue())); }
+        cur.web.evaluateJavascript("(function(){var b=0;document.querySelectorAll('video,audio').forEach(function(v){if(isFinite(v.duration)&&v.duration>0&&(!v.paused||b===0))b=v.duration;});return b;})()", res -> {
+            double playing = 0;
+            try { playing = Double.parseDouble(String.valueOf(res).replace("\"", "")); } catch (Exception ignored) { /* 网页里拿不到 */ }
+            final double pl = playing;
+            new Thread(() -> {
+                final Map<String, com.dm.core.MediaProbe.Info> infos = new java.util.concurrent.ConcurrentHashMap<>();
+                List<Thread> ths = new ArrayList<>();
+                for (String[] f : found) {
+                    com.dm.core.MediaProbe.Info cached = probed.get(f[0]);
+                    if (cached != null) { infos.put(f[0], cached); continue; }
+                    Thread th = new Thread(() -> { com.dm.core.MediaProbe.Info in = com.dm.core.MediaProbe.probe(f[0], hdrs.get(f[0])); infos.put(f[0], in); if (in.ok) probed.put(f[0], in); });
+                    th.start();
+                    ths.add(th);
+                }
+                for (Thread th : ths) { try { th.join(8000); } catch (InterruptedException ignored) { /* */ } }
+                final List<com.dm.core.MediaProbe.Item> items = com.dm.core.MediaProbe.arrange(found, infos, pl);
+                runOnUiThread(() -> { if (!isFinishing()) showSniffedList(items); });
+            }).start();
+        });
+    }
+
+    /** 读过的地址记下来，再点“视频”不用重新读 */
+    private final Map<String, com.dm.core.MediaProbe.Info> probed = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void showSniffedList(final List<com.dm.core.MediaProbe.Item> list) {
         String[] items = new String[list.size()];
         for (int i = 0; i < items.length; i++) {
-            String u = list.get(i).getKey();
+            com.dm.core.MediaProbe.Item it = list.get(i);
+            String u = it.url;
             String path = u.replaceAll("[?#].*$", "");
             String ext = path.substring(path.lastIndexOf('.') + 1).toUpperCase(Locale.ROOT);
             String name = com.dm.core.Util.nameFromUrl(u);
-            items[i] = "[" + ("M3U8".equals(ext) ? "视频流" : ext) + "]  " + (name == null ? u : name);
+            // 说明文字一段一段翻译（例如“▶ 正在播放 · 1080p · 时长 45:00”）
+            StringBuilder lb = new StringBuilder();
+            for (String part : it.label().split(" · ")) { if (part.isEmpty()) continue; if (lb.length() > 0) lb.append(" · "); lb.append(Tr.t(part)); }
+            String label = lb.toString();
+            items[i] = "[" + Tr.t("M3U8".equals(ext) ? "视频流" : ext) + "]  " + (name == null ? u : name) + (label.isEmpty() ? "" : "\n" + label);
         }
+        final List<Map.Entry<String, String>> entries = new ArrayList<>();
+        for (com.dm.core.MediaProbe.Item it : list) entries.add(new java.util.AbstractMap.SimpleEntry<>(it.url, it.referer));
         AlertDialog.Builder b = new Tr.Builder(this).setTitle("本页检测到 " + items.length + " 个视频 / 音频")
-                .setItems(items, (d, w) -> mediaActions(list.get(w).getKey(), list.get(w).getValue()))
+                .setItems(items, (d, w) -> mediaActions(list.get(w).url, list.get(w).referer))
                 .setNegativeButton("关闭", null);
-        if (list.size() > 1) b.setPositiveButton("全部下载", (d, w) -> downloadAll(list));
+        if (list.size() > 1) b.setPositiveButton("全部下载", (d, w) -> downloadAll(entries));
         b.show();
     }
 
