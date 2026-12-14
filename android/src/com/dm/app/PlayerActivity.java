@@ -40,7 +40,7 @@ import java.util.Map;
 /**
  * DM 专用播放器：播放下载好的视频 / 音频，或浏览器里嗅探到的视频地址。
  * 手势：左右滑动快进快退；按住屏幕倍速快进（松开恢复）；左边上下滑调亮度、右边上下滑调音量；
- * 双击暂停 / 播放；单击显示 / 隐藏控制栏。还有倍速、锁屏、旋转、上一个 / 下一个、记住播放位置。
+ * 点一下暂停 / 播放；双击左右两侧后退 / 快进 10 秒，双击中间显示 / 隐藏控制栏。还有倍速、锁屏、旋转、上一个 / 下一个、记住播放位置。
  */
 public final class PlayerActivity extends Activity {
     public static final String EXTRA_PATH = "path";        // 本地文件
@@ -168,16 +168,22 @@ public final class PlayerActivity extends Activity {
         }
         GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
-            @Override public boolean onSingleTapConfirmed(MotionEvent e) { toggleControls(); return true; }
+            // 点一下：暂停 / 播放（锁屏时只显示解锁按钮）
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (locked || !prepared) { toggleControls(); return true; }
+                togglePlay();
+                if (video.isPlaying()) { showControls(); autoHide(); }
+                return true;
+            }
+            // 双击：左边后退 10 秒，右边快进 10 秒，中间显示 / 隐藏控制栏
             @Override public boolean onDoubleTap(MotionEvent e) {
                 if (locked) return true;
                 int w = getWindow().getDecorView().getWidth();
-                if ("seek".equals(prefs.getString("doubleTap", "pause")) && prepared && w > 0) {
-                    // 双击左边后退 10 秒，右边前进 10 秒，中间暂停 / 播放
+                if (prepared && w > 0) {
                     if (e.getX() < w / 3f) { video.seekTo(Math.max(0, video.getCurrentPosition() - 10000)); flash("◀◀ 10 秒"); return true; }
                     if (e.getX() > w * 2 / 3f) { video.seekTo(Math.min(video.getDuration(), video.getCurrentPosition() + 10000)); flash("▶▶ 10 秒"); return true; }
                 }
-                togglePlay();
+                toggleControls();
                 return true;
             }
             @Override public void onLongPress(MotionEvent e) { if (!locked && gesture == 0) startHoldSpeed(); }

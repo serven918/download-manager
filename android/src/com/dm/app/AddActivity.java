@@ -174,10 +174,23 @@ public final class AddActivity extends Activity {
         onUrlsChanged();
     }
 
+    /** 输入框里是哪家网盘的分享链接（只有一个链接时） */
+    private static String cloudName(String text) {
+        String[] p = text.trim().split("\\s+");
+        return p.length == 1 ? com.dm.core.CloudLinks.name(Util.normalizeUrl(p[0])) : null;
+    }
+
     private List<String> parse() {
         List<String> out = new ArrayList<>();
         // 没写 http:// 的地址（例如 github.com/xxx/file.zip）自动补上 https://
-        for (String s : urls.getText().toString().split("\\s+")) { String u = Util.normalizeUrl(s); if (u != null && !out.contains(u)) out.add(u); }
+        for (String s : urls.getText().toString().split("\\s+")) {
+            String u = Util.normalizeUrl(s);
+            if (u == null) continue;
+            // Google Drive / OneDrive / Dropbox 的公开分享链接：换成官方的直接下载地址
+            String d = com.dm.core.CloudLinks.direct(u);
+            if (d != null) u = d;
+            if (!out.contains(u)) out.add(u);
+        }
         return out;
     }
 
@@ -207,6 +220,7 @@ public final class AddActivity extends Activity {
         probe.setTextColor(Ui.MUTED);
         probe.setText("正在获取文件信息…");
         final String u = list.get(0);
+        final String cloud = cloudName(urls.getText().toString());
         new Thread(() -> {
             String msg;
             int color;
@@ -259,6 +273,7 @@ public final class AddActivity extends Activity {
                 msg = "无法获取文件信息：" + com.dm.core.Http.friendly(e) + "（仍可尝试下载）";
                 color = Ui.ERR;
             }
+            if (cloud != null) msg = cloud + " 分享链接，已换成下载地址 · " + msg;
             final String fm = msg, fk = k, fv = foundVideo, ft = foundTitle;
             String fs1 = suggested;
             if (fs1 != null && pageTitle != null && !pageTitle.isEmpty()) {

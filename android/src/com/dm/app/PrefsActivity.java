@@ -152,8 +152,6 @@ public final class PrefsActivity extends Activity {
         toggle(c, "滑动快进时预览画面", "关闭（默认）：视频照常播放，松手后跳过去，不卡；打开：滑动时暂停，边滑边看画面", "seekPreview", false);
         choice(c, "左右滑动一屏快进", "滑得快会走得更多，慢慢滑可以细调", "seekRange", "auto",
                 new String[]{"auto", "30", "60", "90", "180", "300"}, new String[]{"自动（按视频长短，默认）", "30 秒", "60 秒", "90 秒", "3 分钟", "5 分钟"});
-        choice(c, "双击", null, "doubleTap", "pause",
-                new String[]{"pause", "seek"}, new String[]{"暂停 / 播放", "左边后退 10 秒，右边前进 10 秒，中间暂停"});
         toggle(c, "左边上下滑调亮度", null, "gestureBright", true);
         toggle(c, "右边上下滑调音量", null, "gestureVolume", true);
 

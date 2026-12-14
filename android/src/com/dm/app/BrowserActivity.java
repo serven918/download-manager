@@ -412,7 +412,7 @@ public final class BrowserActivity extends Activity {
             }
         });
         web.setDownloadListener((u, ua, disposition, mime, length) -> {
-            String fn = URLUtil.guessFileName(u, disposition, mime);
+            String fn = downloadName(u, disposition, mime);
             if (fn.toLowerCase(Locale.ROOT).endsWith(".crx") || "application/x-chrome-extension".equalsIgnoreCase(mime)) { offerImportCrx(u, fn, t.url); return; }
             sendToDm(u, fn, t.url);
         });
@@ -421,6 +421,18 @@ public final class BrowserActivity extends Activity {
             if (isHome(url)) showHome(t); else web.loadUrl(url);
         }
         return t;
+    }
+
+    /**
+     * 下载的文件名：先用网站给的（Content-Disposition），再用网址最后一段（带后缀的话），最后才用系统猜的。
+     * 系统猜的会把 “v6.6.6 (Patched).apk” 这种名字从第一个点截断、后缀猜成 .bin。
+     */
+    static String downloadName(String u, String disposition, String mime) {
+        String d = com.dm.core.Util.parseDisposition(disposition);
+        if (d != null && !d.trim().isEmpty()) return d.trim();
+        String n = com.dm.core.Util.nameFromUrl(u);
+        if (n != null && n.matches("(?s).+\\.[A-Za-z0-9]{1,8}$")) return n;
+        return URLUtil.guessFileName(u, disposition, mime);
     }
 
     /** 把“浏览器设置”应用到一个窗口：文字大小、电脑版网页、无图模式 */
@@ -799,9 +811,14 @@ public final class BrowserActivity extends Activity {
 
     static String cleanTitle(String t) {
         String s = t.replaceAll("\\s+", " ").trim();
+        // 只去掉结尾的网站名（例如“片名 - 某某网”）：后面那段要短、而且比前面短；
+        // 像“LULU-068 - 再婚して…”这种后面是片名的，整个保留
         for (String sep : new String[]{" - ", " | ", "_", " – ", "｜"}) {
             int i = s.lastIndexOf(sep);
-            if (i >= 2) { s = s.substring(0, i).trim(); break; }
+            if (i < 2) continue;
+            String tail = s.substring(i + sep.length()).trim();
+            if (tail.length() <= 20 && tail.length() < i) { s = s.substring(0, i).trim(); }
+            break;
         }
         return s;
     }
@@ -876,7 +893,18 @@ public final class BrowserActivity extends Activity {
                 .setItems(items, (d, w) -> mediaActions(list.get(w).url, list.get(w).referer))
                 .setNegativeButton("关闭", null);
         if (list.size() > 1) b.setPositiveButton("全部下载", (d, w) -> downloadAll(entries));
+        b.setNeutralButton("清除重新检测", (d, w) -> clearSniffed());
         b.show();
+    }
+
+    /** 清空检测到的视频，再重新看一遍网页里正在播放的视频（之后播放的也会重新检测到） */
+    private void clearSniffed() {
+        final Tab t = cur;
+        synchronized (t.sniffed) { t.sniffed.clear(); }
+        probed.clear();
+        updateVideoBtn();
+        if (prefs.getBoolean("sniff", true)) t.web.evaluateJavascript("window.__dms=0;" + com.dm.core.SiteFix.MEDIA_JS, null);
+        Tr.toast(this, "已清除，重新播放视频就能检测到", Toast.LENGTH_SHORT).show();
     }
 
     /** 全部下载：按列表从上到下依次下载，文件名是“名字1、名字2、名字3…”（单个下载时就叫“名字”） */

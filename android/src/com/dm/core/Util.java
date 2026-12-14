@@ -129,7 +129,18 @@ public final class Util {
             for (int i = parts.length - 1; i >= 0; i--) {
                 if (!parts[i].isEmpty()) return URLDecoder.decode(parts[i].replace("+", "%2B"), "UTF-8");
             }
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+            // 网址里有空格、方括号这类不规范的字符时，直接按文字截最后一段
+            try {
+                String p = url.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]*", "").replaceAll("[?#].*$", "");
+                String[] parts = p.split("/");
+                for (int i = parts.length - 1; i >= 0; i--) {
+                    if (!parts[i].isEmpty()) {
+                        try { return URLDecoder.decode(parts[i].replace("+", "%2B"), "UTF-8"); } catch (Exception e2) { return parts[i]; }
+                    }
+                }
+            } catch (Exception ignored2) { }
+        }
         return null;
     }
 
