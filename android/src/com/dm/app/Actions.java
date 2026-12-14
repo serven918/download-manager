@@ -158,23 +158,43 @@ public final class Actions {
         d.show();
     }
 
-    // ---------- 删除框：取消 / 只从列表删 / 文件一起删，三个按钮排成一排（字短，手机不会把按钮竖着排） ----------
+    // ---------- 删除框：取消 / 只从列表删除 / 连文件一起删除（N 个），和电脑版一样 ----------
     public interface DelChoice { void go(boolean withFiles); }
 
-    /** files：有几个文件可以一起删（0 个就不显示“文件一起删”） */
+    /** files：有几个文件可以一起删（0 个就不显示“连文件一起删除”） */
     public static void askDelete3(Activity a, String title, String msg, int files, String listLabel, DelChoice cb) {
-        AlertDialog.Builder b = new Tr.Builder(a)
-                .setTitle(title)
-                .setMessage(msg)
-                .setNeutralButton("取消", null)
-                .setNegativeButton(listLabel, (d, w) -> cb.go(false));
-        if (files > 0) b.setPositiveButton("文件一起删", (d, w) -> cb.go(true));
-        AlertDialog d = b.create();
-        d.setOnShowListener(x -> {
-            android.widget.Button p = d.getButton(AlertDialog.BUTTON_POSITIVE);
-            if (p != null) p.setTextColor(0xFFE5484D);
-        });
-        d.show();
+        // 三个按钮自己排成一排：系统的按钮字一长就会竖着排，这里按文字长短分宽度，放不下就把字自动缩小
+        final AlertDialog[] dlg = new AlertDialog[1];
+        android.widget.LinearLayout row = new android.widget.LinearLayout(a);
+        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 8));
+        String fileLabel = "连文件一起删除（" + files + " 个）";
+        String[] labels = files > 0 ? new String[]{"取消", listLabel, fileLabel} : new String[]{"取消", listLabel};
+        int[] colors = {Ui.ACCENT, Ui.ACCENT, 0xFFE5484D};
+        for (int i = 0; i < labels.length; i++) {
+            final int k = i;
+            TextView bt = new TextView(a);
+            String label = Tr.t(labels[i]);
+            bt.setText(label);
+            bt.setTextColor(colors[i]);
+            bt.setTextSize(14);
+            bt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            bt.setGravity(android.view.Gravity.CENTER);
+            bt.setMaxLines(1);
+            bt.setPadding(Ui.dp(a, 4), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 10));
+            if (android.os.Build.VERSION.SDK_INT >= 26) bt.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            android.util.TypedValue tv = new android.util.TypedValue();
+            if (a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) bt.setBackgroundResource(tv.resourceId);
+            bt.setOnClickListener(v -> {
+                if (dlg[0] != null) dlg[0].dismiss();
+                if (k == 1) cb.go(false); else if (k == 2) cb.go(true);
+            });
+            // 宽度按字数分，长的按钮宽一些
+            row.addView(bt, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Math.max(2, label.length())));
+        }
+        dlg[0] = new Tr.Builder(a).setTitle(title).setMessage(msg).setView(row).create();
+        dlg[0].show();
     }
 
     public static void delete(Activity a, List<Task> list) { delete(a, list, null); }
@@ -186,9 +206,9 @@ public final class Actions {
         for (Task t : list) if (Task.DONE.equals(t.state)) files++;
         com.dm.core.DmLog.w("弹出删除确认框：" + list.size() + " 个任务");
         askDelete3(a, "删除 " + list.size() + " 个",
-                (list.size() == 1 ? "“" + list.get(0).filename + "”\n" : "") + (files > 0 ? "“只从列表删”文件还在；“文件一起删”会把下载好的文件从手机里删掉。" : "确定删除？"),
-                files, "只从列表删", (del) -> {
-                    com.dm.core.DmLog.w("删除确认框：" + (del ? "文件一起删" : "只从列表删"));
+                (list.size() == 1 ? "“" + list.get(0).filename + "”\n" : "") + (files > 0 ? "“只从列表删除”文件还在；“连文件一起删除”会把下载好的文件从手机里删掉。" : "确定删除？"),
+                files, "只从列表删除", (del) -> {
+                    com.dm.core.DmLog.w("删除确认框：" + (del ? "连文件一起删除" : "只从列表删除"));
                     List<String> ids = new ArrayList<>();
                     for (Task t : list) ids.add(t.id);
                     bg(() -> {
@@ -278,8 +298,8 @@ public final class Actions {
         int n = 0;
         for (Task t : m().list()) if (Task.DONE.equals(t.state)) n++;
         if (n == 0) { Tr.toast(a, "没有已完成的任务", Toast.LENGTH_SHORT).show(); return; }
-        askDelete3(a, "清除已完成 " + n + " 个", "“只从列表删”文件还在；“文件一起删”会把下载好的文件从手机里删掉。",
-                n, "只从列表删", (del) -> bg(() -> m().clearCompleted(del)));
+        askDelete3(a, "清除已完成 " + n + " 个", "“只从列表清除”文件还在；“连文件一起删除”会把下载好的文件从手机里删掉。",
+                n, "只从列表清除", (del) -> bg(() -> m().clearCompleted(del)));
     }
 
     // ---------- 卸载 DM ----------
