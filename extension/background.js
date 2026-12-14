@@ -1,3 +1,4 @@
+importScripts('i18n-core.js', 'locales.js', 'i18n-ext.js'); // 界面语言
 'use strict';
 
 // DM 下载助手：接管下载、嗅探网页视频、右键菜单
@@ -377,19 +378,23 @@ async function downloadMedia(tabId, item, variantUrl, givenTitle) {
 
 // ---------- 右键菜单 ----------
 function createMenus() {
+  const T = (s) => menuT(s);
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'idw-link', title: '使用 DM 下载', contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'idw-media', title: '使用 DM 下载此视频 / 音频', contexts: ['video', 'audio'] });
-    chrome.contextMenus.create({ id: 'idw-image', title: '使用 DM 下载图片', contexts: ['image'] });
-    chrome.contextMenus.create({ id: 'idw-selection', title: '使用 DM 下载选中区域的所有链接', contexts: ['selection'] });
-    chrome.contextMenus.create({ id: 'idw-all', title: '使用 DM 下载本页所有文件链接', contexts: ['page', 'frame'] });
+    chrome.contextMenus.create({ id: 'idw-link', title: T('使用 DM 下载'), contexts: ['link'] });
+    chrome.contextMenus.create({ id: 'idw-media', title: T('使用 DM 下载此视频 / 音频'), contexts: ['video', 'audio'] });
+    chrome.contextMenus.create({ id: 'idw-image', title: T('使用 DM 下载图片'), contexts: ['image'] });
+    chrome.contextMenus.create({ id: 'idw-selection', title: T('使用 DM 下载选中区域的所有链接'), contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'idw-all', title: T('使用 DM 下载本页所有文件链接'), contexts: ['page', 'frame'] });
   });
 }
 chrome.runtime.onInstalled.addListener(createMenus);
+// 右键菜单的语言：跟着 DM 的语言
+let menuT = (s) => s;
+self.dmI18n.ready.then((r) => { menuT = r.t; createMenus(); });
 chrome.runtime.onInstalled.addListener(async () => {
   const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] }).catch(() => []);
   for (const t of tabs) {
-    chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
+    chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ['i18n-core.js', 'locales.js', 'i18n-ext.js', 'content.js'] }).catch(() => {});
   }
 });
 chrome.runtime.onStartup.addListener(createMenus);
@@ -401,6 +406,14 @@ function hello() {
     .then((j) => {
       // 用户在 DM 里选择了“卸载 DM 并移除浏览器扩展”：扩展自行移除
       if (j && j.bye) chrome.management.uninstallSelf({ showConfirmDialog: false }).catch(() => {});
+      // DM 换了语言：记下来，右键菜单马上换，网页上的按钮下次打开网页时换
+      if (j && j.lang) chrome.storage.local.get('dmLang', (o) => {
+        if (o.dmLang === j.lang) return;
+        chrome.storage.local.set({ dmLang: j.lang });
+        const L = self.DM_LOCALES || {};
+        menuT = j.lang !== 'zh' && L[j.lang] ? self.DMI18N.make(L[j.lang]) : (s) => s;
+        createMenus();
+      });
     })
     .catch(() => {});
 }
@@ -451,7 +464,7 @@ async function sendToFrame(tabId, frameId, msg) {
     return await chrome.tabs.sendMessage(tabId, msg, { frameId: frameId || 0 });
   } catch (_) {
     try {
-      await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId || 0] }, files: ['content.js'] });
+      await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId || 0] }, files: ['i18n-core.js', 'locales.js', 'i18n-ext.js', 'content.js'] });
       return await chrome.tabs.sendMessage(tabId, msg, { frameId: frameId || 0 });
     } catch (e) {
       return undefined;

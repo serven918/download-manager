@@ -661,6 +661,7 @@ function openSettings() {
   $('#sAllowExt').checked = !!s.allowExtChange;
   $('#sFloatMode').value = s.floatMode || 'always';
   $('#sTheme').value = s.theme === 'soft' ? 'soft' : 'classic';
+  $('#sLang').value = ['zh', 'en', 'ko'].includes(s.lang) ? s.lang : 'auto';
   $('#sClip').checked = s.clipboardMonitor;
   $(s.clipboardAction === 'auto' ? '#sClipAuto' : '#sClipPrompt').checked = true;
   $('#sClipSmart').checked = s.clipboardSmart !== false;
@@ -699,6 +700,7 @@ $('#settingsForm').addEventListener('submit', async () => {
     allowExtChange: $('#sAllowExt').checked,
     floatMode: $('#sFloatMode').value,
     theme: $('#sTheme').value,
+    lang: $('#sLang').value,
     clipboardMonitor: $('#sClip').checked,
     clipboardAction: $('#sClipAuto').checked ? 'auto' : 'prompt',
     clipboardSmart: $('#sClipSmart').checked,

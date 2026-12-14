@@ -1,6 +1,34 @@
 'use strict';
 
 const { app, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage, clipboard, Notification, screen } = require('electron');
+const I18N = require('./renderer/i18n-core');
+
+// ---------- 界面语言：中文是原文；英文、韩文按词典翻译（系统不是中文、韩文的用英文） ----------
+const i18n = { lang: 'zh', dict: null, t: (s) => s };
+function loadLang(setting) {
+  const sys = process.env.DM_LANG || (process.env.IDW_TEST ? 'zh' : app.getLocale());
+  const lang = I18N.pick(setting, sys);
+  let dict = null;
+  if (lang !== 'zh') {
+    try { dict = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'locales', lang + '.json'), 'utf8')); } catch (_) { /* 没有词典就用中文 */ }
+  }
+  Object.assign(i18n, { lang: dict ? lang : 'zh', dict, t: dict ? I18N.make(dict) : (s) => s });
+}
+const T = (s) => i18n.t(s);
+// 主进程里弹的对话框、菜单也翻译
+{
+  const tMenu = (items) => items.map((it) => (it && typeof it === 'object' ? { ...it, label: it.label && T(it.label), toolTip: it.toolTip && T(it.toolTip), submenu: Array.isArray(it.submenu) ? tMenu(it.submenu) : it.submenu } : it));
+  const build = Menu.buildFromTemplate.bind(Menu);
+  Menu.buildFromTemplate = (items) => build(tMenu(items));
+  const tBox = (o) => (o && typeof o === 'object' && !(o instanceof BrowserWindow) ? { ...o, title: o.title && T(o.title), message: o.message && T(o.message), detail: o.detail && T(o.detail), checkboxLabel: o.checkboxLabel && T(o.checkboxLabel), buttons: o.buttons && o.buttons.map(T) } : o);
+  for (const k of ['showMessageBox', 'showMessageBoxSync']) {
+    const f = dialog[k].bind(dialog);
+    dialog[k] = (a, b) => (b === undefined ? f(tBox(a)) : f(a, tBox(b)));
+  }
+  const err = dialog.showErrorBox.bind(dialog);
+  dialog.showErrorBox = (a, b) => err(T(a), T(b));
+}
+ipcMain.on('i18n:get', (e) => { e.returnValue = { lang: i18n.lang, dict: i18n.dict }; });
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
@@ -730,7 +758,7 @@ function startExtensionServer() {
       let bye = false;
       if (v && uninstall.bye) { bye = true; uninstall.acked.add(br); }
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ app: 'idw', version: app.getVersion(), bye }));
+      return res.end(JSON.stringify({ app: 'idw', version: app.getVersion(), bye, lang: i18n.lang }));
     }
     if (req.method === 'POST' && req.url.startsWith('/clip')) {
       // DM 没运行时用户复制了下载地址：扩展唤起 DM 后把复制的内容转交过来
@@ -829,7 +857,7 @@ function notify(title, body, onClick) {
     return;
   }
   if (!Notification.isSupported()) return;
-  const n = new Notification({ title, body, icon: ICON });
+  const n = new Notification({ title: T(title), body: T(body), icon: ICON });
   activeNotes.add(n);
   n.on('click', () => { activeNotes.delete(n); (onClick || showWindow)(); });
   n.on('close', () => activeNotes.delete(n));
@@ -1075,6 +1103,7 @@ app.whenReady().then(() => {
   }
   installElectronNet(); // 下载走 Chromium 网络栈：系统代理、系统证书
   manager = new Manager(path.join(app.getPath('userData'), 'data'), path.join(app.getPath('downloads'), 'DM'));
+  loadLang(manager.settings.lang);
   // 已完成任务的文件在电脑上被删掉了：自动放进“已删除”（打开时、回到窗口时、每 30 秒查一次）
   const checkMissing = () => {
     const n = manager.trashMissing();
@@ -1094,6 +1123,13 @@ app.whenReady().then(() => {
   let lastFloatMode = manager.settings.floatMode;
   manager.on('settings', (s) => {
     applyAutoStart(s.autoStart);
+    // 换了语言：所有窗口重新打开页面，托盘菜单重建
+    const before = i18n.lang;
+    loadLang(s.lang);
+    if (i18n.lang !== before) {
+      BrowserWindow.getAllWindows().forEach((w) => { if (!w.isDestroyed()) w.webContents.reload(); });
+      try { updateTrayMenu(); } catch (_) { /* 托盘还没建好 */ }
+    }
     if (s.floatMode === lastFloatMode) return; // 只在悬浮窗模式改变时处理
     lastFloatMode = s.floatMode;
     if (s.floatMode === 'never') hideFloat();

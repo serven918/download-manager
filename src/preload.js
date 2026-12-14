@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const invoke = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
 
 contextBridge.exposeInMainWorld('idw', {
+  i18n: () => ipcRenderer.sendSync('i18n:get'), // 界面语言和词典
   list: invoke('tasks:list'),
   trashList: invoke('trash:list'),
   trashRestore: invoke('trash:restore'),

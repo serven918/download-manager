@@ -212,6 +212,12 @@ const player = (() => {
     r.unshift({ url: it.url, name: it.name, path: it.path, remote: it.remote, at: Date.now() });
     store.set('recent', r.slice(0, 30));
   }
+  $('#recentClear').onclick = async () => {
+    if (!(await confirmBox('清除全部最近播放记录？（只清除记录，文件不会删除）', '清除'))) return;
+    store.set('recent', []);
+    renderRecent();
+    toast('已清除最近播放');
+  };
   function renderRecent() {
     const box = $('#recentList');
     const r = store.get('recent', []).slice(0, 8);
@@ -220,8 +226,9 @@ const player = (() => {
     for (const x of r) {
       const d = document.createElement('div');
       const pos = store.get('pos.' + x.url, 0);
-      d.innerHTML = `<span>${esc(x.name)}</span><small>${pos ? '看到 ' + fmtTime(pos) : ''}</small>`;
+      d.innerHTML = `<span>${esc(x.name)}</span><small>${pos ? '看到 ' + fmtTime(pos) : ''}</small><button class="rx" title="从最近播放里去掉（不删除文件）">✕</button>`;
       d.onclick = () => addItems([x], true);
+      d.querySelector('.rx').onclick = (e) => { e.stopPropagation(); store.set('recent', store.get('recent', []).filter((y) => y.url !== x.url)); renderRecent(); };
       box.appendChild(d);
     }
   }
@@ -728,7 +735,11 @@ const player = (() => {
     if (view !== 'list') return removeMany(urls);
     const items = list.filter((x) => urls.includes(x.url));
     const files = items.filter((x) => x.path).length;
-    const r = await choose(`删除 ${items.length} 个`, '“只从列表删除”文件还在；“连文件一起删除”会把文件移到电脑的回收站。',
+    // 网上的视频（没有下载到电脑上）没有文件可删，只能从列表删除，要说清楚
+    const web = items.length - files;
+    const tip = !files ? (items.length === 1 ? '这是网上的视频，没有存在电脑上，只能从列表删除。' : '这些是网上的视频，没有存在电脑上，只能从列表删除。')
+      : '“只从列表删除”文件还在；“连文件一起删除”会把文件移到电脑的回收站。' + (web ? `其中 ${web} 个是网上的视频，没有文件，只从列表删除。` : '');
+    const r = await choose(`删除 ${items.length} 个`, tip,
       [{ id: 'list', label: '只从列表删除' }].concat(files ? [{ id: 'file', label: `连文件一起删除（${files} 个）`, danger: true }] : []));
     if (r) removeMany(urls, r.id === 'file', true);
   }
@@ -1247,6 +1258,6 @@ const player = (() => {
     addToMain(items);
     return (mainList || store.get('playlist', [])).length - n0;
   }
-  return { openFiles, addItems, addFromDM, playUrl, onKey, onKeyUp, togglePlay, toggleFull, get current() { return list[idx]; } };
+  return { openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, get current() { return list[idx]; } };
 })();
 window.player = player;

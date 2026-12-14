@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "DM Download Helper (Download Manager)"
+  },
+  "desc": {
+    "message": "Hand browser downloads to Download Manager (DM) for multi-threaded speed; detect web videos and download them in one click"
+  },
+  "toggle": {
+    "message": "Turn browser download takeover on / off"
+  }
+}

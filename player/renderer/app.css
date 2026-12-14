@@ -442,3 +442,12 @@ body.theme-soft .switch input:checked + i { background: #2f3a3d; }
 /* 浅色主题：危险按钮平时灰底红字，鼠标放上去变红底白字（和 1.30.0 一样） */
 body.theme-soft .btn.danger { background: rgba(0, 0, 0, .06); border-color: transparent; color: #e5484d; }
 body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
+
+/* 最近播放：标题右边“清除”，每行鼠标放上去出现 ✕ */
+#recentBox h3 { display: flex; align-items: center; }
+#recentClear { margin-left: auto; border: 0; border-radius: 999px; padding: 2px 10px; background: rgba(255, 255, 255, .07); color: #a3a3b5; font-size: 12px; cursor: pointer; }
+#recentClear:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+#recentList div { align-items: center; }
+#recentList .rx { flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: #8c8ca0; cursor: pointer; visibility: hidden; }
+#recentList div:hover .rx { visibility: visible; }
+#recentList .rx:hover { background: rgba(255, 255, 255, .15); color: #fff; }

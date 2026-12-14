@@ -774,6 +774,20 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 30; i++) { await sleep(300); ut = await js(`document.querySelector('#updBox .upd-prog span').textContent`); if (/完成|失败/.test(ut)) break; }
     check(/下载完成/.test(ut), `点“立即更新”：下载新版安装包（${ut}）`);
     await shot('b-update-done.png');
+
+    // 最近播放：每行 ✕ 去掉一条，“清除”清空全部
+    await js(`localStorage.setItem('dmp.recent', JSON.stringify([{ url: 'file:///a.mp4', name: 'a.mp4' }, { url: 'file:///b.mp4', name: 'b.mp4' }, { url: 'https://x.test/v', name: '网络视频' }])); player.renderRecent()`);
+    await js(`document.querySelector('#recentList div .rx').click()`);
+    await sleep(200);
+    const rc1 = await js(`[...document.querySelectorAll('#recentList div span')].map(x => x.textContent)`);
+    await js(`document.getElementById('recentClear').click()`);
+    await sleep(300);
+    const rcDlg = await js(`document.getElementById('mTitle').textContent`);
+    await js(`document.getElementById('mOk').click()`);
+    await sleep(300);
+    const rc2 = await js(`({ n: document.querySelectorAll('#recentList div').length, hidden: document.getElementById('recentBox').hidden, saved: localStorage.getItem('dmp.recent') })`);
+    check(JSON.stringify(rc1) === JSON.stringify(['b.mp4', '网络视频']) && /清除全部最近播放/.test(rcDlg) && rc2.n === 0 && rc2.hidden && rc2.saved === '[]',
+      `最近播放：点一行的 ✕ 只去掉这一条（剩 ${rc1.join('、')}），点“清除”确认后全部清空`);
   } catch (e) {
     console.log('测试出错：', e && e.stack);
     results.push(false);

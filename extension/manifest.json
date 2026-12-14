@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "DM 下载助手（Download Manager）",
-  "version": "1.27.3",
-  "description": "把浏览器下载交给 Download Manager（DM）多线程加速；嗅探网页视频，一键下载",
+  "name": "__MSG_name__",
+  "version": "1.28.0",
+  "description": "__MSG_desc__",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -33,6 +33,9 @@
         "https://*/*"
       ],
       "js": [
+        "i18n-core.js",
+        "locales.js",
+        "i18n-ext.js",
         "content.js"
       ],
       "all_frames": true,
@@ -51,7 +54,8 @@
       "suggested_key": {
         "default": "Alt+Shift+D"
       },
-      "description": "开启 / 关闭接管浏览器下载"
+      "description": "__MSG_toggle__"
     }
-  }
+  },
+  "default_locale": "zh_CN"
 }

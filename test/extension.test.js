@@ -125,7 +125,7 @@ const site = http.createServer((req, res) => {
     headless: false,
     viewport: { width: 1100, height: 700 },
     acceptDownloads: true,
-    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`, '--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--lang=zh-CN'],
   });
   let sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
   const extId = sw.url().split('/')[2];
@@ -133,6 +133,8 @@ const site = http.createServer((req, res) => {
 
   // 等扩展后台完全启动（刚装好的一瞬间打开网页，Chrome 会丢掉最早的网络事件）
   await sw.evaluate(() => typeof handleMenu);
+  // 测试里的网页按钮按中文检查（扩展跟着 DM 的语言，这里设成中文）
+  await sw.evaluate((l) => new Promise((r) => chrome.storage.local.set({ dmLang: l }, r)), process.env.EXT_LANG || 'zh');
   await sleep(800);
   const page = await ctx.newPage();
   await page.goto('http://127.0.0.1:18080/');
@@ -352,7 +354,7 @@ const site = http.createServer((req, res) => {
     fs.writeFileSync(path.join(ext2, 'manifest.json'), JSON.stringify(man));
     const ctx2 = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'idw-chrome2-')), {
       executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: false,
-      args: [`--disable-extensions-except=${ext2}`, `--load-extension=${ext2}`, '--no-sandbox'],
+      args: [`--disable-extensions-except=${ext2}`, `--load-extension=${ext2}`, '--no-sandbox', '--lang=zh-CN'],
     });
     const sw2 = ctx2.serviceWorkers()[0] || (await ctx2.waitForEvent('serviceworker'));
     const p2 = await ctx2.newPage();

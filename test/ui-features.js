@@ -606,6 +606,25 @@ app.whenReady().then(async () => {
   const logF = await js(`window.idw.exportLog()`);
   const logT = fs.existsSync(logF) ? fs.readFileSync(logF, 'utf8') : '';
   check(/DM 启动：v/.test(logT) && /开始下载 \[/.test(logT) && /== 现在的任务 ==/.test(logT), `关于 → 导出日志：保存到 ${logF}（含启动、下载记录、当前任务）`);
+  // 语言：设置 → 常规 → 语言，换成英文 / 韩文，界面马上换过来；剩下没翻译的中文列出来
+  const leftZh = `(() => { const out = new Set(); const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const p = n.parentNode; if (p.closest('script,style,[data-no-tr],#list,#detail .dv')) continue; if (/[\u4e00-\u9fff]/.test(n.nodeValue)) out.add(n.nodeValue.trim()); } document.querySelectorAll('[title],[placeholder]').forEach(e => { for (const a of ['title','placeholder']) { const v = e.getAttribute(a); if (v && /[\u4e00-\u9fff]/.test(v)) out.add(v); } }); return [...out]; })()`;
+  for (const [lng, want] of [['en', 'All tasks'], ['ko', '전체 작업']]) {
+    await js(`openSettings(); document.getElementById('sLang').value = '${lng}'; document.getElementById('settingsForm').requestSubmit()`);
+    await sleep(2500);
+    const lg = await js(`({ lang: document.documentElement.lang, all: document.querySelector('[data-filter=all]').textContent, newBtn: document.getElementById('btnAdd').textContent.trim(), left: ${leftZh} })`);
+    await shot(win, `lang-${lng}.png`);
+    await js(`openSettings()`);
+    await sleep(300);
+    await shot(win, `lang-${lng}-settings.png`);
+    await js(`document.getElementById('settingsDialog').close()`);
+    if (lg.left.length) console.log(`  ${lng} 没翻译的：`, JSON.stringify(lg.left));
+    check(lg.lang === lng && lg.all.includes(want) && !/[\u4e00-\u9fff]/.test(lg.newBtn) && lg.left.length === 0, `设置 → 语言选 ${lng}：界面马上换成${lng === 'en' ? '英文' : '韩文'}（“${lg.all.trim()}”“${lg.newBtn}”），没有剩下的中文`);
+  }
+  await js(`openSettings(); document.getElementById('sLang').value = 'auto'; document.getElementById('settingsForm').requestSubmit()`);
+  await sleep(2500);
+  const lgBack = await js(`document.querySelector('[data-filter=all]').textContent`);
+  check(/全部任务/.test(lgBack), '语言改回“自动”：中文系统显示中文');
+
   console.log(results.every(Boolean) ? '全部通过' : '有失败');
   app.exit(results.every(Boolean) ? 0 : 1);
 });

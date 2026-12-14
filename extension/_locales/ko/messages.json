@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "DM 다운로드 도우미 (Download Manager)"
+  },
+  "desc": {
+    "message": "브라우저 다운로드를 Download Manager (DM)에 넘겨 멀티스레드로 가속하고, 웹 동영상을 찾아 클릭 한 번으로 다운로드"
+  },
+  "toggle": {
+    "message": "브라우저 다운로드 가로채기 켜기 / 끄기"
+  }
+}

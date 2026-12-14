@@ -49,6 +49,7 @@
   const host = document.createElement('idw-panel-host');
   host.style.cssText = 'all: initial; position: fixed; inset: 0 auto auto 0; width: 0; height: 0; z-index: 2147483647;';
   const root = host.attachShadow({ mode: 'closed' });
+  if (self.dmI18n) self.dmI18n.dom(root); // 按 DM 的语言翻译按钮和提示
   root.innerHTML = `
   <style>
     :host { all: initial; }
@@ -436,8 +437,10 @@
     hoverTarget = t;
     const ext = extOfUrl(t.url);
     const media = /^(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg)$/.test(ext) ? '视频' : /^(mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b)$/.test(ext) ? '音频' : '';
+    // 先翻译好再放进去，按钮宽度才对，位置才不会偏
+    const tr = (s) => (self.dmI18n ? self.dmI18n.t(s) : s);
     hoverEl.querySelector('.go .txt').textContent =
-      t.kind === 'image' ? '下载此图片' : t.kind === 'audio' ? '下载此音频' : media ? `下载此${media}` : '使用 DM 下载';
+      tr(t.kind === 'image' ? '下载此图片' : t.kind === 'audio' ? '下载此音频' : media ? `下载此${media}` : '使用 DM 下载');
     const badge = hoverEl.querySelector('.go .badge');
     badge.textContent = ext ? ext.slice(0, 4) : '';
     badge.style.display = ext ? '' : 'none';

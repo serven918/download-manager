@@ -12,6 +12,7 @@ const { sanitizeFilename, uniqueFilename, nameFromUrl } = require('./util');
 const { friendlyError } = require('./net');
 
 const DEFAULT_SETTINGS = {
+  lang: 'auto', // 界面语言：auto 跟随系统 / zh / en / ko
   downloadDir: '',
   threads: 8,
   maxConcurrent: 3,

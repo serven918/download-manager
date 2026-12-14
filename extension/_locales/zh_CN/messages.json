@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "DM 下载助手（Download Manager）"
+  },
+  "desc": {
+    "message": "把浏览器下载交给 Download Manager（DM）多线程加速；嗅探网页视频，一键下载"
+  },
+  "toggle": {
+    "message": "开启 / 关闭接管浏览器下载"
+  }
+}
