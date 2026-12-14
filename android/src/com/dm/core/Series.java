@@ -53,7 +53,7 @@ public final class Series {
     }
 
     /**
-     * 整组改名：“《母上攻略》1.ts”这一组从“《母上攻略》”改成“母上攻略” → “母上攻略1.ts”（集数、扩展名不变）。
+     * 整组改名：“《西游记》1.ts”这一组从“《西游记》”改成“西游记” → “西游记1.ts”（集数、扩展名不变）。
      * 文件名开头不是旧组名的（大小写不同也算是），原样返回 null。
      */
     public static String renameInGroup(String fileName, String oldKey, String newKey) {

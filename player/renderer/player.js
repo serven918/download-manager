@@ -1107,7 +1107,7 @@ const player = (() => {
     if (view === 'list') saveList(); else await reloadView();
     renderList();
   }
-  /** 整组改名：“《母上攻略》”改成“母上攻略”，组里的“《母上攻略》1、2…”都变成“母上攻略1、2…” */
+  /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记1、2…” */
   async function askRenameGroup(key, items) {
     const r = await ask(`整组改名（${items.length} 个）`, [{ key: 'name', label: '组名（后面的集数不变）', value: key }], '改名');
     const nk = r && (r.name || '').trim();

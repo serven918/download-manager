@@ -872,24 +872,24 @@ app.whenReady().then(async () => {
     const mt = await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '蜜桃臀'); g.click(); return [...document.querySelectorAll('#plItems .pli.child .m div')].map((x) => x.textContent); })()`);
     check(JSON.stringify(mt.filter((x) => /蜜桃臀/.test(x))) === JSON.stringify(['蜜桃臀 -1.mp4', '蜜桃臀 -2.ts']), `组里按集数排：${mt.filter((x) => /蜜桃臀/.test(x)).join('、')}`);
 
-    // 整组改名：“《母上攻略》”改成“母上攻略”，组里的“《母上攻略》1、2”文件都变成“母上攻略1、2”，看到哪里跟着走
+    // 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2”文件都变成“西游记1、2”，看到哪里跟着走
     const rnDir = path.join(tmp, 'rename');
     fs.mkdirSync(rnDir, { recursive: true });
-    for (const n of ['《母上攻略》1.mp4', '《母上攻略》2.mp4']) fs.copyFileSync(path.join(media, '第01集.mp4'), path.join(rnDir, n));
+    for (const n of ['《西游记》1.mp4', '《西游记》2.mp4']) fs.copyFileSync(path.join(media, '第01集.mp4'), path.join(rnDir, n));
     const dmUrl = (f) => 'dmfile://' + require('url').pathToFileURL(f).href.slice('file:///'.length).replace(/^([A-Za-z]):/, '$1'); // 和播放器里本地文件的地址写法一样
-    const rnItems = ['《母上攻略》1.mp4', '《母上攻略》2.mp4'].map((f) => ({ url: dmUrl(path.join(rnDir, f)), name: f, path: path.join(rnDir, f), size: 1000 }));
+    const rnItems = ['《西游记》1.mp4', '《西游记》2.mp4'].map((f) => ({ url: dmUrl(path.join(rnDir, f)), name: f, path: path.join(rnDir, f), size: 1000 }));
     await js(`player.addItems(${JSON.stringify(rnItems)}, false)`);
     await js(`store.set('pos.' + ${JSON.stringify(rnItems[1].url)}, 7)`);
     await sleep(300);
-    await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '《母上攻略》'); player.askRenameGroup('《母上攻略》', g.dataset.items.split(',').map(Number)); })()`);
+    await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '《西游记》'); player.askRenameGroup('《西游记》', g.dataset.items.split(',').map(Number)); })()`);
     await sleep(300);
-    await js(`(() => { const i = document.querySelector('#mBody input'); i.value = '母上攻略'; document.getElementById('mOk').click(); })()`);
+    await js(`(() => { const i = document.querySelector('#mBody input'); i.value = '西游记'; document.getElementById('mOk').click(); })()`);
     await sleep(1200);
     const rnFiles = fs.readdirSync(rnDir).sort();
-    const rnGroup = await js(`!![...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '母上攻略')`);
-    const rnPos = await js(`store.get('pos.' + ${JSON.stringify(dmUrl(path.join(rnDir, '母上攻略2.mp4')))}, 0)`);
+    const rnGroup = await js(`!![...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '西游记')`);
+    const rnPos = await js(`store.get('pos.' + ${JSON.stringify(dmUrl(path.join(rnDir, '西游记2.mp4')))}, 0)`);
     await shot('pl-rename-group.png');
-    check(JSON.stringify(rnFiles) === JSON.stringify(['母上攻略1.mp4', '母上攻略2.mp4']) && rnGroup, `整组改名：《母上攻略》1、2 → ${rnFiles.join('、')}，列表里的组也叫“母上攻略”了`);
+    check(JSON.stringify(rnFiles) === JSON.stringify(['西游记1.mp4', '西游记2.mp4']) && rnGroup, `整组改名：《西游记》1、2 → ${rnFiles.join('、')}，列表里的组也叫“西游记”了`);
     check(rnPos === 7, `改名后看到哪里跟着走（第 2 集还是从 ${rnPos} 秒接着看）`);
 
     // 导出书签：存成 Chrome 格式的书签文件，清空后再导入回来，一个不少

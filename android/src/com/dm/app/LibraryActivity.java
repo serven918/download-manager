@@ -386,7 +386,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         });
     }
 
-    /** 整组改名：“《母上攻略》”改成“母上攻略”，组里的“《母上攻略》1、2…”都变成“母上攻略1、2…” */
+    /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记1、2…” */
     private void askRenameGroup(String key, List<Item> members) {
         nameDialog("整组改名（" + members.size() + " 个）", key, "", (n) -> {
             int ok = 0;
