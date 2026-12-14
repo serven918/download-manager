@@ -30,8 +30,8 @@ public class MediaProbeTest {
 
         // 网页里拿不到正在播放的时长：不标“正在播放”，按时长从长到短
         List<MediaProbe.Item> out2 = MediaProbe.arrange(found, infos, 0);
-        check(!out2.get(0).playing && out2.get(0).url.equals(master), "拿不到播放时长：不乱标，广告排后面");
-        // 好几集：按集数正序（第1、2、3、10集），短广告放最后，不按时长从长到短
+        check(!out2.get(0).playing && !out2.get(1).playing, "拿不到播放时长：不乱标“正在播放”");
+        // 好几集：按集数正序（第1、2、3、10集），广告不挪位置，不按时长从长到短
         Map<String, MediaProbe.Info> in3 = new HashMap<>();
         String[] eps = {"https://v.test/%E7%AC%AC3%E9%9B%86.mp4", "https://v.test/ad.mp4", "https://v.test/%E7%AC%AC10%E9%9B%86.mp4", "https://v.test/%E7%AC%AC1%E9%9B%86.mp4", "https://v.test/%E7%AC%AC2%E9%9B%86.mp4"};
         double[] dur = {1500, 20, 1800, 1200, 1600};
@@ -40,7 +40,7 @@ public class MediaProbeTest {
         List<MediaProbe.Item> o3 = MediaProbe.arrange(f3, in3, 0);
         StringBuilder sb = new StringBuilder();
         for (MediaProbe.Item it : o3) sb.append(it.url.substring(it.url.lastIndexOf('/') + 1)).append(' ');
-        check(o3.get(0).url.equals(eps[3]) && o3.get(1).url.equals(eps[4]) && o3.get(2).url.equals(eps[0]) && o3.get(3).url.equals(eps[2]) && o3.get(4).url.equals(eps[1]), "按集数正序，广告最后：" + sb);
+        check(o3.get(0).url.equals(eps[3]) && o3.get(1).url.equals(eps[1]) && o3.get(2).url.equals(eps[4]) && o3.get(3).url.equals(eps[0]) && o3.get(4).url.equals(eps[2]), "按集数正序（广告按检测到的位置）：" + sb);
         // 认不出集数的：保持网页里出现的先后顺序
         Map<String, MediaProbe.Info> in4 = new HashMap<>();
         String[] ids = {"https://v.test/a8f3k.m3u8", "https://v.test/zz01q.m3u8", "https://v.test/b77x.m3u8"};

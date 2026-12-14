@@ -115,7 +115,7 @@ public final class MediaProbe {
 
     /**
      * 排好顺序：同一个视频的“某个画质”如果总列表也在，就只留总列表；
-     * 时长和网页上正在播放的视频对得上（差 3 秒以内）的排第一；然后按集数正序（第1集、第2集…），短于 1 分钟的（可能是广告）放最后。
+     * 时长和网页上正在播放的视频对得上（差 3 秒以内）的排第一；然后按集数正序（第1集、第2集…），认不出集数的按检测到的先后。
      */
     public static List<Item> arrange(List<String[]> found, Map<String, Info> infos, double playingSeconds) {
         Set<String> inMaster = new HashSet<>();
@@ -133,23 +133,19 @@ public final class MediaProbe {
             it.playing = playingSeconds > 0 && it.info != null && it.info.duration > 0 && Math.abs(it.info.duration - playingSeconds) <= 3;
             out.add(it);
         }
-        // 正在播放的排第一；很短的（可能是广告）放最后；其余按集数从小到大，认不出集数的保持网页里出现的先后（正序）
-        Collections.sort(out, (x, y) -> {
-            if (x.playing != y.playing) return x.playing ? -1 : 1;
-            boolean ax = isShort(x), ay = isShort(y);
-            if (ax != ay) return ax ? 1 : -1;
-            long ex = episode(x.url), ey = episode(y.url);
-            if (ex >= 0 && ey >= 0 && ex != ey) return Long.compare(ex, ey);
-            return 0;
-        });
+        // 正在播放的排第一；其余按集数从小到大，认不出集数的留在检测到的位置不动（正序）
+        Collections.sort(out, (x, y) -> x.playing == y.playing ? 0 : x.playing ? -1 : 1);
+        List<Integer> slots = new ArrayList<>();
+        List<Item> numbered = new ArrayList<>();
+        for (int i = 0; i < out.size(); i++) if (!out.get(i).playing && episode(out.get(i).url) >= 0) { slots.add(i); numbered.add(out.get(i)); }
+        Collections.sort(numbered, (x, y) -> Long.compare(episode(x.url), episode(y.url)));
+        for (int k = 0; k < slots.size(); k++) out.set(slots.get(k), numbered.get(k));
         // 只有一个“正在播放”才标（好几个都对得上就说明分不出来，不标）
         int n = 0;
         for (Item it : out) if (it.playing) n++;
         if (n > 1) for (Item it : out) it.playing = false;
         return out;
     }
-
-    static boolean isShort(Item it) { return it.info != null && it.info.ok && it.info.duration > 0 && it.info.duration < 60; }
 
     private static final java.util.regex.Pattern EP = java.util.regex.Pattern.compile(
             "(?:第\\s*(\\d{1,4})\\s*[集话話期回])|(?:(?:^|[^a-z0-9])(?:ep|e)\\s*(\\d{1,4})(?![0-9]))|(?:^(\\d{1,4})(?:\\.[a-z0-9]{2,5})?$)",
