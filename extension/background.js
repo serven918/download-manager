@@ -377,15 +377,25 @@ async function downloadMedia(tabId, item, variantUrl, givenTitle) {
 }
 
 // ---------- 右键菜单 ----------
+// 安装、浏览器启动、语言加载好时都会建菜单，几次可能同时发生：排队一次一次地建，
+// 不然两次 removeAll 之后都去 create，同名菜单会报 “Cannot create item with duplicate id”
+let menuQueue = Promise.resolve();
 function createMenus() {
   const T = (s) => menuT(s);
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'idw-link', title: T('使用 DM 下载'), contexts: ['link'] });
-    chrome.contextMenus.create({ id: 'idw-media', title: T('使用 DM 下载此视频 / 音频'), contexts: ['video', 'audio'] });
-    chrome.contextMenus.create({ id: 'idw-image', title: T('使用 DM 下载图片'), contexts: ['image'] });
-    chrome.contextMenus.create({ id: 'idw-selection', title: T('使用 DM 下载选中区域的所有链接'), contexts: ['selection'] });
-    chrome.contextMenus.create({ id: 'idw-all', title: T('使用 DM 下载本页所有文件链接'), contexts: ['page', 'frame'] });
-  });
+  const ignore = () => void chrome.runtime.lastError; // 读一下 lastError，扩展“错误”页就不会记 Unchecked runtime.lastError
+  menuQueue = menuQueue.then(() => new Promise((done) => {
+    chrome.contextMenus.removeAll(() => {
+      ignore();
+      const items = [
+        { id: 'idw-link', title: T('使用 DM 下载'), contexts: ['link'] },
+        { id: 'idw-media', title: T('使用 DM 下载此视频 / 音频'), contexts: ['video', 'audio'] },
+        { id: 'idw-image', title: T('使用 DM 下载图片'), contexts: ['image'] },
+        { id: 'idw-selection', title: T('使用 DM 下载选中区域的所有链接'), contexts: ['selection'] },
+        { id: 'idw-all', title: T('使用 DM 下载本页所有文件链接'), contexts: ['page', 'frame'] },
+      ];
+      items.forEach((m, i) => chrome.contextMenus.create(m, () => { ignore(); if (i === items.length - 1) done(); }));
+    });
+  })).catch(() => {});
 }
 chrome.runtime.onInstalled.addListener(createMenus);
 // 右键菜单的语言：跟着 DM 的语言

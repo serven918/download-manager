@@ -234,8 +234,15 @@ public final class BrowserActivity extends Activity {
         nav.addView(videoBtn, Ui.lp(0, Ui.dp(this, 46), 1.3f));
         nav.addView(menu, Ui.lp(0, Ui.dp(this, 46), 1));
         page.addView(Ui.divider(this));
-        page.addView(nav);
-        page.addView(Ui.sectionBar(this, 1)); // 下载 / 浏览器 / 播放器
+        // 工具栏和“下载 / 浏览器 / 播放器”放在同一块背景上，颜色和下载主页底部一样，一直延伸到系统导航栏后面
+        LinearLayout bottom = Ui.col(this);
+        if (Ui.soft) {
+            nav.setBackgroundColor(Color.TRANSPARENT);
+            bottom.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFDCE5E3, 0xFFD3DFDC}));
+        }
+        bottom.addView(nav);
+        bottom.addView(Ui.sectionBar(this, 1)); // 下载 / 浏览器 / 播放器
+        page.addView(bottom);
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
         buildSwitcher(root);
