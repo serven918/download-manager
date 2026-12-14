@@ -39,6 +39,7 @@ svg { width: 20px; height: 20px; fill: currentColor; }
 .tb-about:hover { background: var(--tab-hover); }
 .tb-about.tb-help { margin-right: 2px; }
 .tb-help { margin-right: 2px; } /* 帮助在关于左边：只有关于需要给系统按钮留位置 */
+#tbApps { margin-right: 2px; } /* 我的软件在帮助左边，不用给系统按钮留位置 */
 .tb-about svg { width: 17px; height: 17px; fill: currentColor; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -160,7 +161,7 @@ webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 #welcome .logo { width: 104px; height: 104px; filter: drop-shadow(0 14px 40px rgba(124, 92, 255, .55)); }
 #welcome h1 { margin: 14px 0 6px; font-size: 30px; font-weight: 600; letter-spacing: .5px; }
 #welcome .muted { color: #a3a3b5; }
-.about-card { text-align: center; max-height: calc(100vh - 40px); overflow-y: auto; }
+.about-card { position: relative; text-align: center; max-height: calc(100vh - 40px); overflow-y: auto; }
 .about-card .logo { width: 72px; height: 72px; }
 .about-card h3 { margin: 10px 0 4px; font-size: 20px; }
 .about-card .ver-pill { display: inline-block; margin: 8px 0 4px; padding: 3px 12px; border-radius: 12px; background: rgba(124, 92, 255, .12); color: #5b3fd6; font-size: 12px; font-weight: 600; }
@@ -411,3 +412,12 @@ body.theme-soft .switch input:checked + i { background: #2f3a3d; }
 .helppage table.keys { border-collapse: collapse; width: 100%; }
 .helppage table.keys td { padding: 5px 8px; border-bottom: 1px solid rgba(0, 0, 0, .06); }
 .helppage table.keys td:first-child { width: 170px; font-weight: 600; white-space: nowrap; }
+
+/* 关于：右上角 ✕ 关闭；开发者写在版本号后面 */
+.about-card .x-close { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }
+.about-card .x-close:hover { background: rgba(0, 0, 0, .07); color: var(--text); }
+.about-card .ver-line { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 4px; }
+.about-card .ver-line .ver-pill { margin: 0; }
+.about-card .ver-line .dev { color: var(--muted); font-size: 12px; }
+.apps-card h3 { margin-top: 4px; }
+.apps-card .about-apps { margin-top: 14px; }

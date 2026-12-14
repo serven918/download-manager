@@ -20,7 +20,7 @@ async function openBrowser(id) {
   const r = await api.extOpenBrowser(id);
   if (r.ok) {
     opened = r;
-    $('s1text').textContent = `已在 ${r.name} 里打开扩展页面。`;
+    $('s1text').textContent = `已在 ${r.name} 的新窗口里打开扩展页面。地址也已经复制好了：如果打开的不是扩展页面，点浏览器地址栏，按 Ctrl+V 粘贴再按回车。`;
     $('pageAddr').textContent = r.page.replace(/\/$/, '');
   } else {
     $('s1text').textContent = r.error + '。请先安装 Chrome 或 Edge 浏览器。';

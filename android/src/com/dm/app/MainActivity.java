@@ -72,6 +72,13 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         subtitle = Ui.text(this, "Download Manager", 12, 0xCCFFFFFF, false);
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
+        // 我的软件：介绍 DM 安卓版、电脑版、DM-player，点了打开下载页
+        ImageButton apps = new ImageButton(this);
+        apps.setImageResource(R.drawable.ic_apps);
+        apps.setBackground(null);
+        apps.setContentDescription("我的软件");
+        apps.setOnClickListener(v -> showApps());
+        bar.addView(apps, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 48)));
         ImageButton about = new ImageButton(this);
         about.setImageResource(R.drawable.ic_info);
         about.setBackground(null);
@@ -165,6 +172,31 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, Ui.soft ? 104 : 76)); // 清新风格的导航栏更高，“＋”放在它上面，不压住
         root.addView(fab, flp);
         setContentView(root);
+    }
+
+    /** 我的软件：三款软件的介绍，点“下载”打开下载页（GitHub 上放安装包的页面，里面总是最新版） */
+    private void showApps() {
+        String[][] apps = {
+                {"DM 安卓版（就是这个）", "手机上的下载器 + 浏览器 + 播放器：网页视频下载、广告拦截、隐藏视频"},
+                {"Download Manager（DM）电脑版", "多线程下载器：网页视频一键下载、断点续传、m3u8 视频流、桌面悬浮窗、浏览器扩展"},
+                {"DM-player 播放器（电脑）", "视频播放器 + 浏览器：常见格式都能放，网页视频直接播放、交给 DM 下载，可以隐藏视频"},
+        };
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 4));
+        box.addView(Ui.text(this, "都是 serven918 开发的，免费无广告，下载页里总是最新版。", 13, Ui.MUTED, false));
+        for (String[] a : apps) {
+            LinearLayout r = Ui.col(this);
+            r.setPadding(0, Ui.dp(this, 12), 0, 0);
+            r.addView(Ui.text(this, a[0], 15, Ui.TEXT, true));
+            r.addView(Ui.text(this, a[1], 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 0, 3, 0, 0));
+            box.addView(r);
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("我的软件").setView(box)
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("打开下载页", (d, w) -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/serven918/download-manager/tree/main/release"))); }
+                    catch (Exception e) { android.widget.Toast.makeText(this, "没有找到浏览器", android.widget.Toast.LENGTH_SHORT).show(); }
+                }).show();
     }
 
     // ---------- 批量删除（多选） ----------

@@ -93,7 +93,8 @@ app.whenReady().then(async () => {
   await sleep(2500);
   const guide = BrowserWindow.getAllWindows().find((w) => w.getTitle() === '安装 DM 浏览器扩展');
   const args = fs.existsSync(chromeLog) ? fs.readFileSync(chromeLog, 'utf8') : '';
-  check(!!guide && /chrome:\/\/extensions/.test(args), `安装向导自动打开 Chrome 扩展页面（Chrome 收到参数：${args.trim()}）`);
+  const clip = require('electron').clipboard.readText();
+  check(!!guide && /--new-window/.test(args) && /chrome:\/\/extensions/.test(args) && /^chrome:\/\/extensions$/.test(clip), `安装向导自动打开 Chrome 扩展页面：用新窗口打开（Chrome 收到参数：${args.trim()}），地址也复制好了（${clip}）`);
   await shot(guide, 'f-guide.png');
   // 扩展报到
   await new Promise((resolve) => http.get({ host: '127.0.0.1', port: 6801, path: '/ping?v=1.3.0', headers: { Origin: 'chrome-extension://abc', 'User-Agent': 'Chrome' } }, (r) => { r.resume(); r.on('end', resolve); }));
@@ -311,19 +312,11 @@ app.whenReady().then(async () => {
   check(lt && lt.h.join('、') === '用户协议、隐私政策、侵权投诉指引、客服中心' && lt.hash === '#privacy' && !lt.ver, '点“隐私政策”打开说明页并跳到对应章节，版本号已填好');
   if (lw) { await shot(lw, 'ui-legal.png'); lw.close(); }
   await js(`document.getElementById('aboutDialog').close()`);
-  // 设置 → 帮助
+  // 设置里不再有“帮助”（帮助在标题栏“关于”前面）
   await js(`document.getElementById('btnSettings').click()`);
   await sleep(300);
-  await js(`document.querySelector('#settingsDialog .tab[data-tab=help]').click()`);
-  await sleep(300);
-  const hp = await js(`[...document.querySelectorAll('[data-help]')].map((b) => b.textContent.replace('›', '').trim())`);
-  check(hp.length === 7 && hp[0] === '使用说明（全部）', `设置里有“帮助”：${hp.join('、')}`);
-  await shot(win, 'ui-settings-help.png');
-  await js(`document.querySelector('[data-help=keys]').click()`);
-  await sleep(1500);
-  const hw = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('help.html'));
-  check(!!hw, '点“快捷键”打开使用说明');
-  if (hw) hw.close();
+  const tabsNow = await js(`[...document.querySelectorAll('#settingsDialog .tab')].map((b) => b.textContent.trim())`);
+  check(!tabsNow.includes('帮助') && !(await js(`!!document.querySelector('[data-help]')`)), `设置里不再有“帮助”（现在的分页：${tabsNow.join('、')}）`);
   await js(`document.getElementById('settingsDialog').close()`);
 
   // 4c1e. 关于 DM → 检查更新（从 GitHub 读取）
@@ -565,9 +558,23 @@ app.whenReady().then(async () => {
   const helpWin = BrowserWindow.getAllWindows().find((w) => /使用说明/.test(w.getTitle()));
   check(hlp.inTitle && hlp.before && hlp.text === '帮助' && !!helpWin, `标题栏“帮助”在“关于”前面，点了打开“${helpWin && helpWin.getTitle()}”`);
   if (helpWin && BrowserWindow.getAllWindows().length > wins0) helpWin.close();
-  // 关于 → 我的软件
-  const apps = await js(`[...document.querySelectorAll('#aboutDialog .app-card b')].map(x => x.textContent)`);
-  check(apps.length === 3 && apps.some((x) => /DM-player/.test(x)) && apps.some((x) => /安卓/.test(x)) && await js(`document.querySelectorAll('#aboutDialog [data-dl]').length`) === 3, `关于 → 我的软件：${apps.join('、')}，每个都有“下载”`);
+  // 标题栏“我的软件”在“帮助”前面；关于：开发者在版本号后面，右上角 ✕ 关闭
+  const tbOrder = await js(`(() => { const a = document.getElementById('btnApps'), h = document.getElementById('btnHelp'); return a.getBoundingClientRect().right <= h.getBoundingClientRect().left + 1; })()`);
+  await js(`document.getElementById('btnApps').click()`);
+  await sleep(300);
+  const apps = await js(`({ open: document.getElementById('appsDialog').open, names: [...document.querySelectorAll('#appsDialog .app-card b')].map(x => x.textContent), dl: document.querySelectorAll('#appsDialog [data-dl]').length })`);
+  await shot(win, 'm-apps.png');
+  await js(`document.querySelector('#appsDialog .x-close').click()`);
+  await sleep(200);
+  const appsClosed = !(await js(`document.getElementById('appsDialog').open`));
+  check(tbOrder && apps.open && apps.names.length === 3 && apps.dl === 3 && appsClosed, `标题栏“我的软件”在“帮助”前面：${apps.names.join('、')}，每个都有“下载”，右上角 ✕ 关闭`);
+  await js(`document.getElementById('btnAbout').click()`);
+  await sleep(300);
+  const abDev = await js(`({ dev: document.querySelector('#aboutDialog .ver-line .dev')?.textContent, x: !!document.querySelector('#aboutDialog .x-close'), bottomClose: [...document.querySelectorAll('#aboutDialog .actions button')].some(b => b.textContent === '关闭'), devRow: [...document.querySelectorAll('#aboutDialog .about-row .grow')].some(g => g.firstChild && g.firstChild.textContent.trim() === '开发者'), apps: document.querySelectorAll('#aboutDialog .app-card').length })`);
+  await shot(win, 'm-about2.png');
+  await js(`document.querySelector('#aboutDialog .x-close').click()`);
+  await sleep(200);
+  check(abDev.dev === '开发者 serven918' && abDev.x && !abDev.bottomClose && !abDev.devRow && abDev.apps === 0 && !(await js(`document.getElementById('aboutDialog').open`)), `关于：“${abDev.dev}”写在版本号后面，右上角 ✕ 关闭（“我的软件”已挪到标题栏）`);
   // 下载好的视频、音频交给 DM-player 播放列表
   const fdm = path.join(process.env.DM_PLAYER_DATA, 'from-dm.json');
   const fdmList = fs.existsSync(fdm) ? JSON.parse(fs.readFileSync(fdm, 'utf8')) : [];

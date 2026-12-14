@@ -337,9 +337,17 @@ async function findBrowsers() {
 async function openBrowserExtensions(id) {
   const all = await findBrowsers();
   const b = all.find((x) => x.id === id) || all[0];
-  if (!b) return { ok: false, error: '没有找到 Chrome 或 Edge' };
-  spawn(b.path, [b.page], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
-  return { ok: true, name: b.name, page: b.page };
+  if (!b) { log.w('打开浏览器扩展页面：没有找到 Chrome 或 Edge'); return { ok: false, error: '没有找到 Chrome 或 Edge' }; }
+  // 浏览器已经开着时，常常不理会从外面传进来的 chrome:// 地址：用新窗口打开，同时把地址复制好，没打开就粘贴进地址栏
+  clipboard.writeText(b.page.replace(/\/$/, ''));
+  try {
+    spawn(b.path, ['--new-window', b.page], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+    log.w(`打开浏览器扩展页面：${b.name}（${b.path}）${b.page}`);
+  } catch (e) {
+    log.w('打开浏览器扩展页面失败', b.path, e.message);
+    return { ok: false, error: `打不开 ${b.name}：${e.message}` };
+  }
+  return { ok: true, name: b.name, page: b.page, copied: true };
 }
 
 function showExtensionFolder() {

@@ -298,26 +298,18 @@ async function showAbout() {
   if (!box) { box = document.createElement('div'); box.id = 'updBox'; document.body.appendChild(box); }
   const v = await window.dmp.version();
   box.innerHTML = `<div class="upd-card about-card"><img class="logo" src="assets/icon.png" alt="">
-    <h3>DM-player</h3><div class="ver-pill">v${esc(v)}</div>
+    <button class="x-close" data-a="close" title="关闭">✕</button>
+    <h3>DM-player</h3><div class="ver-line"><span class="ver-pill">v${esc(v)}</span><span class="dev">开发者 serven918</span></div>
     <p class="intro">视频播放器 + 浏览器。DM（Download Manager）的姊妹软件，<br>网页里的视频可以直接播放、交给 DM 多线程下载。</p>
     <button class="share-big" data-a="share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span><b>分享 DM-player 给朋友</b><small>复制介绍和下载地址，粘贴到微信、QQ 发出去</small></span></button>
     <div class="about-rows">
       <div class="about-row"><div class="grow">检查更新<span class="sub updmsg">打开软件时会自动检查，也可以立即检查</span></div><button class="btn primary" data-a="update">检查更新</button></div>
       <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
-      <div class="about-row"><div class="grow">开发者<span class="sub">serven918</span></div></div>
     </div>
-    <h4 class="apps-title">我的软件</h4>
-    <div class="about-apps">
-      <div class="app-card"><img src="assets/icon.png" alt=""><div class="grow"><b>DM-player 播放器</b><small>视频播放器 + 浏览器：常见格式都能放，网页视频直接播放、交给 DM 下载，可以隐藏视频</small></div><button class="btn" data-dl="player">下载</button></div>
-      <div class="app-card"><span class="app-ico dm">↓</span><div class="grow"><b>Download Manager（DM）电脑版</b><small>多线程下载器：网页视频一键下载、断点续传、m3u8 视频流、桌面悬浮窗、浏览器扩展</small></div><button class="btn" data-dl="dm">下载</button></div>
-      <div class="app-card"><span class="app-ico android">A</span><div class="grow"><b>DM 安卓版</b><small>手机上的下载器 + 浏览器 + 播放器：网页视频下载、广告拦截、隐藏视频</small></div><button class="btn" data-dl="android">下载</button></div>
-    </div>
-    <div class="actions"><button class="btn" data-a="close">关闭</button></div></div>`;
+    </div>`;
   box.hidden = false;
   box.onclick = (e) => { if (e.target === box) box.hidden = true; };
   $('[data-a=close]', box).onclick = () => { box.hidden = true; };
-  // 我的软件：在 DM-player 的浏览器里打开下载页（GitHub 上放安装包的页面，里面总是最新版）
-  box.querySelectorAll('[data-dl]').forEach((b) => { b.onclick = () => { box.hidden = true; makeTab('https://github.com/serven918/download-manager/tree/main/release'); }; });
   $('[data-a=share]', box).onclick = async () => {
     const text = 'DM-player：视频播放器 + 浏览器，网页里的视频可以直接播放，也能交给 DM 多线程下载。\n'
       + 'DM-player、电脑版 DM、安卓版都可以在这里下载：\nhttps://github.com/serven918/download-manager/tree/main/release';
@@ -337,6 +329,23 @@ async function showAbout() {
     showUpdate(r, false);
   };
 }
+/** 我的软件（标题栏“帮助”前面）：介绍三款软件，点“下载”在 DM-player 的浏览器里打开下载页 */
+function showApps() {
+  let box = $('#updBox');
+  if (!box) { box = document.createElement('div'); box.id = 'updBox'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="upd-card about-card apps-card"><button class="x-close" data-a="close" title="关闭">✕</button>
+    <h3>我的软件</h3><p class="intro">都是 serven918 开发的，免费无广告，下载页里总是最新版。</p>
+    <div class="about-apps">
+      <div class="app-card"><img src="assets/icon.png" alt=""><div class="grow"><b>DM-player 播放器</b><small>视频播放器 + 浏览器：常见格式都能放，网页视频直接播放、交给 DM 下载，可以隐藏视频</small></div><button class="btn" data-dl="player">下载</button></div>
+      <div class="app-card"><span class="app-ico dm">↓</span><div class="grow"><b>Download Manager（DM）电脑版</b><small>多线程下载器：网页视频一键下载、断点续传、m3u8 视频流、桌面悬浮窗、浏览器扩展</small></div><button class="btn" data-dl="dm">下载</button></div>
+      <div class="app-card"><span class="app-ico android">A</span><div class="grow"><b>DM 安卓版</b><small>手机上的下载器 + 浏览器 + 播放器：网页视频下载、广告拦截、隐藏视频</small></div><button class="btn" data-dl="android">下载</button></div>
+    </div></div>`;
+  box.hidden = false;
+  box.onclick = (e) => { if (e.target === box) box.hidden = true; };
+  $('[data-a=close]', box).onclick = () => { box.hidden = true; };
+  box.querySelectorAll('[data-dl]').forEach((b) => { b.onclick = () => { box.hidden = true; makeTab('https://github.com/serven918/download-manager/tree/main/release'); }; });
+}
+$('#tbApps').onclick = () => showApps();
 $('#tbAbout').onclick = () => showAbout();
 $('#tbHelp').onclick = () => openSpecial(HELP); // 使用说明
 
@@ -350,7 +359,7 @@ window.dmp.onUpdateProgress((p) => {
 });
 // 打开软件时发现新版本：提醒并更新（和 DM 一样，需要先更新才能继续用）
 window.dmp.onUpdateAvailable((r) => showUpdate(r, true));
-window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, showAbout, downloadAll, downloadMedia, openDM, mediaInfo, get updInfo() { return updInfo; } };
+window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, showAbout, showApps, downloadAll, downloadMedia, openDM, mediaInfo, get updInfo() { return updInfo; } };
 void NTP;
 
 // ================= 扩展程序 =================

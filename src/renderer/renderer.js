@@ -362,6 +362,7 @@ $('#btnClear').onclick = () => (inTrash() ? askEmptyTrash() : askClearCompleted(
 $('#btnSettings').onclick = openSettings;
 $('#btnAbout').onclick = () => $('#aboutDialog').showModal(); // 主界面上的“关于 DM”
 $('#btnHelp').onclick = () => api.help();
+$('#btnApps').onclick = () => $('#appsDialog').showModal(); // 标题栏“我的软件”
 // 关于 → 我的软件：打开下载页（GitHub 上放安装包的页面，里面总是最新版）
 document.querySelectorAll('[data-dl]').forEach((b) => { b.onclick = () => { api.openUpdatePage('https://github.com/serven918/download-manager/tree/main/release'); toast('已在浏览器里打开下载页'); }; }); // 标题栏“帮助”：打开使用说明
 document.querySelectorAll('[data-help]').forEach((b) => { b.onclick = () => api.help(b.dataset.help || undefined); }); // 设置 → 帮助

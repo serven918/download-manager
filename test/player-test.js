@@ -456,8 +456,8 @@ app.whenReady().then(async () => {
     await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[1].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); })()`);
     await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))`);
     await sleep(300);
-    // 按 Delete 也弹出删除对话框（和安卓一样）：不勾“同时删除电脑里的文件”，点“删除”
-    await js(`document.getElementById('mDelFiles').checked = false; document.getElementById('mOk').click()`);
+    // 按 Delete 也弹出删除对话框：点“只从列表删除”
+    await js(`document.querySelector('#modal [data-choose=list]').click()`);
     await sleep(300);
     const after = await js(`document.querySelectorAll('#plItems .pli').length`);
     check(after === before - 2, `Shift 连选 2 个后按 Delete：从列表移除（${before} 个 → ${after} 个）`);
@@ -534,16 +534,13 @@ app.whenReady().then(async () => {
     await sleep(200);
     await js(`document.getElementById('plSelRemove').click()`);
     await sleep(300);
-    const hz_delDlg = await js(`({ title: document.getElementById('mTitle').textContent, ck: document.querySelector('#mBody label.m-check')?.textContent.trim(), note: document.getElementById('mDelNote').textContent, btns: [...document.querySelectorAll('#modal .actions button')].map(b => b.textContent) })`);
-    await js(`(() => { const c = document.getElementById('mDelFiles'); c.checked = true; c.dispatchEvent(new Event('change')); })()`);
-    const hz_noteOn = await js(`document.getElementById('mDelNote').textContent`);
-    await js(`(() => { const c = document.getElementById('mDelFiles'); c.checked = false; c.dispatchEvent(new Event('change')); })()`);
+    const hz_delDlg = await js(`({ title: document.getElementById('mTitle').textContent, btns: [...document.querySelectorAll('#modal .actions button')].map(b => b.textContent) })`);
     await shot('p-delete-choose.png');
-    await js(`document.getElementById('mOk').click()`);
+    await js(`document.querySelector('#modal [data-choose=list]').click()`);
     await sleep(400);
     const hz_gone = await js(`![...document.querySelectorAll('#plItems .pli .m div')].some(x => x.textContent === '普通歌曲.mp3')`);
-    check(hz_delDlg.title === '删除“普通歌曲.mp3”' && /同时删除电脑里的文件/.test(hz_delDlg.ck) && /文件还在/.test(hz_delDlg.note) && /回收站/.test(hz_noteOn) && JSON.stringify(hz_delDlg.btns) === JSON.stringify(['取消', '删除']) && hz_gone && fs.existsSync(path.join(hz_hd, '普通歌曲.mp3')),
-      `点“删除”（和安卓一样）：“${hz_delDlg.title}”，下面勾选框“同时删除电脑里的文件”，勾上 / 不勾说明跟着变；不勾点“删除”：列表里没了，文件还在`);
+    check(hz_delDlg.title === '删除 1 个' && JSON.stringify(hz_delDlg.btns) === JSON.stringify(['取消', '只从列表删除', '连文件一起删除（1 个）']) && hz_gone && fs.existsSync(path.join(hz_hd, '普通歌曲.mp3')),
+      `点“删除”：“${hz_delDlg.title}”，按钮“${hz_delDlg.btns.join(' / ')}”；选只从列表删除后列表里没了，文件还在`);
 
     // 18c. 卸载前放回：再隐藏一个，然后用卸载时的“全部放回”
     await js(`document.querySelector('#plTabs [data-v=video]').click()`);
@@ -695,6 +692,16 @@ app.whenReady().then(async () => {
     await sleep(300);
     check((await js('bookmarks().length')) === bmAfter.length, '再导入一次：已经有的书签不重复');
 
+    // 标题栏“我的软件”在“帮助”前面：介绍三款软件
+    const hz_tb = await js(`(() => { const a = document.getElementById('tbApps'), h = document.getElementById('tbHelp'); return { before: a.getBoundingClientRect().right <= h.getBoundingClientRect().left + 1, text: a.textContent.trim() }; })()`);
+    await js(`document.getElementById('tbApps').click()`);
+    await sleep(400);
+    const hz_apps = await js(`({ title: document.querySelector('#updBox h3')?.textContent, apps: [...document.querySelectorAll('#updBox .app-card b')].map(x => x.textContent), dl: document.querySelectorAll('#updBox [data-dl]').length })`);
+    await shot('p-apps.png');
+    await js(`document.querySelector('#updBox .x-close').click()`);
+    await sleep(200);
+    const hz_appsClosed = await js(`document.getElementById('updBox').hidden`);
+    check(hz_tb.before && hz_tb.text === '我的软件' && hz_apps.title === '我的软件' && hz_apps.apps.length === 3 && hz_apps.dl === 3 && hz_appsClosed, `标题栏“我的软件”在“帮助”前面：${hz_apps.apps.join('、')}，每个都有“下载”，右上角 ✕ 关闭`);
     // 标题栏“帮助”在“关于”前面：打开使用说明
     const hz_help = await js(`(() => { const h = document.querySelectorAll('#tbHelp'), a = document.getElementById('tbAbout'); return { n: h.length, before: h[0] && h[0].getBoundingClientRect().right <= a.getBoundingClientRect().left + 1 }; })()`);
     await js(`document.getElementById('tbHelp').click()`);
@@ -717,9 +724,9 @@ app.whenReady().then(async () => {
     await sleep(400);
     const shareP = require('electron').clipboard.readText();
     check(/DM-player/.test(shareP) && /github\.com\/serven918\/download-manager\/tree\/main\/release/.test(shareP), `关于 → 分享软件：复制了介绍和下载地址`);
-    // 关于 → 我的软件：三款软件，点“下载”打开下载页
-    const hz_apps = await js(`[...document.querySelectorAll('#updBox .app-card b')].map(x => x.textContent)`);
-    check(hz_apps.length === 3 && hz_apps.some((x) => /DM-player/.test(x)) && hz_apps.some((x) => /电脑版/.test(x)) && hz_apps.some((x) => /安卓/.test(x)), `关于 → 我的软件：${hz_apps.join('、')}`);
+    // 关于：开发者写在版本号后面，右上角 ✕ 关闭，下面没有“关闭”按钮和“开发者”一行
+    const hz_ab = await js(`({ dev: document.querySelector('#updBox .ver-line .dev')?.textContent, x: !!document.querySelector('#updBox .x-close'), bottomClose: [...document.querySelectorAll('#updBox .actions button')].some(b => b.textContent === '关闭'), devRow: [...document.querySelectorAll('#updBox .about-row .grow')].some(g => g.firstChild && g.firstChild.textContent.trim() === '开发者') })`);
+    check(hz_ab.dev === '开发者 serven918' && hz_ab.x && !hz_ab.bottomClose && !hz_ab.devRow, `关于：“${hz_ab.dev}”写在版本号后面，右上角 ✕ 关闭`);
     // 分享：在“关于”最显眼的位置（简介下面的大按钮）；点了提示显示在最上面，不被“关于”挡住
     const shareTop = await js(`(() => { const b = document.querySelector('#updBox .share-big'), rows = document.querySelector('#updBox .about-rows'); return !!b && b.getBoundingClientRect().bottom <= rows.getBoundingClientRect().top + 1; })()`);
     await js(`document.querySelector('#updBox [data-a=share]').click()`);

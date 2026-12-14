@@ -714,36 +714,15 @@ const player = (() => {
       toast(`已删除 ${items.length} 个（${n} 个文件移到了回收站，在回收站里可以找回）`);
     } else toast(`已从列表删除 ${items.length} 个（文件还在）`);
   }
-  /**
-   * 点“删除”（和安卓播放器一样）：一个对话框，下面一个勾选框“同时删除电脑里的文件”，记住上次的选择；
-   * 勾上 → 文件移到回收站；不勾 → 只从列表删除，文件还在
-   */
-  function askDelete(urls) {
+  /** 点“删除”：问“只从列表删除”（文件还在）还是“连文件一起删除”（移到回收站） */
+  async function askDelete(urls) {
     if (!urls.length) return;
     if (view !== 'list') return removeMany(urls);
     const items = list.filter((x) => urls.includes(x.url));
     const files = items.filter((x) => x.path).length;
-    return new Promise((resolve) => {
-      $('#mTitle').textContent = items.length === 1 ? `删除“${items[0].name}”` : `删除选中的 ${items.length} 个`;
-      const body = $('#mBody');
-      body.innerHTML = `<label class="m-check"><input type="checkbox" id="mDelFiles"${files && store.get('delFilesDefault', false) ? ' checked' : ''}${files ? '' : ' disabled'}> 同时删除电脑里的文件${files ? `（${files} 个，移到回收站）` : '（选中的都是网络视频，没有文件）'}</label><p class="m-text" id="mDelNote"></p>`;
-      const cb = $('#mDelFiles');
-      const upd = () => { $('#mDelNote').textContent = cb.checked ? '视频文件会移到电脑的回收站（在回收站里还能找回）。' : '只从列表里删除，文件还在电脑里。'; };
-      upd();
-      cb.onchange = upd;
-      $('#mOk').textContent = '删除';
-      $('#mOk').classList.add('danger');
-      $('#modal').hidden = false;
-      const done = (ok) => {
-        $('#modal').hidden = true;
-        $('#mOk').classList.remove('danger');
-        $('#mOk').onclick = $('#mCancel').onclick = null;
-        if (ok) { store.set('delFilesDefault', cb.checked); removeMany(urls, cb.checked, true); }
-        resolve(ok);
-      };
-      $('#mOk').onclick = () => done(true);
-      $('#mCancel').onclick = () => done(false);
-    });
+    const r = await choose(`删除 ${items.length} 个`, '“只从列表删除”文件还在；“连文件一起删除”会把文件移到电脑的回收站。',
+      [{ id: 'list', label: '只从列表删除' }].concat(files ? [{ id: 'file', label: `连文件一起删除（${files} 个）`, danger: true }] : []));
+    if (r) removeMany(urls, r.id === 'file', true);
   }
   /** 隐藏：文件挪进隐藏文件夹，电脑文件夹和其他播放器里都看不到 */
   async function hideMany(urls) {
