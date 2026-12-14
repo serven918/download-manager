@@ -147,7 +147,7 @@ async function downloadWithDM(t, s, i) {
 
 $('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => {
   const t = active;
-  const list = t && isWeb(t) ? [...t.sniffed].reverse() : [];
+  const list = t && isWeb(t) ? [...t.sniffed] : []; // 按检测到的先后排（和安卓一样）：先检测到的在上面
   box.innerHTML = `<div class="dd-head"><b>本页的视频和音频</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
     ${list.length > 1 ? '<button class="btn small" data-all="dm" title="一次全部交给 DM，按列表从上到下依次下载，文件名自动编号">全部交给 DM</button>' : ''}</div><div class="dd-list media"></div>
     <div class="dd-foot muted small">“DM 下载”交给 DM 多线程下载（DM 没开会自动打开）；“全部交给 DM”按列表顺序一次交过去，文件名自动编号</div>`;
@@ -157,7 +157,7 @@ $('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => {
     el.innerHTML = '<div class="dd-empty">这个网页还没有检测到视频或音频。<br>在网页里点播放后，这里会自动出现。</div>';
     return;
   }
-  list.slice(0, 30).forEach((s, i) => {
+  list.slice(0, 100).forEach((s, i) => {
     const m = mediaInfo(s);
     const r = document.createElement('div');
     r.className = 'dd-media';

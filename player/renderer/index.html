@@ -41,6 +41,11 @@
   <button class="ib" id="btnMenu" title="自定义及控制 DM-player"><svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button>
 </div>
 <div id="bookmarksBar"></div>
+<div id="bmDrop" hidden>
+  <div class="bmd-head"><span class="bmd-title">★ 书签</span><input id="bmdSearch" placeholder="搜索书签"><button class="ib small" id="bmdClose" title="关闭 (Esc)">✕</button></div>
+  <div id="bmdList"></div>
+  <div class="bmd-foot"><button id="bmdAdd">把当前网页加入书签</button><button id="bmdManage">管理书签</button></div>
+</div>
 <div id="findBar" hidden>
   <input id="findInput" placeholder="在网页中查找">
   <span id="findCount"></span>
@@ -142,7 +147,7 @@
 
 <script src="vendor/hls.min.js"></script>
 <script src="vendor/mpegts.js"></script>
-<script src="util.js"></script>
+<script src="util.js"></script><script src="series.js"></script>
 <script src="player.js"></script>
 <script src="browser.js"></script>
 <script src="help.js"></script>

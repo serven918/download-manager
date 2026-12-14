@@ -28,8 +28,8 @@ public final class AboutActivity extends Activity {
 
         // 和 DM-player 一样：第一组“关于 DM”，版本 + 检查更新
         LinearLayout card = section(box, "关于 DM");
-        TextView verText = Ui.text(this, "v" + BuildInfo.VERSION, 14, Ui.TEXT, false);
-        row(card, "版本", "Download Manager（DM）：多线程下载 + 浏览器 + 播放器。开发者 serven918", verText, 0, null).setBackground(null);
+        // 版本号跟在“版本”后面：版本 v1.33.0
+        row(card, Tr.t("版本") + " v" + BuildInfo.VERSION, "Download Manager（DM）：多线程下载 + 浏览器 + 播放器。开发者 serven918", null, 0, null).setBackground(null);
         TextView upState = Ui.text(this, "打开软件时会自动检查，也可以点右边立即检查", 12, Ui.MUTED, false);
         Button upBtn = Ui.button(this, "检查更新", true);
         upBtn.setOnClickListener(v -> Actions.checkUpdate(this, upState));

@@ -231,6 +231,9 @@ public final class Tr {
     }
 
     /** 翻译这棵树里所有文字；返回是否改了（改了就让这一帧重画） */
+    /** 给 TextView setTag(Tr.NO_TR)：它的文字（例如书签名字）不翻译 */
+    static final String NO_TR = "dm-no-tr";
+
     private static boolean walk(View v) {
         boolean changed = false;
         if (v instanceof TextView) {
@@ -240,7 +243,7 @@ public final class Tr {
                 String h = t(hint);
                 if (!h.contentEquals(hint)) { tv.setHint(h); changed = true; }
             }
-            if (!(v instanceof EditText)) {
+            if (!(v instanceof EditText) && !NO_TR.equals(v.getTag())) { // 书签名字这类用户自己的文字不翻译
                 CharSequence cur = tv.getText();
                 if (cur != null && seen.get(tv) != cur && cur.length() > 0 && HAN.matcher(cur).find()) {
                     String n = t(cur);

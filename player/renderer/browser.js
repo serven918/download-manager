@@ -346,7 +346,7 @@ async function syncBookmarks() {
   try { info = await window.dmp.bmSyncStart({ items: bookmarks(), meta: bmMeta() }); } catch (e) { toast('无法开始同步：' + (e.message || e)); return; }
   const waiting = choose('同步书签（和手机）', '', [{ id: 'ok', label: '完成', primary: true }]);
   const addr = info.ips.map((ip) => `${ip}:${info.port}`).join('  或  ') || '（没有找到这台电脑的 Wi-Fi 地址）';
-  $('#mBody').innerHTML = `<div class="bmsync"><p>手机和这台电脑连同一个 Wi-Fi，打开手机 DM 浏览器的“书签”，点“同步”，输入配对码：</p>`
+  $('#mBody').innerHTML = `<div class="bmsync"><p>手机和这台电脑连同一个 Wi-Fi，打开手机 DM 浏览器的“书签”，点“同步”就会自动连上，不用输入。手机找不到时再输入配对码：</p>`
     + `<div class="bm-code" data-no-tr>${info.code}</div>`
     + `<p class="m-text">手机找不到电脑时，在手机上填这个地址：<b data-no-tr>${esc(addr)}</b></p>`
     + `<p class="bm-status">等待手机连接…</p>`
@@ -399,7 +399,28 @@ function renderBookmarksBar() {
     btn.oncontextmenu = (e) => { e.preventDefault(); bookmarkMenu(x); };
     bar.appendChild(btn);
   }
+  fitBookmarksBar();
 }
+/** 书签栏放不下的不再挤成一两个字：藏起来，最右边显示 »，点开是书签下拉列表 */
+function fitBookmarksBar() {
+  const bar = $('#bookmarksBar');
+  const old = $('.bm-more', bar);
+  if (old) old.remove();
+  const btns = [...bar.querySelectorAll('button')];
+  if (!btns.length) return;
+  btns.forEach((b) => { b.hidden = false; });
+  const room = bar.clientWidth - 40;
+  let hiddenN = 0;
+  for (const b of btns) if (b.offsetLeft + b.offsetWidth > room) { b.hidden = true; hiddenN++; }
+  if (!hiddenN) return;
+  const more = document.createElement('button');
+  more.className = 'bm-more';
+  more.title = `还有 ${hiddenN} 个书签`;
+  more.textContent = '»';
+  more.onclick = openBmDrop;
+  bar.appendChild(more);
+}
+window.addEventListener('resize', () => { clearTimeout(fitBookmarksBar.t); fitBookmarksBar.t = setTimeout(fitBookmarksBar, 120); });
 async function bookmarkMenu(x) {
   const id = await window.dmp.popupMenu([
     { id: 'open', label: '打开' }, { id: 'tab', label: '在新标签页中打开' },
@@ -456,37 +477,86 @@ function renderHistory(el) {
   $('.btn', el).onclick = clearData;
   draw();
 }
+/** 书签首字圆标的颜色（按网站固定） */
+const BM_COLORS = ['#3d7efb', '#2f9e7e', '#e07a2e', '#8b5cf6', '#e5484d', '#0ea5b7', '#b7791f', '#64748b'];
+function bmHost(u) { try { return new URL(u).host.replace(/^www\./, ''); } catch (_) { return u; } }
+function bmAvatar(x) {
+  const host = bmHost(x.url);
+  const src = (x.title && x.title !== x.url ? x.title : host).trim();
+  let h = 0; for (const c of host) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return `<span class="bm-av" style="background:${BM_COLORS[Math.abs(h) % BM_COLORS.length]}">${esc((Array.from(src)[0] || '?').toUpperCase())}</span>`;
+}
+/**
+ * 书签管理：每行 图标、名字、网址，点整行打开（Ctrl 点在后台新标签页打开）；
+ * “批量删除”勾选后一起删；每行右边可以改名、删除。和安卓 DM 浏览器的书签窗口一样。
+ */
 function renderBookmarks(el) {
-  el.innerHTML = '<div class="listpage"><h2>书签</h2><div class="bar"><input placeholder="搜索书签"><button class="btn">添加书签…</button><button class="btn" data-a="import">导入书签…</button><button class="btn" data-a="sync" title="和手机上的 DM 浏览器同步书签（连同一个 Wi-Fi）">和手机同步…</button></div><div class="list"></div></div>';
+  el.innerHTML = '<div class="listpage bmpage"><h2>书签 <small class="bm-n"></small></h2><div class="bar"><input placeholder="搜索书签"><button class="btn" data-a="add">添加书签…</button><button class="btn" data-a="import">导入书签…</button><button class="btn" data-a="sync" title="和手机上的 DM 浏览器同步书签（连同一个 Wi-Fi）">和手机同步…</button><button class="btn danger" data-a="multi">批量删除</button></div>'
+    + '<div class="bm-selbar" hidden><span class="bm-seln"></span><span class="grow"></span><button class="btn" data-a="all">全选</button><button class="btn danger" data-a="del">删除</button><button class="btn" data-a="cancel">取消</button></div><div class="list"></div></div>';
   $('[data-a=import]', el).onclick = importBookmarks;
   $('[data-a=sync]', el).onclick = syncBookmarks;
   const input = $('input', el), list = $('.list', el);
+  let selecting = false;
+  const sel = new Set();
+  let shown = [];
   const draw = () => {
     const q = input.value.trim().toLowerCase();
-    const b = bookmarks().filter((x) => !q || (x.title + x.url).toLowerCase().includes(q));
-    list.innerHTML = b.length ? '' : '<p class="muted">还没有书签。打开网页后点地址栏里的 ☆ 就能加入书签。</p>';
-    for (const x of b) {
+    const all = bookmarks();
+    for (const u of [...sel]) if (!all.some((x) => x.url === u)) sel.delete(u);
+    shown = all.filter((x) => !q || (x.title + x.url).toLowerCase().includes(q));
+    $('.bm-n', el).textContent = all.length ? `${all.length} 个` : '';
+    $('.bm-selbar', el).hidden = !selecting;
+    $('[data-a=multi]', el).hidden = selecting || !all.length;
+    $('.bm-seln', el).textContent = `已选 ${sel.size} 个`;
+    $('[data-a=all]', el).textContent = shown.length && shown.every((x) => sel.has(x.url)) ? '全不选' : '全选';
+    $('[data-a=del]', el).textContent = sel.size ? `删除（${sel.size} 个）` : '删除';
+    $('[data-a=del]', el).disabled = !sel.size;
+    list.classList.toggle('selecting', selecting);
+    list.innerHTML = shown.length ? '' : `<p class="muted">${all.length ? '没有找到' : '还没有书签。打开网页后点地址栏里的 ☆ 就能加入书签。'}</p>`;
+    for (const x of shown) {
       const row = document.createElement('div');
-      row.className = 'item';
-      row.innerHTML = `${x.icon ? `<img src="${esc(x.icon)}" width="16" height="16" alt="" onerror="this.remove()">` : '★'}<a>${esc(x.title)}</a><small>${esc(x.url)}</small><button class="ib small" title="修改">✎</button><button class="ib small" title="删除">✕</button>`;
-      $('a', row).onclick = (e) => (e.ctrlKey ? makeTab(x.url, { background: true }) : navigate(x.url, active));
-      const [edit, del] = $$('button', row);
-      edit.onclick = async () => {
-        const r = await ask('修改书签', [{ key: 'title', label: '名称', value: x.title }, { key: 'url', label: '网址', value: x.url }], '保存');
-        if (!r) return;
-        const all = bookmarks();
-        const i = all.findIndex((y) => y.url === x.url);
-        if (i >= 0) { all[i] = { ...all[i], title: r.title || r.url, url: r.url || x.url }; setBookmarks(all); }
+      row.className = 'item bm-item' + (sel.has(x.url) ? ' sel' : '');
+      row.title = x.title + '\n' + x.url;
+      row.innerHTML = `<span class="ck"></span>${x.icon ? `<img class="bm-ic" src="${esc(x.icon)}" alt="" onerror="this.outerHTML=this.dataset.av" data-av="${esc(bmAvatar(x))}">` : bmAvatar(x)}`
+        + `<div class="bm-text"><a data-no-tr>${esc(x.title || x.url)}</a><small data-no-tr>${esc(bmHost(x.url))}</small></div>`
+        + '<button class="ib small" data-a="edit" title="改名">✎</button><button class="ib small" data-a="rm" title="删除">✕</button>';
+      row.onclick = (e) => {
+        const b = e.target.closest('button');
+        if (selecting) { if (sel.has(x.url)) sel.delete(x.url); else sel.add(x.url); draw(); return; }
+        if (b && b.dataset.a === 'edit') { editBm(x); return; }
+        if (b && b.dataset.a === 'rm') { setBookmarks(bookmarks().filter((y) => y.url !== x.url)); toast('已删除书签'); return; }
+        if (e.ctrlKey) makeTab(x.url, { background: true }); else navigate(x.url, active);
       };
-      del.onclick = () => setBookmarks(bookmarks().filter((y) => y.url !== x.url));
+      row.onauxclick = (e) => { if (e.button === 1 && !selecting) makeTab(x.url, { background: true }); };
       list.appendChild(row);
     }
   };
+  async function editBm(x) {
+    const r = await ask('修改书签', [{ key: 'title', label: '名称', value: x.title }, { key: 'url', label: '网址', value: x.url }], '保存');
+    if (!r) return;
+    const all = bookmarks();
+    const i = all.findIndex((y) => y.url === x.url);
+    if (i >= 0) { all[i] = { ...all[i], title: r.title || r.url, url: r.url || x.url }; setBookmarks(all); }
+  }
+  $('[data-a=multi]', el).onclick = () => { selecting = true; sel.clear(); draw(); };
+  $('[data-a=cancel]', el).onclick = () => { selecting = false; sel.clear(); draw(); };
+  $('[data-a=all]', el).onclick = () => { const on = shown.every((x) => sel.has(x.url)); for (const x of shown) { if (on) sel.delete(x.url); else sel.add(x.url); } draw(); };
+  $('[data-a=del]', el).onclick = async () => {
+    if (!sel.size) return;
+    const n = sel.size;
+    const c = await choose('删除书签', `删除选中的 ${n} 个书签？`, [{ id: 'ok', label: '删除', danger: true }]);
+    if (!c) return;
+    setBookmarks(bookmarks().filter((y) => !sel.has(y.url)));
+    sel.clear(); selecting = false;
+    toast(`已删除 ${n} 个书签`);
+    draw();
+  };
   input.oninput = draw;
-  $('.btn', el).onclick = async () => {
+  $('[data-a=add]', el).onclick = async () => {
     const r = await ask('添加书签', [{ key: 'title', label: '名称' }, { key: 'url', label: '网址', placeholder: 'https://' }], '添加');
     if (r && r.url) { const u = toUrl(r.url); setBookmarks([{ title: r.title || u, url: u }, ...bookmarks()]); }
   };
+  el._redraw = draw;
   draw();
 }
 
@@ -702,6 +772,62 @@ $('#btnShield').onclick = async () => {
   updateShield();
 };
 
+// ================= ⋮ 菜单里的“书签”：下拉列表选书签 =================
+let bmdSel = 0;
+function bmdItems() {
+  const q = $('#bmdSearch').value.trim().toLowerCase();
+  return bookmarks().filter((x) => !q || (x.title || '').toLowerCase().includes(q) || (x.url || '').toLowerCase().includes(q));
+}
+function renderBmDrop() {
+  const list = bmdItems();
+  const box = $('#bmdList');
+  if (bmdSel >= list.length) bmdSel = Math.max(0, list.length - 1);
+  box.innerHTML = list.length ? '' : `<div class="bmd-empty">${bookmarks().length ? '没有找到' : '还没有书签：点地址栏里的 ☆ 就能加入书签'}</div>`;
+  list.forEach((x, i) => {
+    const d = document.createElement('div');
+    d.className = 'bmd-item' + (i === bmdSel ? ' sel' : '');
+    d.title = x.title + '\n' + x.url;
+    let host = x.url;
+    try { host = new URL(x.url).host; } catch (_) { /* 不是正常网址就原样显示 */ }
+    const letter = esc(((x.title || host || '?').trim()[0] || '?').toUpperCase());
+    d.innerHTML = `${x.icon ? `<img src="${esc(x.icon)}" alt="" onerror="this.style.visibility='hidden'">` : `<span class="bmd-dot">${letter}</span>`}`
+      + `<div class="bmd-text"><span class="bmd-name" data-no-tr>${esc(x.title || host)}</span><span class="bmd-url" data-no-tr>${esc(host)}</span></div>`;
+    d.onclick = (e) => { closeBmDrop(); if (e.ctrlKey) makeTab(x.url, { background: true }); else navigate(x.url, active.pinned ? null : active); };
+    d.onauxclick = (e) => { if (e.button === 1) { makeTab(x.url, { background: true }); } };
+    d.oncontextmenu = (e) => { e.preventDefault(); closeBmDrop(); bookmarkMenu(x); };
+    box.appendChild(d);
+  });
+}
+function openBmDrop() {
+  $('#bmdSearch').value = '';
+  bmdSel = 0;
+  renderBmDrop();
+  $('#bmDrop').hidden = false;
+  setTimeout(() => $('#bmdSearch').focus(), 0);
+}
+function closeBmDrop() { $('#bmDrop').hidden = true; }
+$('#bmdSearch').oninput = () => { bmdSel = 0; renderBmDrop(); };
+$('#bmdSearch').onkeydown = (e) => {
+  const list = bmdItems();
+  if (e.key === 'Escape') closeBmDrop();
+  else if (e.key === 'ArrowDown') { bmdSel = Math.min(list.length - 1, bmdSel + 1); renderBmDrop(); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { bmdSel = Math.max(0, bmdSel - 1); renderBmDrop(); e.preventDefault(); }
+  else if (e.key === 'Enter' && list[bmdSel]) { closeBmDrop(); navigate(list[bmdSel].url, active.pinned ? null : active); }
+};
+$('#bmdClose').onclick = closeBmDrop;
+$('#bmdManage').onclick = () => { closeBmDrop(); openSpecial(BOOKMARKS); };
+$('#bmdAdd').onclick = () => {
+  if (!isWeb(active) || !active.url) { toast('先打开一个网页'); return; }
+  const b = bookmarks();
+  if (b.some((y) => y.url === active.url)) { toast('已经在书签里了'); return; }
+  b.unshift({ title: active.title || active.url, url: active.url, icon: active.favicon });
+  setBookmarks(b);
+  toast('已加入书签');
+  renderBmDrop();
+};
+// 点面板外面关闭
+document.addEventListener('mousedown', (e) => { if (!$('#bmDrop').hidden && !e.target.closest('#bmDrop')) closeBmDrop(); }, true);
+
 // ================= 菜单 =================
 $('#btnMenu').onclick = async () => {
   const web = isWeb(active) && active.wv;
@@ -711,6 +837,7 @@ $('#btnMenu').onclick = async () => {
     { id: 'open', label: '打开视频文件…（Ctrl+O）' },
     { type: 'separator' },
     { id: 'history', label: '历史记录（Ctrl+H）' },
+    { id: 'bmlist', label: '★ 书签…' },
     { id: 'bookmarks', label: '书签管理器（Ctrl+Shift+O）' },
     { id: 'bar', label: '显示书签栏（Ctrl+Shift+B）', checked: settings.showBookmarksBar },
     { id: 'dm', label: '打开 DM 下载器（Ctrl+J）' },
@@ -728,7 +855,7 @@ $('#btnMenu').onclick = async () => {
   if (!id) return;
   const act = {
     new: () => makeTab(NTP), player: () => activate(tabs.find((x) => x.pinned)), open: () => { activate(tabs.find((x) => x.pinned)); window.dmp.openDialog('files').then((r) => r.length && player.addItems(r, true)); },
-    history: () => openSpecial(HISTORY), bookmarks: () => openSpecial(BOOKMARKS), bar: () => { saveSettings({ showBookmarksBar: !settings.showBookmarksBar }); renderBookmarksBar(); },
+    history: () => openSpecial(HISTORY), bmlist: openBmDrop, bookmarks: () => openSpecial(BOOKMARKS), bar: () => { saveSettings({ showBookmarksBar: !settings.showBookmarksBar }); renderBookmarksBar(); },
     dm: openDM, ext: () => openSpecial(EXTENSIONS), zin: () => zoom(1), zout: () => zoom(-1), z0: () => zoom(0), find: openFind,
     print: () => active.wv.print(), full: () => window.dmp.toggleFullscreen(), dev: () => active.wv.openDevTools(), settings: () => openSpecial(SETTINGS), clear: clearData,
   }[id];

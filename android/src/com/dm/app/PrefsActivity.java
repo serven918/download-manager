@@ -165,7 +165,7 @@ public final class PrefsActivity extends Activity {
         c = card("隐藏的视频");
         action(c, "隐藏视频密码", HideLock.hasPassword(this) ? "已设置：打开“已隐藏”需要输入密码（点这里修改或关闭）" : "没有设置：点这里设置后，打开“已隐藏”要输入密码",
                 () -> HideLock.manage(this, this::render));
-        action(c, "修改管理密码", HideLock.adminChanged(this) ? "已改过：忘记隐藏密码时用新的管理密码清除" : "还是默认的管理密码：点这里改成你自己的",
+        action(c, HideLock.adminChanged(this) ? "修改管理密码" : "设置管理密码", HideLock.adminChanged(this) ? "已设置：忘记隐藏密码时用它清除" : "还没有设置：忘记隐藏密码时要用它清除，点这里设置",
                 () -> HideLock.changeAdmin(this, this::render));
 
         c = card("播放记录");

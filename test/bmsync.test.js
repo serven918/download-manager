@@ -46,6 +46,9 @@ function check(ok, msg) { console.log((ok ? '✓ ' : '✗ ') + msg); if (!ok) fa
   const found = await find('4821');
   const hp = found && /^DMSYNC1 HERE (\d+)$/.exec(found.msg);
   check(!!hp && +hp[1] === s.port, `配对码对了：电脑回应自己的端口（${found && found.msg}）`);
+  const any = await find('ANY');
+  const ha = any && /^DMSYNC1 HERE (\d+) (\d{4})$/.exec(any.msg);
+  check(!!ha && +ha[1] === s.port && ha[2] === '4821', `不输配对码（FIND ANY）：电脑开着同步窗口时把端口和配对码一起告诉手机（${any && any.msg}）`);
 
   const post = (code, body) => new Promise((resolve) => {
     const req = http.request({ host: '127.0.0.1', port: s.port, path: '/sync', method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DM-Code': code } }, (res) => {

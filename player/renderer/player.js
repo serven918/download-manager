@@ -603,6 +603,7 @@ const player = (() => {
   const visible = (k) => { const q = $('#plSearch').value.trim().toLowerCase(); return inKind(list[k]) && (!q || list[k].name.toLowerCase().includes(q)); };
   function paintSel() {
     for (const d of $$('#plItems .pli')) d.classList.toggle('sel', sel.has(list[Number(d.dataset.i)].url));
+    for (const d of $$('#plItems .plg')) d.classList.toggle('sel', d.dataset.items.split(',').every((i) => list[Number(i)] && sel.has(list[Number(i)].url)));
     for (const u of [...sel]) if (!list.some((x) => x.url === u)) sel.delete(u);
     const n = sel.size;
     if (n) selecting = true; // 按住 Ctrl / Shift 点或圈选了：自动进入多选
@@ -802,10 +803,19 @@ const player = (() => {
       if (r.values.p1 !== r.values.p2) { toast('两次输入的不一样'); continue; }
       await window.dmp.vaultPw('set', r.values.p1);
       toast('已设置隐藏密码');
+      // 管理密码没有默认的：还没设就接着提醒设一个（忘了隐藏密码时用它清除）
+      if (!await window.dmp.vaultPw('adminChanged')) {
+        const c = await choose('再设一个管理密码？', '忘记隐藏密码时，要用管理密码清除它。管理密码没有默认的，请自己设一个并记好。', [{ id: 'later', label: '以后再说' }, { id: 'set', label: '设置管理密码', primary: true }]);
+        if (c && c.id === 'set') await changeAdminPw();
+      }
       return true;
     }
   }
   async function forgotHidePw() {
+    if (!await window.dmp.vaultPw('adminChanged')) {
+      await choose('忘记密码', '还没有设置管理密码，没办法清除隐藏密码。隐藏的视频还在原来文件夹里的“.dmplayer”文件夹中，在文件资源管理器里打开“显示隐藏的项目”可以找到。', [{ id: 'ok', label: '知道了', primary: true }]);
+      return false;
+    }
     const r = await choose('忘记密码', '输入管理密码后会清除隐藏密码，隐藏的视频不受影响。', [{ id: 'ok', label: '确定', primary: true }], [{ key: 'pw', label: '管理密码', type: 'password' }]);
     if (!r) return false;
     if (!await window.dmp.vaultPw('reset', r.values.pw)) { toast('管理密码不对'); return false; }
@@ -814,14 +824,15 @@ const player = (() => {
     return true;
   }
   async function changeAdminPw() {
+    const has = await window.dmp.vaultPw('adminChanged'); // 还没设过：不用输“现在的管理密码”
     for (;;) {
-      const r = await choose('修改管理密码', '管理密码用来在忘记隐藏密码时清除它。请记好新的管理密码。', [{ id: 'ok', label: '保存', primary: true }],
-        [{ key: 'old', label: '现在的管理密码', type: 'password' }, { key: 'p1', label: '新的管理密码（至少 6 位）', type: 'password' }, { key: 'p2', label: '再输一次', type: 'password' }]);
+      const r = await choose(has ? '修改管理密码' : '设置管理密码', '管理密码用来在忘记隐藏密码时清除它。请记好' + (has ? '新的管理密码。' : '，没有默认的。'), [{ id: 'ok', label: '保存', primary: true }],
+        (has ? [{ key: 'old', label: '现在的管理密码', type: 'password' }] : []).concat([{ key: 'p1', label: has ? '新的管理密码（至少 6 位）' : '管理密码（至少 6 位）', type: 'password' }, { key: 'p2', label: '再输一次', type: 'password' }]));
       if (!r) return;
       if (r.values.p1 !== r.values.p2) { toast('两次输入的不一样'); continue; }
-      const res = await window.dmp.vaultPw('changeAdmin', r.values.old, r.values.p1);
+      const res = await window.dmp.vaultPw('changeAdmin', r.values.old || '', r.values.p1);
       if (!res.ok) { toast(res.error); continue; }
-      toast('管理密码已修改，请记好新密码');
+      toast(has ? '管理密码已修改，请记好新密码' : '管理密码已设置，请记好');
       return;
     }
   }
@@ -833,7 +844,7 @@ const player = (() => {
       { id: 'set', label: has ? '修改隐藏密码' : '设置隐藏密码（打开“隐藏”要输入）' },
       { id: 'off', label: '关闭隐藏密码', enabled: has },
       { type: 'separator' },
-      { id: 'admin', label: changed ? '修改管理密码' : '修改管理密码（现在是默认的）' },
+      { id: 'admin', label: changed ? '修改管理密码' : '设置管理密码（还没有设置）' },
     ]);
     if (id === 'set') {
       if (has) {
@@ -935,16 +946,45 @@ const player = (() => {
           : '播放列表是空的<br>把视频拖到这里，或点右上角 ＋';
       box.innerHTML = `<div style="padding:30px 16px;color:#8c8ca0;text-align:center;line-height:2">${msg}</div>`;
     }
-    list.forEach((it, i) => {
-      if (!inKind(it)) return; // 影视 / 音频分开显示
-      if (q && !it.name.toLowerCase().includes(q)) return;
-      shownN++; // 在当前分类里排第几
+    // 按名字归组：“末世1、末世2、末世3”收成一个“末世”，点开才看到每一集（搜索时不归组）
+    const vis = [];
+    list.forEach((it, i) => { if (inKind(it) && (!q || it.name.toLowerCase().includes(q))) vis.push(i); });
+    const groups = q || !store.get('groupSeries', true) ? vis.map((i) => ({ key: '', items: [i] })) : groupSeries(vis.map((i) => list[i].name)).map((g) => ({ key: g.key, items: g.items.map((k) => vis[k]) }));
+    const open = new Set(store.get('plOpen', []));
+    for (const g of groups) {
+      if (!g.key) { box.appendChild(row(g.items[0], ++shownN, false)); continue; }
+      const hasCur = g.items.includes(idx);
+      const isOpen = hasCur ? !curClosed.has(g.key) : open.has(g.key); // 正在播放的组默认展开，也可以手动收起
+      const h = document.createElement('div');
+      const allSel = g.items.every((i) => sel.has(list[i].url));
+      h.className = 'plg' + (hasCur ? ' cur' : '') + (isOpen ? ' open' : '') + (allSel ? ' sel' : '');
+      h.dataset.items = g.items.join(',');
+      let watched = 0;
+      for (const i of g.items) if (store.get('pos.' + list[i].url, 0) || store.get('dur.' + list[i].url, 0)) watched++;
+      h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><span class="arrow">${isOpen ? '▾' : '▸'}</span><div class="m"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small>${g.items.length} 个${hasCur ? ' · 正在播放第 ' + (g.items.indexOf(idx) + 1) + ' 个' : watched ? ' · 看过 ' + watched + ' 个' : ''}</small></div>`;
+      h.onclick = (e) => {
+        if (e.target.closest('.ck')) { for (const i of g.items) { if (allSel) sel.delete(list[i].url); else sel.add(list[i].url); } paintSel(); renderList(); return; }
+        if (hasCur) { if (isOpen) curClosed.add(g.key); else curClosed.delete(g.key); }
+        else { if (isOpen) open.delete(g.key); else open.add(g.key); store.set('plOpen', [...open]); }
+        renderList();
+      };
+      box.appendChild(h);
+      shownN += g.items.length;
+      if (isOpen) g.items.forEach((i, k) => box.appendChild(row(i, k + 1, true)));
+    }
+    if (idx < 0) renderRecent();
+    paintTabs();
+    paintSel();
+  }
+  const curClosed = new Set(); // 正在播放的组被手动收起了
+  function row(i, num, child) {
+      const it = list[i];
       const d = document.createElement('div');
-      d.className = 'pli' + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
+      d.className = 'pli' + (child ? ' child' : '') + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
       d.dataset.i = i;
       const pos = store.get('pos.' + it.url, 0), dur = store.get('dur.' + it.url, 0);
       const info = view === 'hidden' ? `${fmtSize(it.size)} · 隐藏中${it.missing ? ' · 文件找不到了' : ''}` : (it.remote ? '网络视频' : fmtSize(it.size));
-      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : shownN}</span><div class="m"><div title="${esc(it.name)}" data-no-tr>${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
+      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : num}</span><div class="m"><div title="${esc(it.name)}" data-no-tr>${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
       d.onclick = (e) => {
         // 点左边的勾选框：只选中 / 取消选中这一项，不播放
         if (e.target.closest('.ck')) { if (sel.has(it.url)) sel.delete(it.url); else sel.add(it.url); anchor = i; paintSel(); return; }
@@ -981,11 +1021,7 @@ const player = (() => {
         saveList();
         renderList();
       };
-      box.appendChild(d);
-    });
-    if (idx < 0) renderRecent();
-    paintTabs();
-    paintSel();
+      return d;
   }
   async function itemMenu(i) {
     const it = list[i];

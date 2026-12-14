@@ -32,7 +32,9 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.ListView;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -1134,11 +1136,11 @@ public final class BrowserActivity extends Activity {
     private void syncBookmarks(String code0, boolean askAddr) {
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), 0);
-        TextView tip = Ui.text(this, "电脑和手机连同一个 Wi-Fi。在电脑 DM-player 的“书签”里点“和手机同步…”，把电脑上显示的 4 位配对码填在这里：", 14, Ui.MUTED, false);
+        TextView tip = Ui.text(this, "电脑和手机连同一个 Wi-Fi，在电脑 DM-player 的“书签”里点“和手机同步…”，手机会自动找到电脑并同步，不用输入。", 14, Ui.MUTED, false);
         box.addView(tip);
         final EditText code = new EditText(this);
         code.setInputType(InputType.TYPE_CLASS_NUMBER);
-        code.setHint("配对码（4 位数字）");
+        code.setHint("配对码（自动找到电脑时不用填）");
         code.setText(code0);
         box.addView(code);
         final EditText addr = new EditText(this);
@@ -1185,14 +1187,36 @@ public final class BrowserActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable e) { search.run(); }
         });
         if (!askAddr) search.run();
-        new Tr.Builder(this).setTitle("和电脑同步书签").setView(box)
+        final AlertDialog dlg = new Tr.Builder(this).setTitle("和电脑同步书签").setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("同步", (d, w) -> {
                     String c = code.getText().toString().trim();
                     String a = addr.getText().toString().trim().replaceFirst("(?i)^https?://", "").replaceAll("/.*$", "");
+                    if (c.isEmpty() && a.isEmpty()) { syncBookmarks(); return; } // 没填：再自动找一次
                     if (!c.matches("\\d{4}")) { Tr.toast(this, "请填电脑上显示的 4 位配对码", Toast.LENGTH_LONG).show(); syncBookmarks(c, askAddr); return; }
                     doSync(c, a);
                 }).show();
+        // 不用输配对码：先找正在等同步的电脑（电脑上点了“和手机同步…”），找到就直接同步
+        if (!askAddr && code0.isEmpty()) {
+            status.setTextColor(Ui.MUTED);
+            status.setText(Tr.t("正在找电脑…"));
+            new Thread(() -> {
+                String[] r = null;
+                try { r = com.dm.core.BookmarkSync.findAny(3000, com.dm.core.BookmarkSync.UDP_PORT); } catch (Throwable e) { com.dm.core.DmLog.w("找电脑出错：" + e); }
+                final String[] found = r;
+                h.post(() -> {
+                    if (isFinishing() || !dlg.isShowing() || !code.getText().toString().trim().isEmpty()) return; // 已经关了，或者开始自己填了
+                    if (found != null) {
+                        com.dm.core.DmLog.w("书签同步：自动找到电脑 " + found[0]);
+                        dlg.dismiss();
+                        doSync(found[1], found[0]);
+                    } else {
+                        status.setTextColor(0xFFD93025);
+                        status.setText(Tr.t("没自动找到电脑：请在电脑 DM-player 的“书签”里点“和手机同步…”，再点这里的“同步”；或者填电脑上显示的配对码"));
+                    }
+                });
+            }, "DM-找电脑").start();
+        }
     }
 
     private void doSync(String code, String addr) {
@@ -1267,9 +1291,12 @@ public final class BrowserActivity extends Activity {
         Tr.toast(this, removed ? "已取消书签" : "已加入书签（主页和菜单里都能看到）", Toast.LENGTH_SHORT).show();
     }
 
+    /**
+     * 书签：点一下直接在当前页打开；“批量删除”（或长按）勾选后一起删，只选一个时可以改名；底部“同步 / 导入”。
+     * 每一行：网站首字的圆形图标、书签名字（一行）、网址。
+     */
     private void manageBookmarks() {
-        List<Map<String, Object>> l = loadList("bookmarks");
-        if (l.isEmpty()) {
+        if (loadList("bookmarks").isEmpty()) {
             new Tr.Builder(this).setTitle("还没有书签")
                     .setMessage("打开网页后点地址栏里的 ☆ 就能加入书签。\n\n也可以把 Chrome 里的书签导入进来。")
                     .setNegativeButton("关闭", null)
@@ -1277,16 +1304,214 @@ public final class BrowserActivity extends Activity {
                     .setPositiveButton("导入 Chrome 书签", (d, w) -> importBookmarks()).show();
             return;
         }
-        String[] names = new String[l.size()];
-        for (int i = 0; i < names.length; i++) names[i] = String.valueOf(l.get(i).get("title"));
-        new Tr.Builder(this).setTitle("书签（" + l.size() + " 个）")
-                .setItems(names, (d, w) -> bookmarkActions(w))
-                .setNeutralButton("全部删除", (d, w) -> new Tr.Builder(this).setMessage("删除全部 " + l.size() + " 个书签？")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("删除", (d2, w2) -> { saveList("bookmarks", new ArrayList<>()); afterListChange(); }).show())
-                .setPositiveButton("同步 / 导入", (d, w) -> new Tr.Builder(this)
-                        .setItems(new String[]{"和电脑同步书签（DM-player）", "导入书签文件"}, (d2, w2) -> { if (w2 == 0) syncBookmarks(); else importBookmarks(); }).show())
-                .setNegativeButton("关闭", null).show();
+        final List<Map<String, Object>> all = new ArrayList<>();
+        final List<Map<String, Object>> shown = new ArrayList<>();
+        final java.util.Set<String> sel = new java.util.LinkedHashSet<>();
+        final boolean[] selecting = {false};
+        final String[] query = {""};
+
+        LinearLayout box = Ui.col(this);
+        // 顶部：书签（N）· 批量删除 / 全选 · ✕
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 8));
+        final TextView title = Ui.text(this, "", 18, Ui.TEXT, true);
+        head.addView(title, Ui.lp(0, -2, 1));
+        final TextView headBtn = Ui.text(this, "", 13, 0xFFE5484D, true);
+        headBtn.setGravity(Gravity.CENTER);
+        headBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
+        head.addView(headBtn);
+        TextView close = Ui.text(this, "✕", 18, Ui.MUTED, false);
+        close.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        close.setContentDescription("关闭");
+        head.addView(close);
+        box.addView(head);
+        // 搜索（书签多的时候）
+        final EditText search = new EditText(this);
+        search.setSingleLine();
+        search.setHint("搜索书签");
+        search.setTextSize(14);
+        search.setBackground(Ui.pill(Ui.soft ? 0xFFE6EEEC : 0xFFF2F3F5, 0, this));
+        search.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        box.addView(search, Ui.margins(Ui.lp(-1, -2), this, 16, 0, 16, 6));
+        // 列表
+        final ListView lv = new ListView(this);
+        lv.setDivider(null);
+        lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        box.addView(lv, Ui.lp(-1, 0, 1));
+        // 底部
+        LinearLayout foot = Ui.row(this);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 10));
+        box.addView(foot);
+
+        final AlertDialog dlg = new Tr.Builder(this).setView(box).create();
+        final BaseAdapter[] ad = new BaseAdapter[1];
+        final Runnable[] render = new Runnable[1];
+
+        final Runnable reload = () -> {
+            all.clear();
+            all.addAll(loadList("bookmarks"));
+            String q = query[0].toLowerCase(Locale.ROOT);
+            shown.clear();
+            for (Map<String, Object> m : all) {
+                if (q.isEmpty() || String.valueOf(m.get("title")).toLowerCase(Locale.ROOT).contains(q) || String.valueOf(m.get("url")).toLowerCase(Locale.ROOT).contains(q)) shown.add(m);
+            }
+            java.util.Set<String> urls = new java.util.HashSet<>();
+            for (Map<String, Object> m : all) urls.add(String.valueOf(m.get("url")));
+            sel.retainAll(urls);
+        };
+
+        // 删除选中的
+        final Runnable deleteSel = () -> {
+            if (sel.isEmpty()) { Tr.toast(this, "请先勾选要删除的书签", Toast.LENGTH_SHORT).show(); return; }
+            new Tr.Builder(this).setMessage("删除选中的 " + sel.size() + " 个书签？")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("删除", (d2, w2) -> {
+                        List<Map<String, Object>> l = loadList("bookmarks");
+                        int n = 0;
+                        for (int i = l.size() - 1; i >= 0; i--) if (sel.contains(String.valueOf(l.get(i).get("url")))) { l.remove(i); n++; }
+                        saveList("bookmarks", l);
+                        afterListChange();
+                        sel.clear();
+                        selecting[0] = false;
+                        Tr.toast(this, "已删除 " + n + " 个书签", Toast.LENGTH_SHORT).show();
+                        if (l.isEmpty()) { dlg.dismiss(); return; }
+                        render[0].run();
+                    }).show();
+        };
+
+        render[0] = () -> {
+            reload.run();
+            title.setText(Tr.t(selecting[0] ? "已选 " + sel.size() + " 个" : "书签（" + all.size() + " 个）"));
+            headBtn.setText(Tr.t(selecting[0] ? (sel.size() == shown.size() && !shown.isEmpty() ? "全不选" : "全选") : "批量删除"));
+            headBtn.setTextColor(selecting[0] ? Ui.ACCENT : 0xFFE5484D);
+            headBtn.setBackground(selecting[0] ? Ui.pill(Ui.soft ? 0x1F3D8A7E : 0xFFEAF1FF, 0, this) : Ui.pill(0xFFFFF1F1, 0xFFFFC9C9, this));
+            search.setVisibility(all.size() > 8 || !query[0].isEmpty() ? View.VISIBLE : View.GONE);
+            foot.removeAllViews();
+            if (selecting[0]) {
+                TextView cancel = footBtn("取消", Ui.MUTED, false);
+                cancel.setOnClickListener(v -> { selecting[0] = false; sel.clear(); render[0].run(); });
+                foot.addView(cancel);
+                foot.addView(new View(this), Ui.lp(0, 1, 1));
+                if (sel.size() == 1) {
+                    TextView rename = footBtn("改名", Ui.ACCENT, false);
+                    rename.setOnClickListener(v -> {
+                        String u = sel.iterator().next();
+                        List<Map<String, Object>> l = loadList("bookmarks");
+                        for (Map<String, Object> m : l) if (u.equals(String.valueOf(m.get("url")))) {
+                            editPair("书签改名", String.valueOf(m.get("title")), u, (n, nu) -> {
+                                m.put("title", n.isEmpty() ? nu : n);
+                                m.put("url", nu);
+                                saveList("bookmarks", l);
+                                afterListChange();
+                                sel.clear();
+                                selecting[0] = false;
+                                render[0].run();
+                            });
+                            break;
+                        }
+                    });
+                    foot.addView(rename);
+                }
+                TextView del = footBtn(sel.isEmpty() ? "删除" : "删除（" + sel.size() + " 个）", Color.WHITE, true);
+                del.setBackground(Ui.pill(sel.isEmpty() ? 0xFFF4A6A8 : 0xFFE5484D, 0, this));
+                del.setOnClickListener(v -> deleteSel.run());
+                foot.addView(del, Ui.margins(Ui.lp(-2, -2), this, 8, 0, 0, 0));
+            } else {
+                TextView sync = footBtn("同步 / 导入", Ui.ACCENT, false);
+                sync.setOnClickListener(v -> new Tr.Builder(this)
+                        .setItems(new String[]{"和电脑同步书签（DM-player）", "导入书签文件"}, (d2, w2) -> { dlg.dismiss(); if (w2 == 0) syncBookmarks(); else importBookmarks(); }).show());
+                foot.addView(sync);
+                foot.addView(new View(this), Ui.lp(0, 1, 1));
+                TextView tip = Ui.text(this, "点书签直接打开 · 长按多选", 12, Ui.MUTED, false);
+                foot.addView(tip);
+            }
+            ad[0].notifyDataSetChanged();
+        };
+
+        ad[0] = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int i) { return shown.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View cv, ViewGroup parent) {
+                Map<String, Object> m = shown.get(i);
+                String url = String.valueOf(m.get("url")), name = String.valueOf(m.get("title"));
+                String host = hostOf(url);
+                boolean on = sel.contains(url);
+                LinearLayout row = Ui.row(BrowserActivity.this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Ui.dp(BrowserActivity.this, 20), Ui.dp(BrowserActivity.this, 9), Ui.dp(BrowserActivity.this, 16), Ui.dp(BrowserActivity.this, 9));
+                row.setBackground(on ? Ui.round(Ui.soft ? 0x1F3D8A7E : 0xFFEAF1FF, 0) : null);
+                if (selecting[0]) {
+                    android.widget.CheckBox cb = new android.widget.CheckBox(BrowserActivity.this);
+                    cb.setChecked(on);
+                    cb.setClickable(false);
+                    cb.setFocusable(false);
+                    row.addView(cb, Ui.margins(Ui.lp(-2, -2), BrowserActivity.this, 0, 0, 6, 0));
+                }
+                // 网站首字的圆形图标（颜色按网站固定）
+                String letterSrc = name.trim().isEmpty() || name.equals(url) ? host.replaceFirst("^www\\.", "") : name.trim();
+                String letter = letterSrc.isEmpty() ? "?" : letterSrc.substring(0, letterSrc.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
+                int[] colors = {0xFF3D7EFB, 0xFF2F9E7E, 0xFFE07A2E, 0xFF8B5CF6, 0xFFE5484D, 0xFF0EA5B7, 0xFFB7791F, 0xFF64748B};
+                TextView av = Ui.text(BrowserActivity.this, letter, 15, Color.WHITE, true);
+                av.setTag(Tr.NO_TR);
+                av.setGravity(Gravity.CENTER);
+                av.setBackground(Ui.round(colors[Math.abs(host.hashCode()) % colors.length], Ui.dp(BrowserActivity.this, 18)));
+                row.addView(av, Ui.margins(Ui.lp(Ui.dp(BrowserActivity.this, 36), Ui.dp(BrowserActivity.this, 36)), BrowserActivity.this, 0, 0, 14, 0));
+                LinearLayout mid = Ui.col(BrowserActivity.this);
+                TextView t = Ui.text(BrowserActivity.this, name.isEmpty() ? url : name, 15, Ui.TEXT, false);
+                t.setTag(Tr.NO_TR);
+                t.setSingleLine();
+                t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                mid.addView(t);
+                TextView u = Ui.text(BrowserActivity.this, host.isEmpty() ? url : host, 12, Ui.MUTED, false);
+                u.setTag(Tr.NO_TR);
+                u.setSingleLine();
+                u.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+                mid.addView(u, Ui.margins(Ui.lp(-2, -2), BrowserActivity.this, 0, 2, 0, 0));
+                row.addView(mid, Ui.lp(0, -2, 1));
+                return row;
+            }
+        };
+        lv.setAdapter(ad[0]);
+        lv.setOnItemClickListener((p, v, i, id) -> {
+            String url = String.valueOf(shown.get(i).get("url"));
+            if (selecting[0]) { if (!sel.remove(url)) sel.add(url); render[0].run(); return; }
+            dlg.dismiss();
+            cur.web.loadUrl(url); // 直接在当前页打开
+        });
+        lv.setOnItemLongClickListener((p, v, i, id) -> {
+            selecting[0] = true;
+            sel.add(String.valueOf(shown.get(i).get("url")));
+            render[0].run();
+            return true;
+        });
+        headBtn.setOnClickListener(v -> {
+            if (!selecting[0]) { selecting[0] = true; sel.clear(); render[0].run(); return; }
+            boolean allOn = !shown.isEmpty() && sel.size() == shown.size();
+            sel.clear();
+            if (!allOn) for (Map<String, Object> m : shown) sel.add(String.valueOf(m.get("url")));
+            render[0].run();
+        });
+        close.setOnClickListener(v -> dlg.dismiss());
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a1, int a2, int a3) { }
+            @Override public void onTextChanged(CharSequence x, int a1, int a2, int a3) { }
+            @Override public void afterTextChanged(android.text.Editable e) { query[0] = e.toString().trim(); render[0].run(); }
+        });
+        render[0].run();
+        dlg.show();
+        if (dlg.getWindow() != null) dlg.getWindow().setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * 0.72f));
+    }
+
+    /** 书签窗口底部的按钮 */
+    private TextView footBtn(String text, int color, boolean filled) {
+        TextView b = Ui.text(this, text, 14, color, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(Ui.dp(this, filled ? 18 : 12), Ui.dp(this, 8), Ui.dp(this, filled ? 18 : 12), Ui.dp(this, 8));
+        if (!filled) b.setBackground(Ui.ripple(this));
+        return b;
     }
 
     // ================= 导入 Chrome 书签 =================
@@ -1355,24 +1580,6 @@ public final class BrowserActivity extends Activity {
         }).start();
     }
 
-    private void bookmarkActions(int i) {
-        List<Map<String, Object>> l = loadList("bookmarks");
-        if (i < 0 || i >= l.size()) return;
-        Map<String, Object> m = l.get(i);
-        String url = String.valueOf(m.get("url"));
-        String[] items = {"打开", "在新窗口打开", "改名", "删除"};
-        new Tr.Builder(this).setTitle(String.valueOf(m.get("title"))).setItems(items, (d, w) -> {
-            if (w == 0) cur.web.loadUrl(url);
-            else if (w == 1) openInNewTab(url);
-            else if (w == 2) editPair("书签改名", String.valueOf(m.get("title")), url, (n, u) -> {
-                m.put("title", n.isEmpty() ? u : n);
-                m.put("url", u);
-                saveList("bookmarks", l);
-                afterListChange();
-            });
-            else { l.remove(i); saveList("bookmarks", l); afterListChange(); Tr.toast(this, "已删除书签", Toast.LENGTH_SHORT).show(); }
-        }).show();
-    }
 
     private void showHistory() {
         List<Map<String, Object>> l = loadList("history");
@@ -1565,7 +1772,9 @@ public final class BrowserActivity extends Activity {
           .append("p.s{text-align:center;color:#888;font-size:12px;margin:0 0 14px}.hd{display:flex;justify-content:space-between;align-items:center;margin:16px 16px 8px}.hd b{font-size:14px;color:#666}.hd a{font-size:13px;color:#2f6bff;text-decoration:none}")
           .append(".g{display:grid;grid-template-columns:repeat(4,1fr);gap:12px 8px;padding:0 12px}.g a{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:#333;font-size:12px;overflow:hidden}.g a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}")
           .append(".g a b{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;margin-bottom:6px}.g a.add b{background:#fff;color:#2f6bff;border:1.5px dashed #9db6ff}")
-          .append(".l a{display:block;padding:11px 16px;background:#fff;border-bottom:1px solid #eee;color:#222;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}")
+          .append(".l a{display:flex;align-items:center;gap:12px;padding:9px 16px;background:#fff;border-bottom:1px solid #eee;color:#222;text-decoration:none}")
+          .append(".l a i{flex:none;width:32px;height:32px;border-radius:50%;color:#fff;font-style:normal;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center}")
+          .append(".l a span{flex:1;min-width:0;display:flex;flex-direction:column}.l a span b{font-weight:400;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.l a span small{color:#888;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}")
           .append(".tip{margin:22px 16px;padding:12px;border-radius:10px;background:#eaf1ff;color:#345;font-size:13px;line-height:1.7}</style></head><body>")
           .append("<h1>DM 浏览器</h1><p class='s'>点下载链接直接用 DM 下载 · 自动检测网页视频</p>")
           .append("<div class='hd'><b>常用网站</b><a href='dmact:editSites'>编辑</a></div><div class='g'>");
@@ -1581,7 +1790,15 @@ public final class BrowserActivity extends Activity {
         List<Map<String, Object>> bm = loadList("bookmarks");
         if (!bm.isEmpty()) {
             sb.append("<div class='hd'><b>书签</b><a href='dmact:editBookmarks'>管理</a></div><div class='l'>");
-            for (Map<String, Object> m : bm) sb.append("<a href='").append(esc(String.valueOf(m.get("url")))).append("'>").append(esc(String.valueOf(m.get("title")))).append("</a>");
+            // 和书签窗口一样：首字圆标、名字、网址
+            int[] colors = {0x3D7EFB, 0x2F9E7E, 0xE07A2E, 0x8B5CF6, 0xE5484D, 0x0EA5B7, 0xB7791F, 0x64748B};
+            for (Map<String, Object> m : bm) {
+                String u = String.valueOf(m.get("url")), name = String.valueOf(m.get("title")), host = hostOf(u).replaceFirst("^www\\.", "");
+                String src = name.trim().isEmpty() || name.equals(u) ? host : name.trim();
+                String letter = src.isEmpty() ? "?" : src.substring(0, src.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
+                sb.append("<a href='").append(esc(u)).append("'><i style='background:#").append(String.format("%06X", colors[Math.abs(hostOf(u).hashCode()) % colors.length])).append("'>")
+                  .append(esc(letter)).append("</i><span><b>").append(esc(name.isEmpty() ? u : name)).append("</b><small>").append(esc(host.isEmpty() ? u : host)).append("</small></span></a>");
+            }
             sb.append("</div>");
         }
         sb.append("<div class='tip'>小技巧：<br>· <b>长按</b>常用网站可以修改或删除；地址栏里的 <b>☆</b> 点一下加入书签<br>· 网页视频上<b>按住</b>倍速快进，<b>左右滑动</b>快进快退<br>· 底部<b>“视频”</b>显示检测到的视频，可下载或用 DM 播放器播放<br>· 地址栏右边的<b>数字</b>是窗口数，点它切换窗口<br>· 已开启<b>广告拦截</b>，右下角菜单里可以关闭，或设置某个网站不拦截</div></body></html>");

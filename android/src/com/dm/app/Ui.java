@@ -98,8 +98,18 @@ public final class Ui {
             pillBg.setColor(0xE6E3EAE8);
             pillBg.setCornerRadius(dp(a, 40));
             pillBg.setStroke(dp(a, 1), 0x14000000);
-            bar.setBackground(new android.graphics.drawable.InsetDrawable(pillBg, dp(a, 16), dp(a, 4), dp(a, 16), dp(a, 10)));
-            bar.setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 16));
+            // 贴近底部：页面延伸到系统导航栏（三条竖杠那一排）后面，胶囊往下压一点，和竖杠的距离只剩原来一半
+            bar.setBackground(new android.graphics.drawable.InsetDrawable(pillBg, dp(a, 16), dp(a, 4), dp(a, 16), dp(a, 2)));
+            bar.setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 8));
+            drawBehindNavBar(a);
+            bar.setOnApplyWindowInsetsListener((v, in) -> {
+                int nav = in.getStableInsetBottom(); // 只算导航栏（不算弹出的键盘）
+                int below = Math.max(0, nav - dp(a, NAV_OVERLAP_DP) + dp(a, 2)); // 胶囊下面留多少（原来是导航栏上面 2dp）
+                bar.setBackground(new android.graphics.drawable.InsetDrawable(pillBg, dp(a, 16), dp(a, 4), dp(a, 16), below));
+                bar.setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 6) + below);
+                navInset = nav;
+                return in;
+            });
         } else {
             bar.setBackgroundColor(0xFFFFFFFF);
             bar.setElevation(dp(a, 8));
@@ -108,6 +118,7 @@ public final class Ui {
         String[] names = {"下载", "浏览器", "播放器"};
         int[] icons = {com.dm.downloader.R.drawable.ic_tab_dl, com.dm.downloader.R.drawable.ic_tab_web, com.dm.downloader.R.drawable.ic_tab_play};
         Class<?>[] cls = {MainActivity.class, BrowserActivity.class, LibraryActivity.class};
+        final java.util.List<View> iconViews = new java.util.ArrayList<>();
         for (int i = 0; i < names.length; i++) {
             final int k = i;
             LinearLayout item = col(a);
@@ -127,6 +138,7 @@ public final class Ui {
                 if (i == current) ic.setBackground(gradient(GRAD_A, GRAD_B, dp(a, 100))); // 当前界面：图标在渐变胶囊里
             }
             item.addView(ic, lp(dp(a, 56), dp(a, 30)));
+            iconViews.add(ic);
             TextView t = text(a, names[i], soft ? 12 : 11, soft ? (i == current ? TEXT : 0xFF4A5557) : (i == current ? ACCENT : 0xFF8A94A6), i == current);
             t.setGravity(android.view.Gravity.CENTER);
             item.addView(t);
@@ -137,7 +149,62 @@ public final class Ui {
             });
             bar.addView(item, lp(0, -2, 1));
         }
+        compactWhenIdle(a, bar, iconViews);
         return bar;
+    }
+
+    /** 一会儿不碰屏幕：底部栏收起图标，只显示文字（变矮）；一碰屏幕就恢复 */
+    static final long IDLE_MS = 4000;
+
+    /** 底部栏往导航栏里压多少（原来离三条竖杠约 26dp，压一半） */
+    static final int NAV_OVERLAP_DP = 13;
+    /** 系统导航栏的高度（底部栏量到的），“＋”按钮之类贴底的东西用它往上让 */
+    static volatile int navInset = 0;
+
+    /** 清新风格有底部栏的页面：画到系统导航栏后面（导航栏变透明），底部栏自己让出位置 */
+    static void drawBehindNavBar(Activity a) {
+        android.view.Window w = a.getWindow();
+        w.setNavigationBarColor(0x00000000);
+        if (android.os.Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
+        View d = w.getDecorView();
+        d.setSystemUiVisibility(d.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    private static void compactWhenIdle(Activity a, LinearLayout bar, java.util.List<View> icons) {
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final boolean[] compact = {false};
+        final Runnable shrink = () -> {
+            if (compact[0] || !bar.isAttachedToWindow()) return;
+            compact[0] = true;
+            android.transition.TransitionManager.beginDelayedTransition(bar);
+            for (View v : icons) v.setVisibility(View.GONE);
+        };
+        final Runnable grow = () -> {
+            if (!compact[0]) return;
+            compact[0] = false;
+            android.transition.TransitionManager.beginDelayedTransition(bar);
+            for (View v : icons) v.setVisibility(View.VISIBLE);
+        };
+        final Runnable touched = () -> { h.removeCallbacks(shrink); grow.run(); h.postDelayed(shrink, IDLE_MS); };
+        // 整个界面的触摸都算（包括网页里）：包一层窗口回调，只看不拦
+        final android.view.Window w = a.getWindow();
+        final android.view.Window.Callback old = w.getCallback();
+        if (old != null && !java.lang.reflect.Proxy.isProxyClass(old.getClass())) {
+            w.setCallback((android.view.Window.Callback) java.lang.reflect.Proxy.newProxyInstance(
+                    android.view.Window.Callback.class.getClassLoader(), new Class<?>[]{android.view.Window.Callback.class},
+                    (proxy, m, args) -> {
+                        if ("dispatchTouchEvent".equals(m.getName()) && args != null && args[0] instanceof android.view.MotionEvent
+                                && ((android.view.MotionEvent) args[0]).getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                            try { touched.run(); } catch (Throwable ignored) { /* 只是外观，出错也不影响点击 */ }
+                        }
+                        try { return m.invoke(old, args); }
+                        catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                    }));
+        }
+        bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) { h.postDelayed(shrink, IDLE_MS); }
+            @Override public void onViewDetachedFromWindow(View v) { h.removeCallbacksAndMessages(null); }
+        });
     }
 
     // ================= 美化用的公共样式 =================

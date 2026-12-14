@@ -4,6 +4,8 @@
  *
  * 1. 电脑点“同步书签”：开始在 Wi-Fi 里等手机，显示 4 位配对码（窗口关掉就停止）
  * 2. 手机输入配对码，在 Wi-Fi 里广播 “DMSYNC1 FIND <配对码>” 到 UDP 47123；电脑核对配对码后回 “DMSYNC1 HERE <端口>”
+ *    不用输配对码：手机广播 “DMSYNC1 FIND ANY”，电脑的同步窗口开着时回 “DMSYNC1 HERE <端口> <配对码>”，手机直接连上
+ *    （只有在电脑上点了“和手机同步”、窗口开着的时候才回应，关掉就停止）
  *    （有的路由器不让设备互相发现，手机也可以手动填电脑上显示的地址）
  * 3. 手机把自己的书签 POST 到 http://电脑:端口/sync（请求头 X-DM-Code 带配对码），电脑合并后把结果发回，两边都存这份
  *
@@ -99,10 +101,11 @@ function start({ getData, onMerged, onStatus, log = () => {}, code: fixedCode, u
     });
     const udp = dgram.createSocket({ type: 'udp4', reuseAddr: true });
     udp.on('message', (msg, rinfo) => {
-      const m = /^DMSYNC1 FIND (\d{4})$/.exec(String(msg).trim());
+      const m = /^DMSYNC1 FIND (\d{4}|ANY)$/.exec(String(msg).trim());
       if (!m) return;
-      if (m[1] !== code) { log('书签同步：手机发来的配对码不对'); return; }
-      const reply = Buffer.from(`DMSYNC1 HERE ${server.address().port}`);
+      if (m[1] !== 'ANY' && m[1] !== code) { log('书签同步：手机发来的配对码不对'); return; }
+      // 手机不知道配对码（FIND ANY）：把配对码一起告诉它，不用手动输入
+      const reply = Buffer.from(m[1] === 'ANY' ? `DMSYNC1 HERE ${server.address().port} ${code}` : `DMSYNC1 HERE ${server.address().port}`);
       udp.send(reply, rinfo.port, rinfo.address);
       onStatus && onStatus('found', rinfo.address);
     });

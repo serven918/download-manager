@@ -191,8 +191,18 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         fab.setElevation(Ui.dp(this, 6));
         fab.setOnClickListener(v -> startActivity(new Intent(this, AddActivity.class)));
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 56), Gravity.BOTTOM | Gravity.END);
-        flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, Ui.soft ? 104 : 76)); // 清新风格的导航栏更高，“＋”放在它上面，不压住
+        flp.setMargins(0, 0, Ui.dp(this, 20), Ui.dp(this, Ui.soft ? 96 : 76)); // 清新风格的导航栏更高，“＋”放在它上面，不压住
         root.addView(fab, flp);
+        if (Ui.soft) {
+            // 页面画到了系统导航栏后面（见 Ui.drawBehindNavBar）：“＋”跟着底部栏，让出导航栏的高度
+            final int base = flp.bottomMargin;
+            fab.setOnApplyWindowInsetsListener((v, in) -> {
+                FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) v.getLayoutParams();
+                int m = base + Math.max(0, in.getStableInsetBottom() - Ui.dp(this, Ui.NAV_OVERLAP_DP));
+                if (l.bottomMargin != m) { l.bottomMargin = m; v.setLayoutParams(l); }
+                return in;
+            });
+        }
         setContentView(root);
     }
 

@@ -42,6 +42,15 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
     private final List<Item> all = new ArrayList<>();
     private final List<Item> shown = new ArrayList<>();
+    // 列表里显示的每一行：按名字归组后，一组是一行（点开后下面是这一组的每一集）
+    private static final class Row {
+        Item item;            // 一个视频（组标题时是 null）
+        String group;         // 组名（“末世”）
+        List<Item> members;   // 组里的视频
+        boolean child;        // 展开后组里的一集
+    }
+    private final List<Row> rows = new ArrayList<>();
+    private final java.util.Set<String> openGroups = new java.util.HashSet<>();
     private final List<Item> hiddenItems = new ArrayList<>(); // 已隐藏的视频
     private TextView hideBtn; // 多选栏里的“隐藏 / 恢复”
     private boolean unlocked;   // 已输入隐藏密码（离开播放器界面后重新上锁；去播放视频不算离开）
@@ -140,11 +149,16 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         lv.setSelector(new android.graphics.drawable.ColorDrawable(0));
         adapter = new Adapter();
         lv.setAdapter(adapter);
-        lv.setOnItemClickListener((p, v, i, id) -> { if (selecting) toggle(shown.get(i)); else play(shown.get(i)); });
+        lv.setOnItemClickListener((p, v, i, id) -> {
+            Row r = rows.get(i);
+            if (r.group != null) { if (selecting) toggleGroup(r.members); else toggleOpen(r.group); return; }
+            if (selecting) toggle(r.item); else play(r.item);
+        });
         lv.setOnItemLongClickListener((p, v, i, id) -> {
-            // 长按：进入多选并选中这一项
+            // 长按：进入多选并选中这一项（组：选中整组）
+            Row r = rows.get(i);
             if (!selecting) setSelecting(true);
-            toggle(shown.get(i));
+            if (r.group != null) toggleGroup(r.members); else toggle(r.item);
             return true;
         });
         box.addView(lv, new FrameLayout.LayoutParams(-1, -1));
@@ -170,6 +184,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         UpdateGate.check(this); // 打开软件就检测版本（不管先打开哪个界面）
         DmApp.get().manager().addListener(this);
         reload();
+        HideLock.firstRun(this, null); // 第一次打开播放器：提醒设置隐藏密码和管理密码（只提醒一次）
     }
 
     @Override
@@ -208,6 +223,18 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             seen.add(f.getAbsolutePath());
         }
         Set<String> hidden = pos.getStringSet("hidden", new HashSet<String>());
+        // “导入 → 加入手机里所有视频”：不复制，直接显示手机里原来的视频（新拍、新下的也会出现）
+        if (pos.getBoolean("phoneVideos", false) && canReadVideos()) {
+            for (String p : phoneVideos()) {
+                if (seen.contains(p) || hidden.contains(p) || p.startsWith(DmApp.downloadDir().getAbsolutePath() + "/")) continue;
+                File f = new File(p);
+                if (!f.isFile()) continue;
+                Item it = new Item();
+                it.file = f;
+                all.add(it);
+                seen.add(p);
+            }
+        }
         File[] files = DmApp.downloadDir().listFiles();
         if (files != null) for (File f : files) {
             if (f.isFile() && PlayerActivity.isMedia(f.getName()) && !seen.contains(f.getAbsolutePath()) && !hidden.contains(f.getAbsolutePath())) {
@@ -274,17 +301,22 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                     List<String> ids = new ArrayList<>();
                     Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
                     SharedPreferences.Editor ed = pos.edit();
+                    int notDeleted = 0;
                     for (Item it : list) {
                         String path = it.file.getAbsolutePath();
                         if (it.task != null) ids.add(it.task.id);
-                        else if (delFiles) it.file.delete();
+                        else if (delFiles) {
+                            // 手机里其他应用的视频（“加入手机里所有视频”）：安卓 11 以上 DM 没权限删，改成只从列表去掉
+                            if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); }
+                        }
                         else hidden.add(path); // 文件夹里的文件：只是不在列表里显示
                         ed.remove("pos:" + path);
                         all.remove(it);
                     }
                     ed.putStringSet("hidden", hidden).apply();
                     if (!ids.isEmpty()) Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
-                    Tr.toast(this, (delFiles ? "已删除 " : "已从列表移除 ") + list.size() + " 个", Toast.LENGTH_SHORT).show();
+                    if (notDeleted > 0) Tr.toast(this, "有 " + notDeleted + " 个是其他应用的视频，DM 没有权限删除文件，已从列表去掉（文件还在手机里）", Toast.LENGTH_LONG).show();
+                    else Tr.toast(this, (delFiles ? "已删除 " : "已从列表移除 ") + list.size() + " 个", Toast.LENGTH_SHORT).show();
                     if (selecting) setSelecting(false); else render();
                     render();
                 });
@@ -325,6 +357,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             t.setTextColor(on ? Color.WHITE : 0xFF4E5969);
             t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(Ui.CHIP, 0, this));
         }
+        buildRows();
         empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
         empty.setText(all.isEmpty()
                 ? "还没有视频或音频\n\n点右上角“导入”，把手机里的视频导进来\n或者点这里去 DM 浏览器找视频"
@@ -336,6 +369,44 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         ArrayList<String> l = new ArrayList<>();
         for (Item it : shown) l.add(it.file.getAbsolutePath());
         return l;
+    }
+
+    /** 按名字归组：“末世1、末世2、末世3”收成一行“末世”，点开才显示每一集（播放器设置里可以关掉） */
+    private void buildRows() {
+        rows.clear();
+        if (openGroups.isEmpty()) openGroups.addAll(pos.getStringSet("openGroups", new java.util.HashSet<String>()));
+        boolean on = pos.getBoolean("groupSeries", true) && !"hidden".equals(filter);
+        List<String> names = new ArrayList<>();
+        for (Item it : shown) names.add(it.file.getName());
+        List<com.dm.core.Series.Group> gs = on ? com.dm.core.Series.group(names) : null;
+        if (gs == null) {
+            for (Item it : shown) { Row r = new Row(); r.item = it; rows.add(r); }
+            return;
+        }
+        for (com.dm.core.Series.Group g : gs) {
+            if (g.key.isEmpty()) { Row r = new Row(); r.item = shown.get(g.items.get(0)); rows.add(r); continue; }
+            Row h = new Row();
+            h.group = g.key;
+            h.members = new ArrayList<>();
+            for (int i : g.items) h.members.add(shown.get(i));
+            rows.add(h);
+            if (openGroups.contains(g.key)) for (Item it : h.members) { Row r = new Row(); r.item = it; r.child = true; rows.add(r); }
+        }
+    }
+
+    private void toggleOpen(String g) {
+        if (!openGroups.remove(g)) openGroups.add(g);
+        pos.edit().putStringSet("openGroups", new java.util.HashSet<>(openGroups)).apply();
+        buildRows();
+        adapter.notifyDataSetChanged();
+    }
+
+    /** 多选时点组：整组选中 / 取消 */
+    private void toggleGroup(List<Item> members) {
+        boolean all = true;
+        for (Item it : members) if (!selected.contains(it.file.getAbsolutePath())) { all = false; break; }
+        for (Item it : members) { String k = it.file.getAbsolutePath(); if (all) selected.remove(k); else selected.add(k); }
+        updateSelect();
     }
 
     private void play(Item it) { keepUnlock = true; PlayerActivity.playFile(this, it.file, playlist()); }
@@ -503,9 +574,59 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     // ================= 导入视频 =================
     private static final int REQ_FILES = 41, REQ_FOLDER = 42;
 
-    /** “导入”：从手机里选视频和音频、导入整个文件夹，或者播放网址 */
+    private static final int REQ_READ_VIDEOS = 43;
+
+    /** 读手机里视频的权限：安卓 13 以上是“视频”，以前是“存储” */
+    private String readVideoPermission() {
+        return android.os.Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_VIDEO" : android.Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private boolean canReadVideos() {
+        return android.os.Build.VERSION.SDK_INT < 23 || checkSelfPermission(readVideoPermission()) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** 手机里所有视频的路径（系统媒体库） */
+    private List<String> phoneVideos() {
+        List<String> out = new ArrayList<>();
+        try (android.database.Cursor c = getContentResolver().query(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                new String[]{android.provider.MediaStore.MediaColumns.DATA}, null, null, null)) {
+            if (c != null) while (c.moveToNext()) { String p = c.getString(0); if (p != null) out.add(p); }
+        } catch (Exception e) { com.dm.core.DmLog.w("读手机里的视频出错：" + e); }
+        return out;
+    }
+
+    /** 打开 / 关闭“加入手机里所有视频” */
+    private void togglePhoneVideos() {
+        if (pos.getBoolean("phoneVideos", false)) {
+            pos.edit().putBoolean("phoneVideos", false).apply();
+            reload();
+            Tr.toast(this, "已不再显示手机里的其他视频（视频文件还在手机里）", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!canReadVideos()) { requestPermissions(new String[]{readVideoPermission()}, REQ_READ_VIDEOS); return; }
+        enablePhoneVideos();
+    }
+
+    private void enablePhoneVideos() {
+        pos.edit().putBoolean("phoneVideos", true).apply();
+        int before = all.size();
+        reload();
+        com.dm.core.DmLog.w("加入手机里所有视频：多了 " + (all.size() - before) + " 个");
+        Tr.toast(this, "已加入手机里的视频 " + Math.max(0, all.size() - before) + " 个（没有复制，不占空间）", Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != REQ_READ_VIDEOS) return;
+        if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) enablePhoneVideos();
+        else Tr.toast(this, "没有允许读取手机里的视频，加不进来。可以在系统设置 → 应用 → DM → 权限里打开", Toast.LENGTH_LONG).show();
+    }
+
+    /** “导入”：从手机里选视频和音频、导入整个文件夹、加入手机里所有视频 */
     private void askImport() {
-        String[] items = {"从手机里选视频和音频（可多选）", "导入整个文件夹"};
+        boolean on = pos.getBoolean("phoneVideos", false);
+        String[] items = {"从手机里选视频和音频（可多选）", "导入整个文件夹", on ? "不再显示手机里所有视频" : "加入手机里所有视频（不复制，不占空间）"};
         new Tr.Builder(this).setTitle("导入视频")
                 .setItems(items, (d, w) -> {
                     if (w == 0) {
@@ -515,7 +636,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                         try { startActivityForResult(i, REQ_FILES); } catch (Exception e) { Tr.toast(this, "这台手机打不开文件选择器", Toast.LENGTH_LONG).show(); }
                     } else if (w == 1) {
                         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER); } catch (Exception e) { Tr.toast(this, "这台手机打不开文件夹选择器", Toast.LENGTH_LONG).show(); }
-                    }
+                    } else if (w == 2) togglePhoneVideos();
                 })
                 .setNegativeButton("取消", null).show();
     }
@@ -678,13 +799,15 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     }
 
     private final class Adapter extends BaseAdapter {
-        @Override public int getCount() { return shown.size(); }
-        @Override public Object getItem(int i) { return shown.get(i); }
+        @Override public int getCount() { return rows.size(); }
+        @Override public Object getItem(int i) { return rows.get(i); }
         @Override public long getItemId(int i) { return i; }
 
         @Override
         public View getView(int i, View convert, ViewGroup parent) {
-            Item it = shown.get(i);
+            Row rw = rows.get(i);
+            if (rw.group != null) return groupView(rw);
+            Item it = rw.item;
             LibraryActivity a = LibraryActivity.this;
             boolean sel = selecting && selected.contains(it.file.getAbsolutePath());
             boolean audio = isAudio(it.file.getName());
@@ -760,6 +883,46 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             more.setOnClickListener(v -> menu(it)); // 更多：访问下载页面、用其他应用打开、分享、从头播放、删除
             more.setVisibility(selecting ? View.GONE : View.VISIBLE);
             row.addView(more, Ui.lp(Ui.dp(a, 40), Ui.dp(a, 44)));
+            LinearLayout wrap = Ui.col(a);
+            wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            wrap.setPadding(Ui.dp(a, rw.child ? 30 : 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));
+            wrap.addView(row);
+            return wrap;
+        }
+
+        /** 组标题：▸ 末世 · 3 个（看过几个），点开 / 收起 */
+        private View groupView(Row rw) {
+            LibraryActivity a = LibraryActivity.this;
+            boolean open = openGroups.contains(rw.group);
+            int sel = 0, seen = 0;
+            for (Item it : rw.members) {
+                if (selected.contains(it.file.getAbsolutePath())) sel++;
+                if (pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0) seen++;
+            }
+            LinearLayout row = Ui.row(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(Ui.card(a, selecting && sel == rw.members.size() ? 0xFFE3EDFF : Color.WHITE));
+            row.setElevation(Ui.dp(a, 1));
+            row.setPadding(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12));
+            if (selecting) {
+                android.widget.CheckBox cb = new android.widget.CheckBox(a);
+                cb.setChecked(sel == rw.members.size());
+                cb.setClickable(false);
+                cb.setFocusable(false);
+                row.addView(cb);
+            }
+            TextView arrow = Ui.text(a, open ? "▾" : "▸", 18, Ui.ACCENT, true);
+            arrow.setGravity(Gravity.CENTER);
+            row.addView(arrow, Ui.lp(Ui.dp(a, 28), -2));
+            TextView folder = Ui.text(a, "▤", 22, Ui.ACCENT, false);
+            row.addView(folder, Ui.margins(Ui.lp(-2, -2), a, 0, 0, 10, 0));
+            LinearLayout mid = Ui.col(a);
+            TextView name = Ui.text(a, rw.group, 15, Ui.TEXT, true);
+            name.setMaxLines(2);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mid.addView(name);
+            mid.addView(Ui.text(a, rw.members.size() + " 个" + (seen > 0 ? " · 看过 " + seen + " 个" : "") + (open ? "" : " · 点开看每一集"), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), a, 0, 3, 0, 0));
+            row.addView(mid, Ui.lp(0, -2, 1));
             LinearLayout wrap = Ui.col(a);
             wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             wrap.setPadding(Ui.dp(a, 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));

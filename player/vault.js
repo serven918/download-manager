@@ -3,7 +3,7 @@
 // - 隐藏：把文件挪进同一个文件夹里的隐藏文件夹 .dmplayer\hidden（同一个盘里挪，大文件也是一瞬间），
 //   电脑的文件夹里、其他播放器里都看不到；恢复时挪回原来的位置。
 // - 删除隐藏的视频：文件移到系统回收站。
-// - 密码只保存加盐后的 SHA-256，不保存原文。管理密码有默认值（代码里只有它的 SHA-256），可以改。
+// - 密码只保存加盐后的 SHA-256，不保存原文。管理密码没有默认值，要自己设置（设了以后可以改）。
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -11,7 +11,6 @@ const { execFile, execFileSync } = require('child_process');
 const { app, shell } = require('electron');
 
 const DIR = '.dmplayer';
-const ADMIN_DEFAULT_HASH = '8c5d04fde8a02e1308ff926347e85ec22c7dd2370ba43144acfa536daf58cf01'; // 默认管理密码的 SHA-256（不放原文）
 
 const file = () => path.join(app.getPath('userData'), 'vault.json');
 let state = null;
@@ -127,10 +126,11 @@ function isAdmin(pw) {
   if (pw == null) return false;
   const p = String(pw).trim();
   const a = load().admin;
-  return a && a.hash ? sha(a.salt + ':' + p) === a.hash : sha('dm-hide:' + p) === ADMIN_DEFAULT_HASH;
+  return !!(a && a.hash) && sha(a.salt + ':' + p) === a.hash;
 }
+/** 设置 / 修改管理密码：还没设过就直接设；设过了要先输对现在的 */
 function changeAdmin(oldPw, newPw) {
-  if (!isAdmin(oldPw)) return { ok: false, error: '现在的管理密码不对' };
+  if (adminChanged() && !isAdmin(oldPw)) return { ok: false, error: '现在的管理密码不对' };
   const p = String(newPw || '').trim();
   if (p.length < 6) return { ok: false, error: '新的管理密码至少 6 位' };
   const salt = id();

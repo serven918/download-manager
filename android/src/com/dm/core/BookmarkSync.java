@@ -32,10 +32,24 @@ public final class BookmarkSync {
     private BookmarkSync() { }
 
     public static final int UDP_PORT = 47123;
-    private static final Pattern HERE = Pattern.compile("^DMSYNC1 HERE (\\d+)$");
+    private static final Pattern HERE = Pattern.compile("^DMSYNC1 HERE (\\d+)(?: (\\d{4}))?$");
 
     /** 在 Wi-Fi 里找配对码对得上的电脑；找到返回 “地址:端口”，找不到返回 null */
     public static String find(String code, int timeoutMs, int udpPort) {
+        String[] r = search(code, timeoutMs, udpPort);
+        return r == null ? null : r[0];
+    }
+
+    /**
+     * 不用输配对码：找正在等同步的电脑（电脑上点了“和手机同步”、窗口开着）。
+     * 找到返回 {“地址:端口”, 配对码}；电脑是旧版本（不回配对码）或找不到返回 null。
+     */
+    public static String[] findAny(int timeoutMs, int udpPort) {
+        String[] r = search("ANY", timeoutMs, udpPort);
+        return r == null || r[1] == null ? null : r;
+    }
+
+    private static String[] search(String code, int timeoutMs, int udpPort) {
         try (DatagramSocket s = new DatagramSocket()) {
             s.setBroadcast(true);
             byte[] msg = ("DMSYNC1 FIND " + code).getBytes(StandardCharsets.UTF_8);
@@ -54,7 +68,7 @@ public final class BookmarkSync {
                     DatagramPacket p = new DatagramPacket(buf, buf.length);
                     try { s.receive(p); } catch (SocketTimeoutException e) { break; }
                     Matcher m = HERE.matcher(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8).trim());
-                    if (m.matches()) return p.getAddress().getHostAddress() + ":" + m.group(1);
+                    if (m.matches()) return new String[]{p.getAddress().getHostAddress() + ":" + m.group(1), m.group(2)};
                 }
             }
             DmLog.w("书签同步：广播 " + round + " 次没找到电脑");

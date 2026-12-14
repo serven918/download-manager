@@ -8,7 +8,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node test/engine.test.js && node test/hls.test.js && node test/linkdetect.test.js && node test/trash.test.js && node test/bmsync.test.js",
+    "test": "node test/engine.test.js && node test/hls.test.js && node test/linkdetect.test.js && node test/trash.test.js && node test/bmsync.test.js && node test/series.test.js",
     "dist": "electron-builder --win nsis",
     "dist:portable": "electron-builder --win portable",
     "release": "node scripts/release.js"

@@ -101,6 +101,23 @@ function ask(title, fields, okText = '确定') {
     body.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
   });
 }
+/** 密码框右边加一个眼睛：点一下显示密码，再点一下隐藏 */
+function withEye(i) {
+  const w = document.createElement('span');
+  w.className = 'pw-wrap';
+  const eye = document.createElement('button');
+  eye.type = 'button';
+  eye.className = 'pw-eye';
+  const OPEN = '<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>';
+  const SHUT = '<svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.74 2.74A11.8 11.8 0 0 0 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l3.35 3.34L21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2z"/></svg>';
+  const paint = () => { const shown = i.type === 'text'; eye.innerHTML = shown ? SHUT : OPEN; eye.title = shown ? '不显示密码' : '显示密码'; };
+  eye.onmousedown = (e) => e.preventDefault(); // 点眼睛时输入框不丢焦点
+  eye.onclick = () => { i.type = i.type === 'password' ? 'text' : 'password'; paint(); i.focus(); };
+  paint();
+  w.appendChild(i);
+  w.appendChild(eye);
+  return w;
+}
 /**
  * 多个按钮、可带输入框的对话框。fields: [{ key, label, type, placeholder }]，buttons: [{ id, label, primary, danger }]
  * 返回 { id: 点的按钮, values: { key: 输入的内容 } }；点“取消”返回 null
@@ -118,7 +135,7 @@ function choose(title, text, buttons, fields = [], opts = {}) {
       i.type = f.type || 'text';
       i.placeholder = f.placeholder || '';
       i.dataset.key = f.key;
-      l.appendChild(i);
+      l.appendChild(f.type === 'password' ? withEye(i) : i); // 密码框右边有眼睛：点一下显示密码
       body.appendChild(l);
     }
     const acts = $('#modal .actions');

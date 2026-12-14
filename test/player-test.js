@@ -519,6 +519,14 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#plTabs [data-v=hidden]').click()`);
     await sleep(400);
     const hz_askPw = await js(`({ title: document.getElementById('mTitle').textContent, type: document.querySelector('#mBody input')?.type })`);
+    // 密码框右边的眼睛：点一下显示密码，再点一下不显示
+    await js(`document.querySelector('#mBody input').value = 'abcd'`);
+    await js(`document.querySelector('#mBody .pw-eye').click()`);
+    const hz_eye1 = await js(`document.querySelector('#mBody input').type`);
+    await shot('pw-eye.png');
+    await js(`document.querySelector('#mBody .pw-eye').click()`);
+    const hz_eye2 = await js(`document.querySelector('#mBody input').type`);
+    check(hz_eye1 === 'text' && hz_eye2 === 'password', `密码框的眼睛：点一下显示密码（${hz_eye1}），再点一下不显示（${hz_eye2}）`);
     await js(`document.querySelector('#mBody input').value = '9999'; document.querySelector('#modal [data-choose=ok]').click()`);
     await sleep(400);
     const hz_stillLocked = await js(`!document.getElementById('modal').hidden && !document.querySelector('#plTabs [data-v=hidden]').classList.contains('on')`);
@@ -528,6 +536,10 @@ app.whenReady().then(async () => {
     const hz_opened = await js(`document.querySelector('#plTabs [data-v=hidden]').classList.contains('on') && document.getElementById('modal').hidden`);
     check(hz_askPw.title === '输入隐藏密码' && hz_askPw.type === 'password' && hz_stillLocked && hz_opened, '设了隐藏密码后：打开“隐藏”要输入密码，输错打不开；输对了自动打开（不用点“打开”）');
     // 管理密码可以改：改了以后旧的管理密码不能再用
+    // 没有默认的管理密码：没设过时什么都清除不了；第一次设不用输“现在的管理密码”
+    const hz_noAdm = !(await js(`window.dmp.vaultPw('adminChanged')`)) && !(await js(`window.dmp.vaultPw('reset', 'nope-xyz-000')`)) && !(await js(`window.dmp.vaultPw('reset', '')`));
+    const hz_first = await js(`window.dmp.vaultPw('changeAdmin', '', 'firstadm1')`);
+    check(hz_noAdm && hz_first.ok && (await js(`window.dmp.vaultPw('adminChanged')`)), '管理密码没有默认的：没设过时清除不了隐藏密码；第一次设置不用输“现在的管理密码”');
     require('../player/vault')._setAdminForTest('oldadmin1'); // 测试里先设一个已知的管理密码（不在代码里写默认的）
     const hz_ch1 = await js(`window.dmp.vaultPw('changeAdmin', 'wrong', 'newadmin1')`);
     const hz_ch2 = await js(`window.dmp.vaultPw('changeAdmin', 'oldadmin1', 'newadmin1')`);
@@ -799,6 +811,57 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#modal [data-choose=ok]').click()`);
     await sleep(300);
     check(/^\d{4}$/.test(bs.code || '') && /等待手机/.test(bs.status || ''), `书签页“和手机同步…”：显示配对码 ${bs.code}，地址 ${bs.addr}，“${bs.status}”`);
+
+    // 播放列表按名字归组：末世1、末世2、末世3 收成一个“末世”，点开看每一集
+    await js(`activate(tabs.find(x => x.pinned))`);
+    await js(`player.addItems(${JSON.stringify(['末世1.mp4', '末世2.mp4', '末世 第3集.mp4'].map((f) => ({ url: 'file:///' + f, name: f, path: path.join(media, '第01集.mp4'), size: 1000 })))}, false)`);
+    await sleep(400);
+    await js(`document.querySelector('#plTabs [data-v=video]').click()`);
+    await sleep(200);
+    const grp = () => js(`(() => { const h = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '末世'); return h ? { n: h.querySelector('small').textContent, open: h.classList.contains('open'), kids: document.querySelectorAll('#plItems .pli.child').length, names: [...document.querySelectorAll('#plItems .pli:not(.child) .m div')].map((x) => x.textContent) } : null; })()`);
+    const g1 = await grp();
+    await js(`[...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '末世').click()`);
+    await sleep(200);
+    const g2 = await grp();
+    await shot('pl-group.png');
+    await js(`[...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '末世').click()`);
+    await sleep(200);
+    check(g1 && /3/.test(g1.n) && !g1.open && g1.kids === 0 && !g1.names.some((x) => /末世/.test(x)) && g2 && g2.open && g2.kids === 3,
+      `播放列表按名字归组：末世1/2/3 收成“末世”（${g1 && g1.n}），点开显示 ${g2 && g2.kids} 集`);
+
+    // ⋮ 菜单里的“★ 书签…”：下拉列表选书签，能搜索
+    await js(`setBookmarks([{ title: '一个很长很长的书签名字，书签栏里放不下', url: 'https://a.test/1' }, { title: '另一个网站', url: 'https://b.test/' }])`);
+    await js(`openBmDrop()`);
+    await sleep(300);
+    const bd1 = await js(`({ shown: !document.getElementById('bmDrop').hidden, names: [...document.querySelectorAll('#bmdList .bmd-name')].map((x) => x.textContent) })`);
+    await shot('bm-drop.png');
+    await js(`(() => { const i = document.getElementById('bmdSearch'); i.value = '另一个'; i.dispatchEvent(new Event('input')); })()`);
+    await sleep(200);
+    const bd2 = await js(`[...document.querySelectorAll('#bmdList .bmd-name')].map((x) => x.textContent)`);
+    await js(`closeBmDrop()`);
+    check(bd1.shown && bd1.names.length === 2 && bd1.names[0].length > 15 && bd2.length === 1 && bd2[0] === '另一个网站', `⋮ → ★ 书签：下拉列出 ${bd1.names.length} 个书签（名字完整显示），搜索“另一个”剩 ${bd2.join('、')}`);
+
+    // 书签栏：书签多了不挤成一两个字，放不下的收进 »；书签页“批量删除”
+    await js(`setBookmarks(Array.from({ length: 30 }, (_, i) => ({ title: '一个比较长的书签名字 ' + (i + 1), url: 'https://site' + i + '.test/' })))`);
+    await sleep(400);
+    const bb = await js(`(() => { const v = [...document.querySelectorAll('#bookmarksBar button:not(.bm-more)')].filter((b) => !b.hidden); return { n: v.length, minW: Math.min(...v.map((b) => b.offsetWidth)), more: !!document.querySelector('#bookmarksBar .bm-more') }; })()`);
+    check(bb.more && bb.minW >= 60 && bb.n < 30, `书签栏：显示得下的 ${bb.n} 个保持正常宽度（最窄 ${bb.minW} 像素），其余收进 »`);
+    await js(`openSpecial('dm://bookmarks')`);
+    await sleep(800);
+    await js(`document.querySelector('.page.active [data-a=multi]').click()`);
+    await sleep(200);
+    await js(`(() => { const r = document.querySelectorAll('.page.active .bm-item'); r[0].click(); })()`);
+    await sleep(100);
+    await js(`(() => { const r = document.querySelectorAll('.page.active .bm-item'); r[1].click(); })()`);
+    await sleep(200);
+    const bsel = await js(`({ n: document.querySelector('.page.active .bm-seln').textContent, del: document.querySelector('.page.active [data-a=del]').textContent })`);
+    await shot('bm-page-select.png');
+    await js(`document.querySelector('.page.active [data-a=del]').click()`);
+    await sleep(400);
+    await js(`document.querySelector('#modal [data-choose=ok]').click()`);
+    await sleep(500);
+    const bleft = await js(`bookmarks().length`);
+    check(/2/.test(bsel.n) && /2/.test(bsel.del) && bleft === 28, `书签页批量删除：勾选 2 个（“${bsel.del}”），确认后剩 ${bleft} 个`);
 
     // 语言：设置 → 语言 换成英文 / 韩文，整个界面马上换过来；列出剩下没翻译的中文
     const plLeft = `(() => { const out = new Set(); const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const p = n.parentNode; if (!p || p.closest('script,style,[data-no-tr],#tabs,.page:not(.active),#helpPage')) continue; if (/[\u4e00-\u9fff]/.test(n.nodeValue) && p.getClientRects().length) out.add(n.nodeValue.trim()); } return [...out]; })()`;
