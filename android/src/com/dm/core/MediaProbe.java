@@ -115,7 +115,7 @@ public final class MediaProbe {
 
     /**
      * 排好顺序：同一个视频的“某个画质”如果总列表也在，就只留总列表；
-     * 时长和网页上正在播放的视频对得上（差 3 秒以内）的排第一；然后按时长从长到短（广告一般很短）。
+     * 时长和网页上正在播放的视频对得上（差 3 秒以内）的排第一；然后按集数正序（第1集、第2集…），短于 1 分钟的（可能是广告）放最后。
      */
     public static List<Item> arrange(List<String[]> found, Map<String, Info> infos, double playingSeconds) {
         Set<String> inMaster = new HashSet<>();
@@ -133,16 +133,37 @@ public final class MediaProbe {
             it.playing = playingSeconds > 0 && it.info != null && it.info.duration > 0 && Math.abs(it.info.duration - playingSeconds) <= 3;
             out.add(it);
         }
+        // 正在播放的排第一；很短的（可能是广告）放最后；其余按集数从小到大，认不出集数的保持网页里出现的先后（正序）
         Collections.sort(out, (x, y) -> {
             if (x.playing != y.playing) return x.playing ? -1 : 1;
-            double dx = x.info != null ? x.info.duration : 0, dy = y.info != null ? y.info.duration : 0;
-            return Double.compare(dy, dx);
+            boolean ax = isShort(x), ay = isShort(y);
+            if (ax != ay) return ax ? 1 : -1;
+            long ex = episode(x.url), ey = episode(y.url);
+            if (ex >= 0 && ey >= 0 && ex != ey) return Long.compare(ex, ey);
+            return 0;
         });
         // 只有一个“正在播放”才标（好几个都对得上就说明分不出来，不标）
         int n = 0;
         for (Item it : out) if (it.playing) n++;
         if (n > 1) for (Item it : out) it.playing = false;
         return out;
+    }
+
+    static boolean isShort(Item it) { return it.info != null && it.info.ok && it.info.duration > 0 && it.info.duration < 60; }
+
+    private static final java.util.regex.Pattern EP = java.util.regex.Pattern.compile(
+            "(?:第\\s*(\\d{1,4})\\s*[集话話期回])|(?:(?:^|[^a-z0-9])(?:ep|e)\\s*(\\d{1,4})(?![0-9]))|(?:^(\\d{1,4})(?:\\.[a-z0-9]{2,5})?$)",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 地址里的集数：“第12集.mp4”“EP03”“05.mp4” → 12、3、5；认不出返回 -1 */
+    static long episode(String url) {
+        String path = url.replaceAll("[?#].*$", "");
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        try { name = java.net.URLDecoder.decode(name, "UTF-8"); } catch (Exception ignored) { /* 保持原样 */ }
+        java.util.regex.Matcher m = EP.matcher(name);
+        if (!m.find()) return -1;
+        for (int g = 1; g <= 3; g++) if (m.group(g) != null) return Long.parseLong(m.group(g));
+        return -1;
     }
 
     /** 1920x1080 → 1080p */

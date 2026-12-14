@@ -327,7 +327,46 @@ function goHome() {
 
 // ================= 书签 =================
 function bookmarks() { return store.get('bookmarks', []); }
-function setBookmarks(b) { store.set('bookmarks', b); renderBookmarksBar(); updateBar(); refreshSpecial(); }
+/** 每个书签最后一次改动的时间（加、改名、删除都记），同步时以最后一次改动为准，删掉的不会又冒出来 */
+function bmMeta() { return store.get('bookmarksMeta', {}); }
+function setBookmarks(b, fromSync) {
+  if (!fromSync) {
+    const old = new Map(bookmarks().map((x) => [x.url, x])), now = new Map(b.map((x) => [x.url, x]));
+    const meta = bmMeta(), t = Date.now();
+    for (const u of old.keys()) if (!now.has(u)) meta[u] = { t, del: 1 };
+    for (const [u, x] of now) { const o = old.get(u); if (!o || o.title !== x.title) meta[u] = { t }; }
+    store.set('bookmarksMeta', meta);
+  }
+  store.set('bookmarks', b); renderBookmarksBar(); updateBar(); refreshSpecial();
+}
+
+// ---------- 书签局域网同步（和手机上的 DM 浏览器） ----------
+async function syncBookmarks() {
+  let info;
+  try { info = await window.dmp.bmSyncStart({ items: bookmarks(), meta: bmMeta() }); } catch (e) { toast('无法开始同步：' + (e.message || e)); return; }
+  const waiting = choose('同步书签（和手机）', '', [{ id: 'ok', label: '完成', primary: true }]);
+  const addr = info.ips.map((ip) => `${ip}:${info.port}`).join('  或  ') || '（没有找到这台电脑的 Wi-Fi 地址）';
+  $('#mBody').innerHTML = `<div class="bmsync"><p>手机和这台电脑连同一个 Wi-Fi，打开手机 DM 浏览器的“书签”，点“同步”，输入配对码：</p>`
+    + `<div class="bm-code" data-no-tr>${info.code}</div>`
+    + `<p class="m-text">手机找不到电脑时，在手机上填这个地址：<b data-no-tr>${esc(addr)}</b></p>`
+    + `<p class="bm-status">等待手机连接…</p>`
+    + `<p class="m-text small">两边的书签会合并到一起，删掉的两边一起删。数据只在你家的 Wi-Fi 里直接传，不经过任何服务器。第一次用时 Windows 可能会问是否允许 DM-player 访问网络，请选“允许”。</p></div>`;
+  await waiting;
+  window.dmp.bmSyncStop();
+}
+if (window.dmp && window.dmp.onBmSync) window.dmp.onBmSync((x) => {
+  const st = document.querySelector('#mBody .bm-status');
+  if (x.type === 'found' && st) st.textContent = '已找到手机，正在同步…';
+  else if (x.type === 'too-many' && st) { st.textContent = '配对码错太多次，已停止等待。请关闭后重新开始'; st.classList.add('err'); }
+  else if (x.type === 'merged') {
+    // 合并结果里没有网站小图标，用本机原来的
+    const icons = new Map(bookmarks().map((b) => [b.url, b.icon]));
+    setBookmarks(x.data.items.map((b) => (icons.get(b.url) ? { ...b, icon: icons.get(b.url) } : b)), true);
+    store.set('bookmarksMeta', x.data.meta);
+    if (st) { st.textContent = `已同步：现在两边都是 ${x.data.items.length} 个书签，可以点“完成”了`; st.classList.add('ok'); }
+    toast(`书签已同步（${x.data.items.length} 个）`);
+  }
+});
 async function toggleStar() {
   const t = active;
   if (!isWeb(t)) return;
@@ -418,8 +457,9 @@ function renderHistory(el) {
   draw();
 }
 function renderBookmarks(el) {
-  el.innerHTML = '<div class="listpage"><h2>书签</h2><div class="bar"><input placeholder="搜索书签"><button class="btn">添加书签…</button><button class="btn" data-a="import">导入书签…</button></div><div class="list"></div></div>';
+  el.innerHTML = '<div class="listpage"><h2>书签</h2><div class="bar"><input placeholder="搜索书签"><button class="btn">添加书签…</button><button class="btn" data-a="import">导入书签…</button><button class="btn" data-a="sync" title="和手机上的 DM 浏览器同步书签（连同一个 Wi-Fi）">和手机同步…</button></div><div class="list"></div></div>';
   $('[data-a=import]', el).onclick = importBookmarks;
+  $('[data-a=sync]', el).onclick = syncBookmarks;
   const input = $('input', el), list = $('.list', el);
   const draw = () => {
     const q = input.value.trim().toLowerCase();

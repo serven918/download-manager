@@ -1042,7 +1042,102 @@ public final class BrowserActivity extends Activity {
         return out;
     }
 
-    private void saveList(String key, List<Map<String, Object>> list) { prefs.edit().putString(key, Json.write(list)).apply(); }
+    private void saveList(String key, List<Map<String, Object>> list) {
+        if ("bookmarks".equals(key)) trackBookmarks(loadList("bookmarks"), list);
+        prefs.edit().putString(key, Json.write(list)).apply();
+    }
+
+    // ================= 书签同步（和电脑上的 DM-player，在家里的 Wi-Fi 里直接传） =================
+    /** 每个书签最后一次改动的时间（加、改名、删除都记），同步时以最后一次改动为准，删掉的不会又冒出来 */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> bookmarkMeta() {
+        Object o = Json.parse(prefs.getString("bookmarksMeta", "{}"));
+        return o instanceof Map ? new LinkedHashMap<>((Map<String, Object>) o) : new LinkedHashMap<>();
+    }
+
+    private void trackBookmarks(List<Map<String, Object>> old, List<Map<String, Object>> now) {
+        Map<String, Object> meta = bookmarkMeta();
+        long t = System.currentTimeMillis();
+        Map<String, String> o = new HashMap<>(), n = new HashMap<>();
+        for (Map<String, Object> m : old) o.put(String.valueOf(m.get("url")), String.valueOf(m.get("title")));
+        for (Map<String, Object> m : now) n.put(String.valueOf(m.get("url")), String.valueOf(m.get("title")));
+        for (String u : o.keySet()) if (!n.containsKey(u)) { Map<String, Object> x = new LinkedHashMap<>(); x.put("t", t); x.put("del", 1); meta.put(u, x); }
+        for (Map.Entry<String, String> e : n.entrySet()) {
+            if (!o.containsKey(e.getKey()) || !o.get(e.getKey()).equals(e.getValue())) { Map<String, Object> x = new LinkedHashMap<>(); x.put("t", t); meta.put(e.getKey(), x); }
+        }
+        prefs.edit().putString("bookmarksMeta", Json.write(meta)).apply();
+    }
+
+    private void syncBookmarks() { syncBookmarks("", false); }
+
+    private void syncBookmarks(String code0, boolean askAddr) {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), 0);
+        TextView tip = Ui.text(this, "电脑和手机连同一个 Wi-Fi。在电脑 DM-player 的“书签”里点“和手机同步…”，把电脑上显示的 4 位配对码填在这里：", 14, Ui.MUTED, false);
+        box.addView(tip);
+        final EditText code = new EditText(this);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        code.setHint("配对码（4 位数字）");
+        code.setText(code0);
+        box.addView(code);
+        final EditText addr = new EditText(this);
+        addr.setSingleLine();
+        addr.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        addr.setHint("电脑地址，例如 192.168.0.5:50123（找不到电脑时才填）");
+        box.addView(addr);
+        if (askAddr) {
+            TextView w = Ui.text(this, "没找到电脑：有的路由器不让设备互相发现。请把电脑同步窗口里显示的地址填在上面。", 13, 0xFFD93025, false);
+            box.addView(w);
+            addr.requestFocus();
+        }
+        new Tr.Builder(this).setTitle("和电脑同步书签").setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("同步", (d, w) -> {
+                    String c = code.getText().toString().trim();
+                    String a = addr.getText().toString().trim().replaceFirst("(?i)^https?://", "").replaceAll("/.*$", "");
+                    if (!c.matches("\\d{4}")) { Tr.toast(this, "请填电脑上显示的 4 位配对码", Toast.LENGTH_LONG).show(); syncBookmarks(c, askAddr); return; }
+                    doSync(c, a);
+                }).show();
+    }
+
+    private void doSync(String code, String addr) {
+        Tr.toast(this, addr.isEmpty() ? "正在 Wi-Fi 里找电脑…" : "正在同步…", Toast.LENGTH_SHORT).show();
+        final Map<String, Object> mine = new LinkedHashMap<>();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> m : loadList("bookmarks")) items.add(item(String.valueOf(m.get("title")), String.valueOf(m.get("url"))));
+        mine.put("items", items);
+        mine.put("meta", bookmarkMeta());
+        new Thread(() -> {
+            String hp = addr.isEmpty() ? com.dm.core.BookmarkSync.find(code, 4000, com.dm.core.BookmarkSync.UDP_PORT) : (addr.contains(":") ? addr : null);
+            if (hp == null) {
+                com.dm.core.DmLog.w("书签同步：没找到电脑");
+                h.post(() -> { if (!isFinishing()) syncBookmarks(code, true); });
+                return;
+            }
+            try {
+                Map<String, Object> r = com.dm.core.BookmarkSync.sync(hp, code, mine);
+                h.post(() -> {
+                    List<Map<String, Object>> got = new ArrayList<>();
+                    for (Object o : (List<?>) r.get("items")) if (o instanceof Map) {
+                        Map<?, ?> m = (Map<?, ?>) o;
+                        got.add(item(String.valueOf(m.get("title")), String.valueOf(m.get("url"))));
+                    }
+                    // 存合并结果（不再记改动时间：时间用电脑发回的）
+                    prefs.edit().putString("bookmarks", Json.write(got)).putString("bookmarksMeta", Json.write(r.get("meta") instanceof Map ? r.get("meta") : new LinkedHashMap<>())).apply();
+                    afterListChange();
+                    com.dm.core.DmLog.w("书签同步：完成，共 " + got.size() + " 个");
+                    Tr.toast(this, "已同步：现在两边都是 " + got.size() + " 个书签", Toast.LENGTH_LONG).show();
+                });
+            } catch (com.dm.core.BookmarkSync.WrongCode e) {
+                h.post(() -> { Tr.toast(this, "配对码不对，请看电脑上显示的配对码", Toast.LENGTH_LONG).show(); syncBookmarks("", !addr.isEmpty()); });
+            } catch (Exception e) {
+                com.dm.core.DmLog.w("书签同步失败 " + e);
+                h.post(() -> new Tr.Builder(this).setTitle("同步失败")
+                        .setMessage("连不上电脑：" + e.getMessage() + "\n\n请确认电脑上的同步窗口还开着、手机和电脑连的是同一个 Wi-Fi。电脑第一次同步时，Windows 可能会问是否允许 DM-player 访问网络，要选“允许”。")
+                        .setPositiveButton("知道了", null).show());
+            }
+        }).start();
+    }
 
     private static Map<String, Object> item(String title, String url) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -1083,6 +1178,7 @@ public final class BrowserActivity extends Activity {
             new Tr.Builder(this).setTitle("还没有书签")
                     .setMessage("打开网页后点地址栏里的 ☆ 就能加入书签。\n\n也可以把 Chrome 里的书签导入进来。")
                     .setNegativeButton("关闭", null)
+                    .setNeutralButton("和电脑同步", (d, w) -> syncBookmarks())
                     .setPositiveButton("导入 Chrome 书签", (d, w) -> importBookmarks()).show();
             return;
         }
@@ -1093,7 +1189,8 @@ public final class BrowserActivity extends Activity {
                 .setNeutralButton("全部删除", (d, w) -> new Tr.Builder(this).setMessage("删除全部 " + l.size() + " 个书签？")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("删除", (d2, w2) -> { saveList("bookmarks", new ArrayList<>()); afterListChange(); }).show())
-                .setPositiveButton("导入", (d, w) -> importBookmarks())
+                .setPositiveButton("同步 / 导入", (d, w) -> new Tr.Builder(this)
+                        .setItems(new String[]{"和电脑同步书签（DM-player）", "导入书签文件"}, (d2, w2) -> { if (w2 == 0) syncBookmarks(); else importBookmarks(); }).show())
                 .setNegativeButton("关闭", null).show();
     }
 

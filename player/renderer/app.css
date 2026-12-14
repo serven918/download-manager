@@ -454,3 +454,10 @@ body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
 /* 英文、韩文字长，一行放不下时换到第二行（中文一行放得下） */
 #plTabs { flex-wrap: wrap; row-gap: 4px; }
 #plSelBar { flex-wrap: wrap; row-gap: 4px; }
+
+/* 书签同步：配对码 */
+.bmsync .bm-code { font: 700 44px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 10px; text-align: center; margin: 14px 0; color: var(--accent, #1a73e8); }
+.bmsync .bm-status { font-weight: 600; margin: 12px 0 6px; }
+.bmsync .bm-status.ok { color: #188038; }
+.bmsync .bm-status.err { color: #d93025; }
+.bmsync .small { font-size: 12px; }

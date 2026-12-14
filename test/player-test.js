@@ -345,7 +345,7 @@ app.whenReady().then(async () => {
     const files = dl.filter((d) => d.state === 'done').map((d) => d.file);
     const mp3 = files.find((f) => f.endsWith('.mp3')), ts = files.find((f) => f.endsWith('.ts'));
     check(mp3 && fs.statSync(mp3).size === fs.statSync(path.join(media, '歌曲.mp3')).size, `下载音频：保存为 ${mp3 ? path.basename(mp3) : '（失败 ' + JSON.stringify(dl) + '）'}，大小和原文件一样（${mp3 ? fs.statSync(mp3).size : 0} / ${fs.statSync(path.join(media, '歌曲.mp3')).size}）`);
-    check(ts && fs.statSync(ts).size === 338400 * 2, `下载 m3u8 视频流：两段合成一个文件 ${ts ? path.basename(ts) + '（' + fs.statSync(ts).size + ' 字节）' : '（失败）'}`);
+    check(ts && fs.statSync(ts).size === fs.readdirSync(path.join(media, 'hls')).filter((f) => f.endsWith('.ts')).reduce((n, f) => n + fs.statSync(path.join(media, 'hls', f)).size, 0), `下载 m3u8 视频流：两段合成一个文件 ${ts ? path.basename(ts) + '（' + fs.statSync(ts).size + ' 字节）' : '（失败）'}`);
     await js(`document.getElementById('btnDl').click()`);
     await sleep(300);
     check(await js(`document.querySelectorAll('#dropdown .dd-dl.done').length`) >= 2, '工具栏“下载”按钮：下拉显示下载进度和完成的文件（打开 / 文件夹）');
@@ -788,6 +788,17 @@ app.whenReady().then(async () => {
     const rc2 = await js(`({ n: document.querySelectorAll('#recentList div').length, hidden: document.getElementById('recentBox').hidden, saved: localStorage.getItem('dmp.recent') })`);
     check(JSON.stringify(rc1) === JSON.stringify(['b.mp4', '网络视频']) && /清除全部最近播放/.test(rcDlg) && rc2.n === 0 && rc2.hidden && rc2.saved === '[]',
       `最近播放：点一行的 ✕ 只去掉这一条（剩 ${rc1.join('、')}），点“清除”确认后全部清空`);
+
+    // 书签同步：书签页点“和手机同步…”，显示 4 位配对码和电脑地址；点“完成”停止等待
+    await js(`openSpecial('dm://bookmarks')`);
+    await sleep(800);
+    await js(`document.querySelector('.page.active [data-a=sync]').click()`);
+    await sleep(1500);
+    const bs = await js(`({ code: (document.querySelector('#mBody .bm-code') || {}).textContent, status: (document.querySelector('#mBody .bm-status') || {}).textContent, addr: (document.querySelector('#mBody b') || {}).textContent })`);
+    await shot('bm-sync.png');
+    await js(`document.querySelector('#modal [data-choose=ok]').click()`);
+    await sleep(300);
+    check(/^\d{4}$/.test(bs.code || '') && /等待手机/.test(bs.status || ''), `书签页“和手机同步…”：显示配对码 ${bs.code}，地址 ${bs.addr}，“${bs.status}”`);
 
     // 语言：设置 → 语言 换成英文 / 韩文，整个界面马上换过来；列出剩下没翻译的中文
     const plLeft = `(() => { const out = new Set(); const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const p = n.parentNode; if (!p || p.closest('script,style,[data-no-tr],#tabs,.page:not(.active),#helpPage')) continue; if (/[\u4e00-\u9fff]/.test(n.nodeValue) && p.getClientRects().length) out.add(n.nodeValue.trim()); } return [...out]; })()`;

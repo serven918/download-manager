@@ -661,6 +661,23 @@ ipcMain.handle('vault-lists', () => {
 ipcMain.handle('vault-hide', (_e, items) => { const r = vault.hide(items); log.w(`隐藏视频 ${r.ok} 个，跳过 ${r.skipped} 个`); return r; });
 ipcMain.handle('vault-unhide', (_e, ids) => { const back = vault.unhide(ids); log.w(`恢复隐藏的视频 ${back.length} 个`); return back.map(mediaInfo); });
 ipcMain.handle('vault-delete-hidden', async (_e, ids) => { const r = await vault.deleteHidden(ids); log.w(`删除隐藏的视频 ${r.count} 个（${r.files} 个文件移到回收站）`); return r; });
+// ---------- 书签局域网同步（和安卓 DM 浏览器） ----------
+const bmsync = require('./bmsync');
+let bmSession = null, bmData = { items: [], meta: {} };
+ipcMain.handle('bmsync-start', async (e, data) => {
+  if (bmSession) { bmSession.stop(); bmSession = null; }
+  bmData = data || { items: [], meta: {} };
+  const send = (ch, x) => { try { if (!e.sender.isDestroyed()) e.sender.send(ch, x); } catch (_) { /* 窗口关了 */ } };
+  bmSession = await bmsync.start({
+    getData: () => bmData,
+    onMerged: (m) => { bmData = m; send('bmsync', { type: 'merged', data: m }); },
+    onStatus: (type, from) => send('bmsync', { type, from }),
+    log: (...a) => log.w(...a),
+  });
+  return { code: bmSession.code, port: bmSession.port, ips: bmSession.ips, udpOk: bmSession.udpOk };
+});
+ipcMain.handle('bmsync-stop', () => { if (bmSession) { bmSession.stop(); bmSession = null; log.w('书签同步：停止等待'); } });
+
 ipcMain.handle('vault-pw', (_e, op, a, b) => {
   if (op === 'has') return vault.hasPw();
   if (op === 'check') return vault.checkPw(a);

@@ -1365,5 +1365,17 @@
  "：本页已拦截 {0} 个": ": {0} blocked on this page",
  "隐藏（列表）": "Hidden",
  "{0} · 看到 {1}": "{0} · watched to {1}",
- "{0} 看到 {1}": "{0} watched to {1}"
+ "{0} 看到 {1}": "{0} watched to {1}",
+ "和手机同步…": "Sync with phone…",
+ "和手机上的 DM 浏览器同步书签（连同一个 Wi-Fi）": "Sync bookmarks with DM Browser on your phone (same Wi-Fi)",
+ "同步书签（和手机）": "Sync bookmarks (with phone)",
+ "手机和这台电脑连同一个 Wi-Fi，打开手机 DM 浏览器的“书签”，点“同步”，输入配对码：": "Connect the phone and this computer to the same Wi-Fi, open \"Bookmarks\" in DM Browser on the phone, tap \"Sync\" and enter the pairing code:",
+ "手机找不到电脑时，在手机上填这个地址：": "If the phone can't find the computer, enter this address on the phone:",
+ "等待手机连接…": "Waiting for the phone…",
+ "已找到手机，正在同步…": "Phone found, syncing…",
+ "配对码错太多次，已停止等待。请关闭后重新开始": "Too many wrong pairing codes, stopped waiting. Close and start again",
+ "已同步：现在两边都是 {0} 个书签，可以点“完成”了": "Synced: both sides now have {0} bookmarks. You can click \"Done\"",
+ "书签已同步（{0} 个）": "Bookmarks synced ({0})",
+ "无法开始同步：{0}": "Can't start syncing: {0}",
+ "两边的书签会合并到一起，删掉的两边一起删。数据只在你家的 Wi-Fi 里直接传，不经过任何服务器。第一次用时 Windows 可能会问是否允许 DM-player 访问网络，请选“允许”。": "Bookmarks on both sides are merged, and deleted ones are deleted on both. Data goes directly over your home Wi-Fi, never through any server. The first time, Windows may ask whether to allow DM-player network access; choose \"Allow\"."
 }

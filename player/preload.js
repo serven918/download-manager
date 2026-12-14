@@ -5,6 +5,9 @@ const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
 
 contextBridge.exposeInMainWorld('dmp', {
+  bmSyncStart: (data) => ipcRenderer.invoke('bmsync-start', data), // 书签局域网同步
+  bmSyncStop: () => ipcRenderer.invoke('bmsync-stop'),
+  onBmSync: (cb) => ipcRenderer.on('bmsync', (_e, x) => cb(x)),
   i18n: () => ipcRenderer.sendSync('i18n:get'), // 界面语言和词典
   setLang: (l) => ipcRenderer.invoke('i18n:set', l),
   openDialog: call('open-dialog'),

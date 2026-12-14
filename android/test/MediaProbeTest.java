@@ -30,7 +30,24 @@ public class MediaProbeTest {
 
         // 网页里拿不到正在播放的时长：不标“正在播放”，按时长从长到短
         List<MediaProbe.Item> out2 = MediaProbe.arrange(found, infos, 0);
-        check(!out2.get(0).playing && out2.get(0).url.equals(master), "拿不到播放时长：不乱标，长的排前面");
+        check(!out2.get(0).playing && out2.get(0).url.equals(master), "拿不到播放时长：不乱标，广告排后面");
+        // 好几集：按集数正序（第1、2、3、10集），短广告放最后，不按时长从长到短
+        Map<String, MediaProbe.Info> in3 = new HashMap<>();
+        String[] eps = {"https://v.test/%E7%AC%AC3%E9%9B%86.mp4", "https://v.test/ad.mp4", "https://v.test/%E7%AC%AC10%E9%9B%86.mp4", "https://v.test/%E7%AC%AC1%E9%9B%86.mp4", "https://v.test/%E7%AC%AC2%E9%9B%86.mp4"};
+        double[] dur = {1500, 20, 1800, 1200, 1600};
+        List<String[]> f3 = new ArrayList<>();
+        for (int i = 0; i < eps.length; i++) { MediaProbe.Info x = new MediaProbe.Info(); x.ok = true; x.duration = dur[i]; in3.put(eps[i], x); f3.add(new String[]{eps[i], "p"}); }
+        List<MediaProbe.Item> o3 = MediaProbe.arrange(f3, in3, 0);
+        StringBuilder sb = new StringBuilder();
+        for (MediaProbe.Item it : o3) sb.append(it.url.substring(it.url.lastIndexOf('/') + 1)).append(' ');
+        check(o3.get(0).url.equals(eps[3]) && o3.get(1).url.equals(eps[4]) && o3.get(2).url.equals(eps[0]) && o3.get(3).url.equals(eps[2]) && o3.get(4).url.equals(eps[1]), "按集数正序，广告最后：" + sb);
+        // 认不出集数的：保持网页里出现的先后顺序
+        Map<String, MediaProbe.Info> in4 = new HashMap<>();
+        String[] ids = {"https://v.test/a8f3k.m3u8", "https://v.test/zz01q.m3u8", "https://v.test/b77x.m3u8"};
+        List<String[]> f4 = new ArrayList<>();
+        for (int i = 0; i < ids.length; i++) { MediaProbe.Info x = new MediaProbe.Info(); x.ok = true; x.duration = 900 + i * 300; in4.put(ids[i], x); f4.add(new String[]{ids[i], "p"}); }
+        List<MediaProbe.Item> o4 = MediaProbe.arrange(f4, in4, 0);
+        check(o4.get(0).url.equals(ids[0]) && o4.get(1).url.equals(ids[1]) && o4.get(2).url.equals(ids[2]), "认不出集数：按检测到的先后顺序（正序）");
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);
     }
