@@ -167,7 +167,14 @@ public final class Ui {
         w.setNavigationBarColor(0x00000000);
         if (android.os.Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
         View d = w.getDecorView();
-        d.setSystemUiVisibility(d.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        int ui = d.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        // 清新风格是浅色页面：状态栏、导航栏也用浅色（深色图标）。不然有的手机（例如三星）会在导航栏垫一层深灰色，
+        // 把底部栏的下半截盖住（浏览器页没有顶栏，以前就是这样）
+        w.setStatusBarColor(0xFFE6EEEC);
+        if (android.os.Build.VERSION.SDK_INT >= 29) w.setStatusBarContrastEnforced(false);
+        if (android.os.Build.VERSION.SDK_INT >= 23) ui |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (android.os.Build.VERSION.SDK_INT >= 26) ui |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        d.setSystemUiVisibility(ui);
         // 有的手机（例如三星新系统）这样设置后页面顶部也会跑到状态栏下面，标题被压住：顶部空出状态栏的高度
         View content = a.findViewById(android.R.id.content);
         if (content != null) {
