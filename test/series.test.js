@@ -25,7 +25,9 @@ const g3 = groupSeries(['末世 第十集.mp4', '末世 第二集.mp4', '末世 
 try { assert.deepStrictEqual(g3[0].items.slice(0, 3), [2, 1, 0]); console.log('✓ 中文集数也能排：第一集、第二集、第十集'); } catch (e) { console.log('✗ 中文集数顺序不对：' + JSON.stringify(g3)); fail++; }
 const { renameInGroup } = require('../player/renderer/series.js');
 const r4 = [renameInGroup('《西游记》1.ts', '《西游记》', '西游记'), renameInGroup('《西游记》 - 12.mp4', '《西游记》', '西游记'), renameInGroup('别的.mp4', '《西游记》', '西游记')];
-const ok4 = JSON.stringify(r4) === JSON.stringify(['西游记1.ts', '西游记 - 12.mp4', null]);
-console.log((ok4 ? '✓' : '✗') + ' 整组改名：《西游记》1.ts → 西游记1.ts，别的不动'); if (!ok4) fail++;
+r4.push(renameInGroup('小李 - 1.mp4', '小李', '小李'), renameInGroup('小李_第3集.mp4', '小李', '小李'), renameInGroup('小李.mp4', '小李', '小李'));
+r4.push(renameInGroup('小李-1.mp4', '小李', '《小李》'), renameInGroup('小李-1.mp4', '小李', '李'), renameInGroup('小李-1.mp4', '小李', '李-'));
+const ok4 = JSON.stringify(r4) === JSON.stringify(['西游记1.ts', '西游记12.mp4', null, '小李1.mp4', '小李第3集.mp4', '小李.mp4', '《小李》1.mp4', '李1.mp4', '李-1.mp4']);
+console.log((ok4 ? '✓' : '✗') + ' 整组改名：《西游记》1.ts → 西游记1.ts，小李 - 1 → 小李1（组名不变也整理），别的不动'); if (!ok4) fail++;
 console.log(fail ? '有失败' : '全部通过');
 process.exit(fail ? 1 : 0);

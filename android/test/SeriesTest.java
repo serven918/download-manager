@@ -33,7 +33,13 @@ public class SeriesTest {
         if (!ok3) fail++;
         // 整组改名：《西游记》1 → 西游记1（集数、扩展名不变）
         boolean ok4 = "西游记1.ts".equals(Series.renameInGroup("《西游记》1.ts", "《西游记》", "西游记"))
-                && "西游记 - 12.mp4".equals(Series.renameInGroup("《西游记》 - 12.mp4", "《西游记》", "西游记"))
+                && "西游记12.mp4".equals(Series.renameInGroup("《西游记》 - 12.mp4", "《西游记》", "西游记"))
+                && "小李1.mp4".equals(Series.renameInGroup("小李 - 1.mp4", "小李", "小李"))
+                && "小李第3集.mp4".equals(Series.renameInGroup("小李_第3集.mp4", "小李", "小李"))
+                && "小李.mp4".equals(Series.renameInGroup("小李.mp4", "小李", "小李"))
+                && "《小李》1.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "《小李》"))
+                && "李1.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "李"))
+                && "李-1.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "李-"))
                 && Series.renameInGroup("别的.mp4", "《西游记》", "西游记") == null;
         System.out.println((ok4 ? "✓ " : "✗ ") + "整组改名：《西游记》1.ts → 西游记1.ts，别的不动");
         if (!ok4) fail++;

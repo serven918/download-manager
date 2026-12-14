@@ -1109,9 +1109,9 @@ const player = (() => {
   }
   /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记1、2…” */
   async function askRenameGroup(key, items) {
-    const r = await ask(`整组改名（${items.length} 个）`, [{ key: 'name', label: '组名（后面的集数不变）', value: key }], '改名');
+    const r = await ask(`整组改名（${items.length} 个）`, [{ key: 'name', label: '组名（集数紧跟在后面，例如 小李1、小李2）', value: key }], '改名');
     const nk = r && (r.name || '').trim();
-    if (!nk || nk === key) return;
+    if (!nk) return; // 组名不变也照样整理：“小李 - 1”→“小李1”
     let ok = 0;
     const bad = [];
     for (const i of items) {

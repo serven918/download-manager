@@ -50,11 +50,12 @@
     for (const g of out) if (g.key) g.items = g.items.map((i, k) => [i, episodeOf(names[i]), k]).sort((x, y) => (x[1] - y[1]) || (x[2] - y[2])).map((x) => x[0]);
     return out;
   }
-  /** 整组改名：“《西游记》1.ts”这一组从“《西游记》”改成“西游记” → “西游记1.ts”（集数、扩展名不变）；开头不是旧组名的返回 null */
+  /** 整组改名：“《西游记》1.ts”这一组从“《西游记》”改成“西游记” → “西游记1.ts”（集数、扩展名不变）；开头不是旧组名的返回 null。
+   *  组名和集数之间的“ - ”“-”“_”空格去掉，紧跟在一起：“小李 - 1.mp4” → “小李1.mp4”（组名不变也照样整理） */
   function renameInGroup(name, oldKey, newKey) {
     const n = String(name || ''), o = String(oldKey || '');
     if (!o || !n.toLowerCase().startsWith(o.toLowerCase())) return null;
-    return String(newKey).trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') + n.slice(o.length);
+    return String(newKey).trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') + n.slice(o.length).replace(/^[\s\-_—–·~]+(?=[0-9０-９第零一二两三四五六七八九十百])/, '');
   }
   root.renameInGroup = renameInGroup;
   root.seriesKey = seriesKey;

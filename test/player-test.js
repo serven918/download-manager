@@ -891,6 +891,21 @@ app.whenReady().then(async () => {
     await shot('pl-rename-group.png');
     check(JSON.stringify(rnFiles) === JSON.stringify(['西游记1.mp4', '西游记2.mp4']) && rnGroup, `整组改名：《西游记》1、2 → ${rnFiles.join('、')}，列表里的组也叫“西游记”了`);
     check(rnPos === 7, `改名后看到哪里跟着走（第 2 集还是从 ${rnPos} 秒接着看）`);
+    // 组名不变也整理：“小李 - 1、小李 - 2” 整组改名成“小李” → “小李1、小李2”
+    {
+      const lDir = path.join(tmp, 'rename2');
+      fs.mkdirSync(lDir, { recursive: true });
+      const ln = ['小李 - 1.mp4', '小李 - 2.mp4'];
+      for (const n of ln) fs.copyFileSync(path.join(media, '第01集.mp4'), path.join(lDir, n));
+      await js(`player.addItems(${JSON.stringify(ln.map((f) => ({ url: dmUrl(path.join(lDir, f)), name: f, path: path.join(lDir, f), size: 1000 })))}, false)`);
+      await sleep(300);
+      await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '小李'); player.askRenameGroup('小李', g.dataset.items.split(',').map(Number)); })()`);
+      await sleep(300);
+      await js(`document.getElementById('mOk').click()`);
+      await sleep(1200);
+      const lf = fs.readdirSync(lDir).sort();
+      check(JSON.stringify(lf) === JSON.stringify(['小李1.mp4', '小李2.mp4']), `整组改名组名不变：小李 - 1、小李 - 2 → ${lf.join('、')}`);
+    }
 
     // 导出书签：存成 Chrome 格式的书签文件，清空后再导入回来，一个不少
     {

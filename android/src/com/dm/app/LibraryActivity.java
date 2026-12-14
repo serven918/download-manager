@@ -388,7 +388,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
     /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记1、2…” */
     private void askRenameGroup(String key, List<Item> members) {
-        nameDialog("整组改名（" + members.size() + " 个）", key, "", (n) -> {
+        // 组名不变也照样整理：“小李 - 1”→“小李1”
+        nameDialog("整组改名（" + members.size() + " 个）", key, "", true, (n) -> {
             int ok = 0;
             List<String> bad = new ArrayList<>();
             for (Item it : members) {
@@ -406,7 +407,10 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     }
 
     /** 改名输入框：后面显示不能改的扩展名 */
-    private void nameDialog(String title, String value, String suffix, java.util.function.Consumer<String> done) {
+    private void nameDialog(String title, String value, String suffix, java.util.function.Consumer<String> done) { nameDialog(title, value, suffix, false, done); }
+
+    /** allowSame：名字没改也执行（整组改名时用来整理集数前面的“ - ”） */
+    private void nameDialog(String title, String value, String suffix, boolean allowSame, java.util.function.Consumer<String> done) {
         android.widget.EditText et = new android.widget.EditText(this);
         et.setSingleLine();
         et.setText(value);
@@ -423,7 +427,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             String n = Util.sanitize(et.getText().toString().trim());
             if (n.isEmpty()) { et.setError(Tr.t("名字不能为空")); return; }
             d.dismiss();
-            if (!n.equals(value)) done.accept(n);
+            if (allowSame || !n.equals(value)) done.accept(n);
         }));
         if (d.getWindow() != null) d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         d.show();

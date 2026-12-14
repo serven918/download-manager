@@ -1453,5 +1453,6 @@
  "已取消配对": "Unpaired",
  "已取消配对：这台手机以后要重新输入配对码": "Unpaired: this phone will need the pairing code again",
  "取消后，手机要重新输入配对码才能同步。": "After this, phones need the pairing code again to sync.",
- "第一次同步后手机和电脑会互相记住（配对），以后只要电脑开着 DM-player（缩在右下角也行），手机点“同步”就直接同步，这个窗口不用再打开。两边的书签会合并到一起，删掉的两边一起删。数据只在你家的 Wi-Fi 里直接传，不经过任何服务器。第一次用时 Windows 可能会问是否允许 DM-player 访问网络，请选“允许”。": "After the first sync, the phone and computer remember each other (paired). From then on, as long as DM-player is running (in the tray is fine), tapping \"Sync\" on the phone syncs directly — no need to open this window. Bookmarks from both sides are merged; deletions apply to both. Data goes directly over your Wi-Fi, never through a server. The first time, Windows may ask whether DM-player can access the network — choose \"Allow\"."
+ "第一次同步后手机和电脑会互相记住（配对），以后只要电脑开着 DM-player（缩在右下角也行），手机点“同步”就直接同步，这个窗口不用再打开。两边的书签会合并到一起，删掉的两边一起删。数据只在你家的 Wi-Fi 里直接传，不经过任何服务器。第一次用时 Windows 可能会问是否允许 DM-player 访问网络，请选“允许”。": "After the first sync, the phone and computer remember each other (paired). From then on, as long as DM-player is running (in the tray is fine), tapping \"Sync\" on the phone syncs directly — no need to open this window. Bookmarks from both sides are merged; deletions apply to both. Data goes directly over your Wi-Fi, never through a server. The first time, Windows may ask whether DM-player can access the network — choose \"Allow\".",
+ "组名（集数紧跟在后面，例如 小李1、小李2）": "Group name (episode numbers follow directly, e.g. Name1, Name2)"
 }
