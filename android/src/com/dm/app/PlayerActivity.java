@@ -317,7 +317,7 @@ public final class PlayerActivity extends Activity {
             int pos = curKey == null || !prefs.getBoolean("resume", true) ? 0 : prefs.getInt("pos:" + curKey, 0);
             if (pos > 5000 && video.getDuration() > 0 && pos < video.getDuration() - 5000) {
                 preciseSeek(pos); // 精确跳到上次看到的地方（普通跳转会退到前面的关键帧，早好几秒）
-                Toast.makeText(this, "已从上次的位置 " + fmt(pos) + " 继续播放", Toast.LENGTH_SHORT).show();
+                Tr.toast(this, "已从上次的位置 " + fmt(pos) + " 继续播放", Toast.LENGTH_SHORT).show();
             }
             video.start();
             applySpeed(speed);
@@ -332,7 +332,7 @@ public final class PlayerActivity extends Activity {
         });
         video.setOnErrorListener((p, what, extra) -> {
             prepared = false;
-            new AlertDialog.Builder(this)
+            new Tr.Builder(this)
                     .setTitle("无法播放")
                     .setMessage("DM 播放器不支持这个文件的格式或编码。要用手机上的其他应用打开吗？")
                     .setNegativeButton("关闭", (d, w) -> finish())
@@ -380,7 +380,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void playAt(int i) {
-        if (i < 0 || i >= playlist.size()) { Toast.makeText(this, i < 0 ? "已经是第一个了" : "已经是最后一个了", Toast.LENGTH_SHORT).show(); return; }
+        if (i < 0 || i >= playlist.size()) { Tr.toast(this, i < 0 ? "已经是第一个了" : "已经是最后一个了", Toast.LENGTH_SHORT).show(); return; }
         savePos();
         index = i;
         video.stopPlayback();
@@ -536,7 +536,7 @@ public final class PlayerActivity extends Activity {
         String[] names = new String[SPEEDS.length];
         int cur = 2;
         for (int i = 0; i < SPEEDS.length; i++) { names[i] = fmtSpeed(SPEEDS[i]) + "倍"; if (SPEEDS[i] == speed) cur = i; }
-        new AlertDialog.Builder(this).setTitle("播放速度")
+        new Tr.Builder(this).setTitle("播放速度")
                 .setSingleChoiceItems(names, cur, (d, w) -> {
                     speed = SPEEDS[w];
                     prefs.edit().putString("speed", fmtSpeed(speed)).apply(); // 记住，下次也用这个速度
@@ -732,7 +732,7 @@ public final class PlayerActivity extends Activity {
     private void enterPip() {
         if (Build.VERSION.SDK_INT < 26 || !prepared) return;
         try { enterPictureInPictureMode(pipParams()); }
-        catch (Exception e) { Toast.makeText(this, "这台手机不支持小窗播放，或在系统设置里关闭了 DM 的“画中画”权限", Toast.LENGTH_LONG).show(); }
+        catch (Exception e) { Tr.toast(this, "这台手机不支持小窗播放，或在系统设置里关闭了 DM 的“画中画”权限", Toast.LENGTH_LONG).show(); }
     }
 
     @android.annotation.TargetApi(26)

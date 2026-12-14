@@ -18,6 +18,7 @@ public final class DmApp extends Application {
     public static final String CH_PROGRESS = "progress";
     public static final String CH_DONE = "done";
     private static DmApp instance;
+    private final java.util.WeakHashMap<android.app.Activity, Boolean> translated = new java.util.WeakHashMap<>();
     private TaskManager manager;
     private final Handler main = new Handler(Looper.getMainLooper());
 
@@ -33,6 +34,7 @@ public final class DmApp extends Application {
             if (prev != null) prev.uncaughtException(th, ex);
         });
         Ui.loadTheme(this); // 经典 / 清新 风格
+        Tr.init(this); // 界面语言：中文 / English / 한국어
         // 导入的广告拦截扩展规则（规则多时读取要几百毫秒，放到后台）
         new Thread(() -> com.dm.core.ExtRules.init(new java.io.File(getFilesDir(), "extrules")), "dm-extrules").start();
         // 清新风格：每个界面打开时叠加清新主题（弹窗、开关、勾选框跟着换颜色）
@@ -40,7 +42,10 @@ public final class DmApp extends Application {
             @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) {
                 if (Ui.soft && !(a instanceof PlayerActivity)) a.getTheme().applyStyle(com.dm.downloader.R.style.SoftOverlay, true);
             }
-            @Override public void onActivityStarted(android.app.Activity a) { }
+            @Override public void onActivityStarted(android.app.Activity a) {
+                // 英文、韩文界面：每个界面打开时装上自动翻译（每个界面只装一次）
+                if (Tr.on() && !translated.containsKey(a)) { translated.put(a, Boolean.TRUE); Tr.watch(a); }
+            }
             @Override public void onActivityResumed(android.app.Activity a) { }
             @Override public void onActivityPaused(android.app.Activity a) { }
             @Override public void onActivityStopped(android.app.Activity a) { }

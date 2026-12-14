@@ -91,8 +91,8 @@ public final class DownloadService extends Service implements TaskManager.Listen
         String title = active > 0 ? "DM 正在下载 " + active + " 个任务" : queued > 0 ? "DM：" + queued + " 个任务排队中" : "DM";
         String text = "↓ " + Util.fmtBytes((long) speed) + "/s" + (total > 0 ? " · " + pct + "%" : "") + (queued > 0 && active > 0 ? " · " + queued + " 个排队" : "");
         return builder(DmApp.CH_PROGRESS)
-                .setContentTitle(title)
-                .setContentText(text)
+                .setContentTitle(Tr.t(title))
+                .setContentText(Tr.t(text))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -131,8 +131,8 @@ public final class DownloadService extends Service implements TaskManager.Listen
                         : Actions.viewIntent(this, f);
                 PendingIntent pi = PendingIntent.getActivity(this, t.id.hashCode(), view, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 Notification n = builder(DmApp.CH_DONE)
-                        .setContentTitle("下载完成")
-                        .setContentText(t.filename + " · 点击打开")
+                        .setContentTitle(Tr.t("下载完成"))
+                        .setContentText(Tr.t(t.filename + " · 点击打开"))
                         .setAutoCancel(true)
                         .setContentIntent(pi)
                         .build();
@@ -146,8 +146,8 @@ public final class DownloadService extends Service implements TaskManager.Listen
     public void onFailed(Task t) {
         main.post(() -> {
             Notification n = builder(DmApp.CH_DONE)
-                    .setContentTitle("下载出错")
-                    .setContentText(t.filename + "：" + t.error)
+                    .setContentTitle(Tr.t("下载出错"))
+                    .setContentText(Tr.t(t.filename + "：" + t.error))
                     .setAutoCancel(true)
                     .setContentIntent(openApp())
                     .build();

@@ -354,7 +354,7 @@ function renderBookmarksBar() {
   for (const x of b.slice(0, 40)) {
     const btn = document.createElement('button');
     btn.title = x.title + '\n' + x.url;
-    btn.innerHTML = `${x.icon ? `<img src="${esc(x.icon)}" alt="" onerror="this.remove()">` : ''}${esc(x.title)}`;
+    btn.innerHTML = `${x.icon ? `<img src="${esc(x.icon)}" alt="" onerror="this.remove()">` : ''}<span data-no-tr>${esc(x.title)}</span>`;
     btn.onclick = (e) => { if (e.ctrlKey) makeTab(x.url, { background: true }); else navigate(x.url, active.pinned ? null : active); };
     btn.onauxclick = (e) => { if (e.button === 1) makeTab(x.url, { background: true }); };
     btn.oncontextmenu = (e) => { e.preventDefault(); bookmarkMenu(x); };
@@ -551,6 +551,7 @@ function renderSettings(el) {
   const row = (l, s, c) => `<div class="set-row"><div class="l">${l}${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
   el.innerHTML = `<div class="listpage"><h2>设置</h2>
   <div class="set-group"><h3>主题与外观</h3>
+    ${row('<span data-no-tr>语言 / Language / 언어</span>', '', `<select id="setLang"><option value="auto">自动（跟随系统）</option><option value="zh" data-no-tr>中文</option><option value="en" data-no-tr>English</option><option value="ko" data-no-tr>한국어</option></select>`)}
     ${row('界面风格', '经典：仿 Chrome 的灰白色；清新：灰绿底色、大圆角、半透明卡片', sel('theme', [['classic', '经典'], ['soft', '清新']]))}
   </div>
   <div class="set-group"><h3>播放器</h3>
@@ -579,6 +580,8 @@ function renderSettings(el) {
     ${row('不屏蔽广告的网站', (settings.adAllow || []).join('、') || '没有', '<button class="btn" data-act="allow">管理…</button>')}
   </div>
   <p class="muted" style="text-align:center;margin:18px 0 0;font-size:12px">版本、检查更新和导出日志在窗口右上角的“关于”里（最小化按钮左边）</p></div>`;
+  // 语言：存在主进程里，换了以后整个窗口重新打开页面
+  { const r = window.dmp.i18n ? window.dmp.i18n() : null; const s = $('#setLang', el); s.value = (r && r.setting) || 'auto'; s.onchange = () => window.dmp.setLang(s.value); }
   $$('[data-k]', el).forEach((i) => {
     i.onchange = () => {
       const k = i.dataset.k;

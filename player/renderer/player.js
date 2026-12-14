@@ -226,7 +226,7 @@ const player = (() => {
     for (const x of r) {
       const d = document.createElement('div');
       const pos = store.get('pos.' + x.url, 0);
-      d.innerHTML = `<span>${esc(x.name)}</span><small>${pos ? '看到 ' + fmtTime(pos) : ''}</small><button class="rx" title="从最近播放里去掉（不删除文件）">✕</button>`;
+      d.innerHTML = `<span data-no-tr>${esc(x.name)}</span><small>${pos ? '看到 ' + fmtTime(pos) : ''}</small><button class="rx" title="从最近播放里去掉（不删除文件）">✕</button>`;
       d.onclick = () => addItems([x], true);
       d.querySelector('.rx').onclick = (e) => { e.stopPropagation(); store.set('recent', store.get('recent', []).filter((y) => y.url !== x.url)); renderRecent(); };
       box.appendChild(d);
@@ -944,7 +944,7 @@ const player = (() => {
       d.dataset.i = i;
       const pos = store.get('pos.' + it.url, 0), dur = store.get('dur.' + it.url, 0);
       const info = view === 'hidden' ? `${fmtSize(it.size)} · 隐藏中${it.missing ? ' · 文件找不到了' : ''}` : (it.remote ? '网络视频' : fmtSize(it.size));
-      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : shownN}</span><div class="m"><div title="${esc(it.name)}">${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
+      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : shownN}</span><div class="m"><div title="${esc(it.name)}" data-no-tr>${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
       d.onclick = (e) => {
         // 点左边的勾选框：只选中 / 取消选中这一项，不播放
         if (e.target.closest('.ck')) { if (sel.has(it.url)) sel.delete(it.url); else sel.add(it.url); anchor = i; paintSel(); return; }

@@ -84,6 +84,29 @@ public final class AboutActivity extends Activity {
         }
         card.addView(pick, Ui.lp(-1, -2));
 
+        // 语言：自动（跟着手机）/ 中文 / English / 한국어，选了马上换
+        card = section(box, "语言");
+        {
+            final String[] codes = {"auto", "zh", "en", "ko"};
+            final String[] names = {Tr.t("自动（跟随系统）"), "中文", "English", "한국어"};
+            int cur = java.util.Arrays.asList(codes).indexOf(Tr.setting());
+            final TextView langNow = Ui.text(this, names[Math.max(0, cur)], 14, Ui.MUTED, false);
+            langNow.setTag("no-tr");
+            row(card, "语言 / Language / 언어", null, langNow, 0, v -> {
+                // 语言名字用各自的文字显示，不翻译
+                android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle("语言 / Language / 언어")
+                        .setSingleChoiceItems(names, Math.max(0, java.util.Arrays.asList(codes).indexOf(Tr.setting())), (dd, w) -> {
+                            dd.dismiss();
+                            if (codes[w].equals(Tr.setting())) return;
+                            Tr.set(this, codes[w]);
+                            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                            startActivity(new Intent(this, AboutActivity.class));
+                            overridePendingTransition(0, 0);
+                        }).create();
+                d.show();
+            });
+        }
+
         card = section(box, "帮助");
         row(card, "版本更新内容", "每个版本改了什么", null, 0, help("help.html", "版本更新内容", "changelog"));
         row(card, "使用说明", "下载、浏览器、播放器怎么用", null, 0, help("help.html", "使用说明", null));
@@ -131,10 +154,10 @@ public final class AboutActivity extends Activity {
                     .putExtra(Intent.EXTRA_STREAM, FilesProvider.uriFor(out))
                     .putExtra(Intent.EXTRA_SUBJECT, "DM 日志")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            android.widget.Toast.makeText(this, "日志已保存到：下载/DM/DM日志.txt", android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Tr.toast(this, "日志已保存到：下载/DM/DM日志.txt", android.widget.Toast.LENGTH_LONG).show();
             startActivity(Intent.createChooser(send, "把日志发给…"));
         } catch (Exception e) {
-            android.widget.Toast.makeText(this, "导出日志失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Tr.toast(this, "导出日志失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
         }
     }
 

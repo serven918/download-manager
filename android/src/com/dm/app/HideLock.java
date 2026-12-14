@@ -72,7 +72,7 @@ final class HideLock {
         b.addView(e1);
         b.addView(e2);
         b.addView(Ui.text(a, "管理密码用来在忘记隐藏密码时清除它。请记好新的管理密码：忘了就只能卸载重装才能重置。", 12, Ui.MUTED, false));
-        AlertDialog d = new AlertDialog.Builder(a).setTitle("修改管理密码").setView(b)
+        AlertDialog d = new Tr.Builder(a).setTitle("修改管理密码").setView(b)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", null).create();
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -83,7 +83,7 @@ final class HideLock {
             setAdmin(a, p1);
             com.dm.core.DmLog.w("管理密码已修改");
             d.dismiss();
-            Toast.makeText(a, "管理密码已修改，请记好新密码", Toast.LENGTH_LONG).show();
+            Tr.toast(a, "管理密码已修改，请记好新密码", Toast.LENGTH_LONG).show();
             if (done != null) done.run();
         }));
         showKeyboard(d);
@@ -124,7 +124,7 @@ final class HideLock {
         LinearLayout b = box(a);
         EditText e = pwField(a, "隐藏密码");
         b.addView(e);
-        AlertDialog d = new AlertDialog.Builder(a).setTitle("输入隐藏密码").setView(b)
+        AlertDialog d = new Tr.Builder(a).setTitle("输入隐藏密码").setView(b)
                 .setNegativeButton("取消", null)
                 .setNeutralButton("忘记密码", (x, w) -> forgot(a, ok))
                 .setPositiveButton("打开", null).create();
@@ -156,14 +156,14 @@ final class HideLock {
         b.addView(t);
         EditText e = pwField(a, "管理密码");
         b.addView(e);
-        AlertDialog d = new AlertDialog.Builder(a).setTitle("忘记密码").setView(b)
+        AlertDialog d = new Tr.Builder(a).setTitle("忘记密码").setView(b)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确定", null).create();
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (!isAdmin(a, e.getText().toString())) { e.setText(""); e.setError("管理密码不对"); return; }
             d.dismiss();
             clear(a);
-            Toast.makeText(a, "已清除隐藏密码，请设置新密码", Toast.LENGTH_LONG).show();
+            Tr.toast(a, "已清除隐藏密码，请设置新密码", Toast.LENGTH_LONG).show();
             setNew(a, afterReset);
         }));
         showKeyboard(d);
@@ -178,7 +178,7 @@ final class HideLock {
         b.addView(e1);
         b.addView(e2);
         b.addView(Ui.text(a, "忘记密码时可以用管理密码清除。", 12, Ui.MUTED, false));
-        AlertDialog d = new AlertDialog.Builder(a).setTitle("设置隐藏密码").setView(b)
+        AlertDialog d = new Tr.Builder(a).setTitle("设置隐藏密码").setView(b)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", null).create();
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -187,7 +187,7 @@ final class HideLock {
             if (!p1.equals(p2)) { e2.setText(""); e2.setError("两次输入的不一样"); return; }
             set(a, p1);
             d.dismiss();
-            Toast.makeText(a, "已设置隐藏密码", Toast.LENGTH_SHORT).show();
+            Tr.toast(a, "已设置隐藏密码", Toast.LENGTH_SHORT).show();
             if (done != null) done.run();
         }));
         showKeyboard(d);
@@ -197,10 +197,10 @@ final class HideLock {
     /** 设置里点“隐藏视频密码”：没有就设置；有就修改或关闭（都要先输入旧密码） */
     static void manage(Activity a, Runnable changed) {
         if (!hasPassword(a)) { setNew(a, changed); return; }
-        new AlertDialog.Builder(a).setTitle("隐藏视频密码")
+        new Tr.Builder(a).setTitle("隐藏视频密码")
                 .setItems(new String[]{"修改密码", "关闭密码（打开“已隐藏”不再需要密码）"}, (x, w) -> unlock(a, () -> {
                     if (w == 0) setNew(a, changed);
-                    else { clear(a); Toast.makeText(a, "已关闭隐藏密码", Toast.LENGTH_SHORT).show(); if (changed != null) changed.run(); }
+                    else { clear(a); Tr.toast(a, "已关闭隐藏密码", Toast.LENGTH_SHORT).show(); if (changed != null) changed.run(); }
                 }))
                 .setNegativeButton("取消", null).show();
     }

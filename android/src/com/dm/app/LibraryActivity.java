@@ -92,14 +92,14 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         hideBtn = barBtn("隐藏", v -> {
             List<Item> l = new ArrayList<>();
             for (Item it : shown) if (selected.contains(it.file.getAbsolutePath())) l.add(it);
-            if (l.isEmpty()) { Toast.makeText(this, "请先勾选视频", Toast.LENGTH_SHORT).show(); return; }
+            if (l.isEmpty()) { Tr.toast(this, "请先勾选视频", Toast.LENGTH_SHORT).show(); return; }
             if ("hidden".equals(filter)) restore(l); else askHide(l);
         });
         sb.addView(hideBtn);
         sb.addView(barBtn("删除", v -> {
             List<Item> l = new ArrayList<>();
             for (Item it : shown) if (selected.contains(it.file.getAbsolutePath())) l.add(it);
-            if (l.isEmpty()) Toast.makeText(this, "请先勾选要删除的", Toast.LENGTH_SHORT).show();
+            if (l.isEmpty()) Tr.toast(this, "请先勾选要删除的", Toast.LENGTH_SHORT).show();
             else askDelete(l);
         }));
         sb.addView(barBtn("取消", v -> setSelecting(false)));
@@ -247,9 +247,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         selected.clear();
         normalBar.setVisibility(on ? View.GONE : View.VISIBLE);
         selectBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on && shown.isEmpty()) { Toast.makeText(this, "这里没有视频", Toast.LENGTH_SHORT).show(); setSelecting(false); return; }
+        if (on && shown.isEmpty()) { Tr.toast(this, "这里没有视频", Toast.LENGTH_SHORT).show(); setSelecting(false); return; }
         hideBtn.setText("hidden".equals(filter) ? "恢复" : "隐藏");
-        if (on) Toast.makeText(this, "hidden".equals(filter) ? "点视频勾选，可以一次恢复或删除多个" : "点视频勾选，可以一次隐藏或删除多个", Toast.LENGTH_SHORT).show();
+        if (on) Tr.toast(this, "hidden".equals(filter) ? "点视频勾选，可以一次恢复或删除多个" : "点视频勾选，可以一次隐藏或删除多个", Toast.LENGTH_SHORT).show();
         updateSelect();
     }
 
@@ -284,7 +284,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                     }
                     ed.putStringSet("hidden", hidden).apply();
                     if (!ids.isEmpty()) Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
-                    Toast.makeText(this, (delFiles ? "已删除 " : "已从列表移除 ") + list.size() + " 个", Toast.LENGTH_SHORT).show();
+                    Tr.toast(this, (delFiles ? "已删除 " : "已从列表移除 ") + list.size() + " 个", Toast.LENGTH_SHORT).show();
                     if (selecting) setSelecting(false); else render();
                     render();
                 });
@@ -367,7 +367,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         if (it.hid) { items.add("恢复显示（相册里重新看得到）"); acts.add(() -> restore(Collections.singletonList(it))); }
         else { items.add("隐藏（相册里看不到）"); acts.add(() -> askHide(Collections.singletonList(it))); }
         items.add("删除…"); acts.add(() -> askDelete(Collections.singletonList(it)));
-        new AlertDialog.Builder(this).setTitle(it.file.getName()).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
+        new Tr.Builder(this).setTitle(it.file.getName()).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
     private void openInBrowser(String url) {
@@ -384,7 +384,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     static File hiddenDir() { return new File(DmApp.downloadDir(), ".hidden"); }
 
     private void askHide(List<Item> list) {
-        new AlertDialog.Builder(this)
+        new Tr.Builder(this)
                 .setTitle(list.size() == 1 ? "隐藏“" + list.get(0).file.getName() + "”" : "隐藏选中的 " + list.size() + " 个")
                 .setMessage("隐藏后，手机相册和其他播放器里都看不到这些视频。\n在这里点“已隐藏”可以继续播放，也可以随时恢复。")
                 .setNegativeButton("取消", null)
@@ -396,7 +396,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
     /** hide=true：移到隐藏文件夹；false：移回原来的位置 */
     private void moveItems(List<Item> list, boolean hide) {
-        Toast.makeText(this, hide ? "正在隐藏…" : "正在恢复…", Toast.LENGTH_SHORT).show();
+        Tr.toast(this, hide ? "正在隐藏…" : "正在恢复…", Toast.LENGTH_SHORT).show();
         SharedPreferences hm = getSharedPreferences("hiddenMap", MODE_PRIVATE); // 隐藏后的文件名 → 原来的路径
         Actions.bg(() -> {
             int ok = 0, fail = 0;
@@ -439,12 +439,12 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 reload();
                 if (hide && fok > 0 && !HideLock.hasPassword(this) && !pos.getBoolean("askedHidePw", false)) {
                     pos.edit().putBoolean("askedHidePw", true).apply();
-                    new AlertDialog.Builder(this).setTitle("设置隐藏密码？")
+                    new Tr.Builder(this).setTitle("设置隐藏密码？")
                             .setMessage("设置后，要输入密码才能打开“已隐藏”。以后也可以在播放器设置里设置。")
                             .setNegativeButton("以后再说", null)
                             .setPositiveButton("设置密码", (d, w) -> HideLock.setNew(this, () -> unlocked = true)).show();
                 }
-                Toast.makeText(this, (hide ? "已隐藏 " : "已恢复 ") + fok + " 个" + (ffail > 0 ? "，" + ffail + " 个失败（文件可能不是 DM 下载或导入的）" : "")
+                Tr.toast(this, (hide ? "已隐藏 " : "已恢复 ") + fok + " 个" + (ffail > 0 ? "，" + ffail + " 个失败（文件可能不是 DM 下载或导入的）" : "")
                         + (hide ? "\n点“已隐藏”可以查看和恢复" : ""), Toast.LENGTH_LONG).show();
             });
         });
@@ -506,15 +506,15 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     /** “导入”：从手机里选视频和音频、导入整个文件夹，或者播放网址 */
     private void askImport() {
         String[] items = {"从手机里选视频和音频（可多选）", "导入整个文件夹"};
-        new AlertDialog.Builder(this).setTitle("导入视频")
+        new Tr.Builder(this).setTitle("导入视频")
                 .setItems(items, (d, w) -> {
                     if (w == 0) {
                         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "audio/*"})
                                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                        try { startActivityForResult(i, REQ_FILES); } catch (Exception e) { Toast.makeText(this, "这台手机打不开文件选择器", Toast.LENGTH_LONG).show(); }
+                        try { startActivityForResult(i, REQ_FILES); } catch (Exception e) { Tr.toast(this, "这台手机打不开文件选择器", Toast.LENGTH_LONG).show(); }
                     } else if (w == 1) {
-                        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER); } catch (Exception e) { Toast.makeText(this, "这台手机打不开文件夹选择器", Toast.LENGTH_LONG).show(); }
+                        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER); } catch (Exception e) { Tr.toast(this, "这台手机打不开文件夹选择器", Toast.LENGTH_LONG).show(); }
                     }
                 })
                 .setNegativeButton("取消", null).show();
@@ -536,7 +536,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 List<Uri> found = new ArrayList<>();
                 listTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree), found, 0);
                 runOnUiThread(() -> {
-                    if (found.isEmpty()) Toast.makeText(this, "这个文件夹里没有视频或音频", Toast.LENGTH_LONG).show();
+                    if (found.isEmpty()) Tr.toast(this, "这个文件夹里没有视频或音频", Toast.LENGTH_LONG).show();
                     else importUris(found);
                 });
             }).start();
@@ -574,7 +574,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         TextView detail = Ui.text(this, "", 12, Ui.MUTED, false);
         box.addView(detail);
         final boolean[] cancel = {false};
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("导入视频").setView(box).setCancelable(false)
+        AlertDialog dlg = new Tr.Builder(this).setTitle("导入视频").setView(box).setCancelable(false)
                 .setNegativeButton("取消", (d, w) -> cancel[0] = true).show();
         new Thread(() -> {
             File dir = DmApp.downloadDir();
@@ -641,7 +641,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 if (fskip > 0) r.append("，").append(fskip).append(" 个之前已经导入过");
                 if (ffail > 0) r.append("，").append(ffail).append(" 个失败");
                 r.append("\n文件保存在 Download/DM 文件夹");
-                Toast.makeText(this, r.toString(), Toast.LENGTH_LONG).show();
+                Tr.toast(this, r.toString(), Toast.LENGTH_LONG).show();
             });
         }).start();
     }
@@ -668,11 +668,11 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
         box.addView(in);
-        new AlertDialog.Builder(this).setTitle("播放网络视频").setView(box)
+        new Tr.Builder(this).setTitle("播放网络视频").setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("播放", (d, w) -> {
                     String u = Util.normalizeUrl(in.getText().toString()); // 没写 http:// 的自动补上
-                    if (u == null) Toast.makeText(this, "这不像是一个视频地址", Toast.LENGTH_SHORT).show();
+                    if (u == null) Tr.toast(this, "这不像是一个视频地址", Toast.LENGTH_SHORT).show();
                     else PlayerActivity.playUrl(this, u, null, new HashMap<String, String>());
                 }).show();
     }

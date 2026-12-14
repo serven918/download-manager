@@ -252,7 +252,7 @@ public final class PrefsActivity extends Activity {
         v.setGravity(Gravity.END);
         r.addView(v);
         final int sel = idx;
-        r.setOnClickListener(x -> new AlertDialog.Builder(this).setTitle(title)
+        r.setOnClickListener(x -> new Tr.Builder(this).setTitle(title)
                 .setSingleChoiceItems(labels, sel, (d, w) -> {
                     p.edit().putString(key, vals[w]).apply();
                     d.dismiss();
@@ -306,7 +306,7 @@ public final class PrefsActivity extends Activity {
             com.dm.core.ExtRules.Set s = l.get(i);
             items[i] = (s.enabled ? "✓ " : "○ ") + s.name + (s.version.isEmpty() ? "" : " v" + s.version) + " · " + s.count + " 条规则" + (s.enabled ? "" : "（已关闭）");
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("广告拦截扩展")
+        AlertDialog.Builder b = new Tr.Builder(this).setTitle("广告拦截扩展")
                 .setNeutralButton("导入 .crx / .zip…", (d, w) -> {
                     Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                     try { startActivityForResult(i, PICK_CRX); } catch (Exception e) { toast("打不开文件选择"); }
@@ -318,7 +318,7 @@ public final class PrefsActivity extends Activity {
         } else {
             b.setItems(items, (d, w) -> {
                 com.dm.core.ExtRules.Set s = l.get(w);
-                new AlertDialog.Builder(this).setTitle(s.name)
+                new Tr.Builder(this).setTitle(s.name)
                         .setItems(new String[]{s.enabled ? "关闭（暂时不用它的规则）" : "打开", "删除"}, (d2, w2) -> {
                             if (w2 == 0) com.dm.core.ExtRules.setEnabled(s.id, !s.enabled);
                             else com.dm.core.ExtRules.remove(s.id);
@@ -351,14 +351,14 @@ public final class PrefsActivity extends Activity {
                 msg = "导入失败：" + e.getMessage();
             }
             final String m = msg;
-            runOnUiThread(() -> { Toast.makeText(this, m, Toast.LENGTH_LONG).show(); render(); });
+            runOnUiThread(() -> { Tr.toast(this, m, Toast.LENGTH_LONG).show(); render(); });
         }).start();
     }
 
     private void manageAllow() {
         final List<String> l = new ArrayList<>(p.getStringSet("adAllow", new HashSet<String>()));
         if (l.isEmpty()) { toast("还没有。在浏览器菜单里可以把某个网站设为“不屏蔽广告”"); return; }
-        new AlertDialog.Builder(this).setTitle("不屏蔽广告的网站（点一个恢复屏蔽）")
+        new Tr.Builder(this).setTitle("不屏蔽广告的网站（点一个恢复屏蔽）")
                 .setItems(l.toArray(new String[0]), (d, w) -> {
                     Set<String> s = new HashSet<>(l);
                     s.remove(l.get(w));
@@ -376,7 +376,7 @@ public final class PrefsActivity extends Activity {
         LinearLayout b = Ui.col(this);
         b.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
         b.addView(in);
-        new AlertDialog.Builder(this).setTitle(title).setView(b)
+        new Tr.Builder(this).setTitle(title).setView(b)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", (d, w) -> {
                     String v = in.getText().toString().trim();
@@ -387,10 +387,10 @@ public final class PrefsActivity extends Activity {
     }
 
     private void confirm(String msg, Runnable r) {
-        new AlertDialog.Builder(this).setMessage(msg).setNegativeButton("取消", null).setPositiveButton("确定", (d, w) -> r.run()).show();
+        new Tr.Builder(this).setMessage(msg).setNegativeButton("取消", null).setPositiveButton("确定", (d, w) -> r.run()).show();
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    private void toast(String s) { Tr.toast(this, s, Toast.LENGTH_SHORT).show(); }
 
     private static void deleteDir(java.io.File f) {
         java.io.File[] k = f.listFiles();

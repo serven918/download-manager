@@ -304,11 +304,11 @@ public final class AddActivity extends Activity {
         try {
             for (String u : list) m.add(u, filename, null, th, headers, list.size() == 1 ? kind : null, start);
         } catch (Exception e) {
-            Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+            Tr.toast(this, e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
         DmApp.get().ensureService();
-        Toast.makeText(this, start ? "已开始下载" : "已加入列表", Toast.LENGTH_SHORT).show();
+        Tr.toast(this, start ? "已开始下载" : "已加入列表", Toast.LENGTH_SHORT).show();
         finish();
     }
 }

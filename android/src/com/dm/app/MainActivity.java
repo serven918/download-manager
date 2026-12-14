@@ -109,7 +109,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         sb.addView(barBtn("删除", v -> {
             List<Task> l = new ArrayList<>();
             for (Task t : shown) if (selected.contains(t.id)) l.add(t);
-            if (l.isEmpty()) { android.widget.Toast.makeText(this, "请先勾选要删除的任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            if (l.isEmpty()) { android.widget.Tr.toast(this, "请先勾选要删除的任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
             Actions.delete(this, l, () -> setSelecting(false));
         }));
         sb.addView(barBtn("取消", v -> setSelecting(false)));
@@ -191,11 +191,11 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             r.addView(Ui.text(this, a[1], 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 0, 3, 0, 0));
             box.addView(r);
         }
-        new android.app.AlertDialog.Builder(this).setTitle("我的软件").setView(box)
+        new Tr.Builder(this).setTitle("我的软件").setView(box)
                 .setNegativeButton("关闭", null)
                 .setPositiveButton("打开下载页", (d, w) -> {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/serven918/download-manager/tree/main/release"))); }
-                    catch (Exception e) { android.widget.Toast.makeText(this, "没有找到浏览器", android.widget.Toast.LENGTH_SHORT).show(); }
+                    catch (Exception e) { android.widget.Tr.toast(this, "没有找到浏览器", android.widget.Toast.LENGTH_SHORT).show(); }
                 }).show();
     }
 
@@ -213,12 +213,12 @@ public final class MainActivity extends Activity implements TaskManager.Listener
     }
 
     private void setSelecting(boolean on) {
-        if (on && shown.isEmpty()) { android.widget.Toast.makeText(this, "这里没有任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
+        if (on && shown.isEmpty()) { android.widget.Tr.toast(this, "这里没有任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
         selecting = on;
         selected.clear();
         normalBar.setVisibility(on ? View.GONE : View.VISIBLE);
         selectBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on) android.widget.Toast.makeText(this, "点任务勾选，“已完成”一次选中所有下载完的", android.widget.Toast.LENGTH_SHORT).show();
+        if (on) android.widget.Tr.toast(this, "点任务勾选，“已完成”一次选中所有下载完的", android.widget.Toast.LENGTH_SHORT).show();
         updateSelect();
     }
 
@@ -240,15 +240,16 @@ public final class MainActivity extends Activity implements TaskManager.Listener
 
     private void showMenu(View anchor) {
         PopupMenu p = new PopupMenu(this, anchor);
-        p.getMenu().add("全部开始");
-        p.getMenu().add("全部暂停");
-        p.getMenu().add("下载设置");
-        p.getMenu().add("使用说明");
+        // 按编号判断点了哪一项（文字会被翻译成英文、韩文）
+        p.getMenu().add(0, 1, 0, Tr.t("全部开始"));
+        p.getMenu().add(0, 2, 0, Tr.t("全部暂停"));
+        p.getMenu().add(0, 3, 0, Tr.t("下载设置"));
+        p.getMenu().add(0, 4, 0, Tr.t("使用说明"));
         p.setOnMenuItemClickListener(item -> {
-            String t = item.getTitle().toString();
-            if (t.equals("全部开始")) { m.startAll(); DmApp.get().ensureService(); }
-            else if (t.equals("全部暂停")) Actions.bg(m::pauseAll);
-            else if (t.equals("下载设置")) startActivity(new Intent(this, SettingsActivity.class));
+            int id = item.getItemId();
+            if (id == 1) { m.startAll(); DmApp.get().ensureService(); }
+            else if (id == 2) Actions.bg(m::pauseAll);
+            else if (id == 3) startActivity(new Intent(this, SettingsActivity.class));
             else startActivity(new Intent(this, HelpActivity.class));
             return true;
         });
@@ -297,7 +298,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             if (urls.isEmpty()) return;
             lastOfferedClip = text;
             String names = urls.size() == 1 ? Util.nameFromUrl(urls.get(0)) : urls.size() + " 个下载地址";
-            new AlertDialog.Builder(this)
+            new Tr.Builder(this)
                     .setTitle("检测到下载地址")
                     .setMessage("剪贴板里有：" + names + "\n要新建下载任务吗？")
                     .setNegativeButton("不用", null)
@@ -477,7 +478,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         p.put("lastSeenVersion", ver);
         if (last.isEmpty()) {
             m.updateSettings(p);
-            new AlertDialog.Builder(this)
+            new Tr.Builder(this)
                     .setTitle("欢迎使用 DM")
                     .setMessage("新建下载的三种方法：\n\n① 点右下角 ＋，粘贴下载地址\n② 在浏览器里长按链接 →“分享”→ 选“用 DM 下载”\n③ 复制下载地址后打开 DM，会自动提示新建\n\n下载的文件保存在手机存储的 Download/DM 文件夹。")
                     .setPositiveButton("知道了", null)
@@ -485,7 +486,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
                     .show();
         } else if (!last.equals(ver)) {
             m.updateSettings(p);
-            new AlertDialog.Builder(this)
+            new Tr.Builder(this)
                     .setTitle("DM 已更新到 v" + ver)
                     .setMessage(BuildInfo.NEWS)
                     .setPositiveButton("知道了", null)

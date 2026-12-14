@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
+<script src="i18n-core.js"></script><script src="i18n-boot.js"></script>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' dmfile: blob: data:; img-src * data: blob: dmfile:; media-src * blob: data: dmfile:; connect-src * blob: data: dmfile:; style-src 'self' 'unsafe-inline'; script-src 'self'; worker-src 'self' blob:">
 <title>DM-player</title>
@@ -110,7 +111,7 @@
         <button class="ib small" id="plMore" title="更多">⋯</button>
         <button class="ib small" id="plHide" title="隐藏播放列表（Ctrl+L；点右下角的列表按钮再显示）">»</button>
       </div>
-      <div id="plTabs"><button data-v="video" class="on">影视<b id="plVidN"></b></button><button data-v="audio">音频<b id="plAudN"></b></button><button data-v="hidden">隐藏<b id="plHidN"></b></button><button id="plMulti" title="多选：点项目就是选中 / 取消选中">多选</button><button id="plImport" title="导入视频、音频文件或文件夹">导入</button><span class="grow"></span><button id="plLock" title="隐藏密码、管理密码">🔒</button></div>
+      <div id="plTabs"><button data-v="video" class="on">影视<b id="plVidN"></b></button><button data-v="audio">音频<b id="plAudN"></b></button><button data-v="hidden" data-i18n="隐藏（列表）">隐藏<b id="plHidN"></b></button><button id="plMulti" title="多选：点项目就是选中 / 取消选中">多选</button><button id="plImport" title="导入视频、音频文件或文件夹">导入</button><span class="grow"></span><button id="plLock" title="隐藏密码、管理密码">🔒</button></div>
       <div id="plSelBar" hidden><b id="plSelN"></b><span class="grow"></span><button id="plSelAll">全选</button><button id="plSelInvert" title="选中的变成不选，没选的变成选中">反选</button><button id="plSelHide" title="文件挪进隐藏文件夹，电脑文件夹和其他播放器里都看不到">隐藏</button><button id="plSelRestore">恢复</button><button id="plSelRemove" class="danger">删除</button><button id="plSelNone">取消</button></div>
       <input id="plSearch" placeholder="搜索播放列表">
       <div id="plItems"></div>

@@ -33,7 +33,7 @@ final class Background {
     /** 打开 DM 的应用详情页（省电策略、自启动、后台活动在这里设置） */
     static void appSettings(Activity a) {
         try { a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.getPackageName()))); }
-        catch (Exception e) { Toast.makeText(a, "请到 系统设置 → 应用 → DM 里设置", Toast.LENGTH_LONG).show(); }
+        catch (Exception e) { Tr.toast(a, "请到 系统设置 → 应用 → DM 里设置", Toast.LENGTH_LONG).show(); }
     }
 
     /** 当前手机品牌对应的额外设置提示 */
@@ -53,7 +53,7 @@ final class Background {
         android.content.SharedPreferences p = a.getSharedPreferences("ui", Context.MODE_PRIVATE);
         if (p.getBoolean("askedBackground", false)) return;
         p.edit().putBoolean("askedBackground", true).apply();
-        new AlertDialog.Builder(a)
+        new Tr.Builder(a)
                 .setTitle("允许 DM 在后台下载")
                 .setMessage("锁屏或切到别的 App 后，有些手机会为了省电把下载停掉。\n\n点“允许”，在弹出的窗口里选“允许”，DM 就能在后台一直下载。\n\n" + brandTip())
                 .setNegativeButton("以后再说", null)

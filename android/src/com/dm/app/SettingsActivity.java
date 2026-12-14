@@ -96,7 +96,7 @@ public final class SettingsActivity extends Activity {
         p.put("allowExtChange", allowExt.isChecked());
         p.put("notifyOnComplete", notify.isChecked());
         m.updateSettings(p);
-        Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show();
+        Tr.toast(this, "已保存", Toast.LENGTH_SHORT).show();
         finish();
     }
 

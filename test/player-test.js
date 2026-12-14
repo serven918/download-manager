@@ -788,6 +788,23 @@ app.whenReady().then(async () => {
     const rc2 = await js(`({ n: document.querySelectorAll('#recentList div').length, hidden: document.getElementById('recentBox').hidden, saved: localStorage.getItem('dmp.recent') })`);
     check(JSON.stringify(rc1) === JSON.stringify(['b.mp4', '网络视频']) && /清除全部最近播放/.test(rcDlg) && rc2.n === 0 && rc2.hidden && rc2.saved === '[]',
       `最近播放：点一行的 ✕ 只去掉这一条（剩 ${rc1.join('、')}），点“清除”确认后全部清空`);
+
+    // 语言：设置 → 语言 换成英文 / 韩文，整个界面马上换过来；列出剩下没翻译的中文
+    const plLeft = `(() => { const out = new Set(); const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const p = n.parentNode; if (!p || p.closest('script,style,[data-no-tr],#tabs,.page:not(.active),#helpPage')) continue; if (/[\u4e00-\u9fff]/.test(n.nodeValue) && p.getClientRects().length) out.add(n.nodeValue.trim()); } return [...out]; })()`;
+    for (const [lng, want] of [['en', 'Videos'], ['ko', '영상']]) {
+      await js(`window.dmp.setLang('${lng}')`);
+      await sleep(3500);
+      const pl = await js(`({ lang: document.documentElement.lang, tab: document.querySelector('#plTabs [data-v=video]').firstChild.textContent.trim(), hid: document.querySelector('#plTabs [data-v=hidden]').firstChild.textContent.trim(), multi: document.getElementById('plMulti').textContent, about: document.getElementById('tbAbout').textContent.trim(), left: ${plLeft} })`);
+      await shot(`lang-${lng}.png`);
+      const lockIn = await js(`(() => { const b = document.getElementById('plLock').getBoundingClientRect(), p = document.getElementById('playlist').getBoundingClientRect(); return b.width > 0 && b.right <= p.right + 1; })()`);
+      check(lockIn, `${lng}：播放列表按钮一行放不下时换行，🔒 没有被挤出去`);
+      if (pl.left.length) console.log(`  ${lng} 没翻译的：`, JSON.stringify(pl.left));
+      check(pl.lang === lng && pl.tab === want && pl.hid === (lng === 'en' ? 'Hidden' : '숨김') && !/[\u4e00-\u9fff]/.test(pl.multi + pl.about) && pl.left.length === 0, `语言换成${lng === 'en' ? '英文' : '韩文'}：界面马上换过来（“${pl.tab}”“${pl.multi}”“${pl.about}”），看得见的地方没有剩下中文`);
+    }
+    await js(`window.dmp.setLang('auto')`);
+    await sleep(3500);
+    const plBack = await js(`document.querySelector('#plTabs [data-v=video]').firstChild.textContent.trim()`);
+    check(plBack === '影视', '语言改回“自动”：中文系统显示中文');
   } catch (e) {
     console.log('测试出错：', e && e.stack);
     results.push(false);

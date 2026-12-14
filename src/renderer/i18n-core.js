@@ -91,6 +91,8 @@
       if (p && (p.nodeName === 'SCRIPT' || p.nodeName === 'STYLE' || p.nodeName === 'TEXTAREA')) return;
       if (p && p.closest && p.closest('[data-no-tr]')) return;
       if (!HAN.test(n.nodeValue)) return;
+      var alt = p && p.getAttribute && p.getAttribute('data-i18n');
+      if (alt) { var va = t(alt); if (va !== alt) { n.nodeValue = va; return; } }
       var v = t(n.nodeValue);
       if (v !== n.nodeValue) n.nodeValue = v;
     }

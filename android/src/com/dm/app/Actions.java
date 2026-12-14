@@ -45,7 +45,7 @@ public final class Actions {
     /** 打开下载好的文件：视频、音频用 DM 播放器，其他文件交给手机上的应用 */
     public static void open(Activity a, Task t) {
         File f = new File(t.dir, t.filename);
-        if (!f.exists()) { Toast.makeText(a, "文件已不在原来的位置，可能已被移动或删除", Toast.LENGTH_LONG).show(); return; }
+        if (!f.exists()) { Tr.toast(a, "文件已不在原来的位置，可能已被移动或删除", Toast.LENGTH_LONG).show(); return; }
         if (PlayerActivity.isMedia(f.getName())) {
             PlayerActivity.playFile(a, f, PlayerActivity.mediaPlaylist(m().list()));
             return;
@@ -56,7 +56,7 @@ public final class Actions {
     /** 用手机上的其他应用打开 */
     public static void openExternal(Activity a, Task t) {
         File f = new File(t.dir, t.filename);
-        if (!f.exists()) { Toast.makeText(a, "文件已不在原来的位置，可能已被移动或删除", Toast.LENGTH_LONG).show(); return; }
+        if (!f.exists()) { Tr.toast(a, "文件已不在原来的位置，可能已被移动或删除", Toast.LENGTH_LONG).show(); return; }
         Intent v = viewIntent(a, f);
         // 找不到能打开这个类型的 App 时，退一步按大类（video/*）或任意类型（*/*）让用户自己选
         if (v.resolveActivity(a.getPackageManager()) == null) {
@@ -68,7 +68,7 @@ public final class Actions {
         try {
             a.startActivity(Intent.createChooser(v, "打开 " + t.filename));
         } catch (Exception e) {
-            Toast.makeText(a, "手机上没有能打开这种文件的 App", Toast.LENGTH_LONG).show();
+            Tr.toast(a, "手机上没有能打开这种文件的 App", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -85,7 +85,7 @@ public final class Actions {
         ClipboardManager cm = (ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText("DM", text));
         MainActivity.ignoreClip = text; // DM 自己复制的不提示
-        Toast.makeText(c, toast, Toast.LENGTH_SHORT).show();
+        Tr.toast(c, toast, Toast.LENGTH_SHORT).show();
     }
 
     /** 主要操作：已完成 → 打开；下载中 → 暂停；其他 → 开始 */
@@ -116,7 +116,7 @@ public final class Actions {
         items.add("重新下载…"); acts.add(() -> redownload(a, t));
         items.add("属性 / 修改下载地址…"); acts.add(() -> properties(a, t));
         items.add("删除…"); acts.add(() -> delete(a, Collections.singletonList(t)));
-        new AlertDialog.Builder(a)
+        new Tr.Builder(a)
                 .setTitle(t.filename)
                 .setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run())
                 .show();
@@ -138,7 +138,7 @@ public final class Actions {
             TextView e = Ui.text(a, "." + ext, 16, Ui.MUTED, false);
             box.addView(e);
         }
-        AlertDialog d = new AlertDialog.Builder(a)
+        AlertDialog d = new Tr.Builder(a)
                 .setTitle("重命名")
                 .setMessage(Task.DONE.equals(t.state) ? "会同时重命名手机里已下载的文件。" : Task.DOWNLOADING.equals(t.state) ? "正在下载的任务需要先暂停。" : "下载完成后的文件会使用新名字。")
                 .setView(box)
@@ -163,7 +163,7 @@ public final class Actions {
 
     /** files：有几个文件可以一起删（0 个就不显示“连文件一起删除”） */
     public static void askDelete3(Activity a, String title, String msg, int files, String listLabel, DelChoice cb) {
-        AlertDialog.Builder b = new AlertDialog.Builder(a)
+        AlertDialog.Builder b = new Tr.Builder(a)
                 .setTitle(title)
                 .setMessage(msg)
                 .setNeutralButton("取消", null)
@@ -196,7 +196,7 @@ public final class Actions {
                             m().remove(ids, del);
                         } catch (Throwable e) {
                             com.dm.core.DmLog.e("删除出错", e);
-                            a.runOnUiThread(() -> Toast.makeText(a, "删除出错：" + e, Toast.LENGTH_LONG).show());
+                            a.runOnUiThread(() -> Tr.toast(a, "删除出错：" + e, Toast.LENGTH_LONG).show());
                             return;
                         }
                     });
@@ -218,12 +218,12 @@ public final class Actions {
                 if (a.isFinishing()) return;
                 if (fi == null) {
                     state.setText("检查失败");
-                    new AlertDialog.Builder(a).setTitle("检查更新失败").setMessage(fe).setPositiveButton("知道了", null).show();
+                    new Tr.Builder(a).setTitle("检查更新失败").setMessage(fe).setPositiveButton("知道了", null).show();
                     return;
                 }
                 if (!fi.newer) {
                     state.setText("已是最新版本（v" + fi.current + "）");
-                    Toast.makeText(a, "已经是最新版本（v" + fi.current + "）", Toast.LENGTH_SHORT).show();
+                    Tr.toast(a, "已经是最新版本（v" + fi.current + "）", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 state.setText("发现新版本 v" + fi.latest);
@@ -232,7 +232,7 @@ public final class Actions {
                     sb.append("\nv").append(e.version).append("（").append(e.date).append("）\n");
                     for (String it : e.items) sb.append("• ").append(it).append("\n");
                 }
-                new AlertDialog.Builder(a)
+                new Tr.Builder(a)
                         .setTitle("发现新版本 v" + fi.latest)
                         .setMessage(sb.toString().trim())
                         .setNegativeButton("以后再说", null)
@@ -249,11 +249,11 @@ public final class Actions {
     // ---------- 批量删除：勾选要删除的任务 ----------
     public static void deletePick(Activity a, List<Task> from) {
         final List<Task> list = new ArrayList<>(from);
-        if (list.isEmpty()) { Toast.makeText(a, "这里没有任务", Toast.LENGTH_SHORT).show(); return; }
+        if (list.isEmpty()) { Tr.toast(a, "这里没有任务", Toast.LENGTH_SHORT).show(); return; }
         final String[] names = new String[list.size()];
         final boolean[] checked = new boolean[list.size()];
         for (int i = 0; i < names.length; i++) names[i] = list.get(i).filename;
-        final AlertDialog d = new AlertDialog.Builder(a)
+        final AlertDialog d = new Tr.Builder(a)
                 .setTitle("删除任务（勾选要删除的）")
                 .setMultiChoiceItems(names, checked, (dd, which, on) -> checked[which] = on)
                 .setNegativeButton("取消", null)
@@ -261,7 +261,7 @@ public final class Actions {
                 .setPositiveButton("删除", (dd, w) -> {
                     List<Task> sel = new ArrayList<>();
                     for (int i = 0; i < checked.length; i++) if (checked[i]) sel.add(list.get(i));
-                    if (sel.isEmpty()) Toast.makeText(a, "没有勾选任务", Toast.LENGTH_SHORT).show();
+                    if (sel.isEmpty()) Tr.toast(a, "没有勾选任务", Toast.LENGTH_SHORT).show();
                     else delete(a, sel);
                 })
                 .create();
@@ -277,7 +277,7 @@ public final class Actions {
     public static void clearCompleted(Activity a) {
         int n = 0;
         for (Task t : m().list()) if (Task.DONE.equals(t.state)) n++;
-        if (n == 0) { Toast.makeText(a, "没有已完成的任务", Toast.LENGTH_SHORT).show(); return; }
+        if (n == 0) { Tr.toast(a, "没有已完成的任务", Toast.LENGTH_SHORT).show(); return; }
         askDelete3(a, "清除已完成 " + n + " 个", "“只从列表清除”文件还在；“连文件一起删除”会把下载好的文件从手机里删掉。",
                 n, "只从列表清除", (del) -> bg(() -> m().clearCompleted(del)));
     }
@@ -292,7 +292,7 @@ public final class Actions {
         LinearLayout box = Ui.col(a);
         box.setPadding(Ui.dp(a, 20), Ui.dp(a, 4), Ui.dp(a, 20), 0);
         box.addView(cb);
-        new AlertDialog.Builder(a)
+        new Tr.Builder(a)
                 .setTitle("卸载 DM")
                 .setMessage("将从手机上移除 DM，任务记录和设置会一起删除。\n已下载的文件默认保留在“Download/DM”文件夹里；隐藏的视频会先放回原来的位置、取消隐藏。")
                 .setView(box)
@@ -301,7 +301,7 @@ public final class Actions {
                     boolean del = cb.isChecked();
                     bg(() -> {
                         int back = LibraryActivity.restoreAllHidden(a); // 隐藏的视频先放回原处
-                        if (back > 0) a.runOnUiThread(() -> Toast.makeText(a, "已把 " + back + " 个隐藏的视频放回原来的位置", Toast.LENGTH_SHORT).show());
+                        if (back > 0) a.runOnUiThread(() -> Tr.toast(a, "已把 " + back + " 个隐藏的视频放回原来的位置", Toast.LENGTH_SHORT).show());
                         m().pauseAll();
                         if (del) {
                             List<String> ids = new ArrayList<>();
@@ -312,7 +312,7 @@ public final class Actions {
                             android.content.Intent it = new android.content.Intent(android.content.Intent.ACTION_DELETE,
                                     android.net.Uri.parse("package:" + a.getPackageName()));
                             try { a.startActivity(it); }
-                            catch (Exception e) { Toast.makeText(a, "请到系统设置 → 应用 → DM 里卸载", Toast.LENGTH_LONG).show(); }
+                            catch (Exception e) { Tr.toast(a, "请到系统设置 → 应用 → DM 里卸载", Toast.LENGTH_LONG).show(); }
                         });
                     });
                 })
@@ -328,7 +328,7 @@ public final class Actions {
         LinearLayout box = Ui.col(a);
         box.setPadding(Ui.dp(a, 20), Ui.dp(a, 4), Ui.dp(a, 20), 0);
         if (done) box.addView(cb);
-        new AlertDialog.Builder(a)
+        new Tr.Builder(a)
                 .setTitle("重新下载")
                 .setMessage("从头重新下载“" + t.filename + "”？已下载的进度会清空。")
                 .setView(box)
@@ -378,7 +378,7 @@ public final class Actions {
         url.setMaxLines(4);
         url.setEnabled(!Task.DOWNLOADING.equals(t.state));
         box.addView(url);
-        AlertDialog d = new AlertDialog.Builder(a)
+        AlertDialog d = new Tr.Builder(a)
                 .setTitle(t.filename)
                 .setView(sv)
                 .setNeutralButton("重新下载…", null)

@@ -13,6 +13,38 @@ const log = require('./logger');
 const vault = require('./vault');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
+const I18N = require('./renderer/i18n-core');
+
+// ---------- 界面语言：中文是原文；英文、韩文按词典翻译（系统不是中文、韩文的用英文）。选的语言存在 lang.json ----------
+const i18n = { lang: 'zh', dict: null, t: (s) => s, setting: 'auto', loaded: false };
+const langFile = () => path.join(app.getPath('userData'), 'lang.json');
+function loadLang() {
+  try { i18n.setting = JSON.parse(fs.readFileSync(langFile(), 'utf8')).lang || 'auto'; } catch (_) { i18n.setting = 'auto'; }
+  const sys = process.env.DM_LANG || (process.env.DMP_TEST ? 'zh' : app.getLocale());
+  const lang = I18N.pick(i18n.setting, sys);
+  let dict = null;
+  if (lang !== 'zh') { try { dict = JSON.parse(fs.readFileSync(path.join(__dirname, 'locales', lang + '.json'), 'utf8')); } catch (_) { /* 没有词典就用中文 */ } }
+  Object.assign(i18n, { lang: dict ? lang : 'zh', dict, t: dict ? I18N.make(dict) : (s) => s, loaded: true });
+}
+const T = (s) => i18n.t(s);
+{
+  const tMenu = (items) => items.map((it) => (it && typeof it === 'object' ? { ...it, label: it.label && T(it.label), toolTip: it.toolTip && T(it.toolTip), submenu: Array.isArray(it.submenu) ? tMenu(it.submenu) : it.submenu } : it));
+  const build = Menu.buildFromTemplate.bind(Menu);
+  Menu.buildFromTemplate = (items) => build(tMenu(items));
+  const tBox = (o) => (o && typeof o === 'object' && !(o instanceof BrowserWindow) ? { ...o, title: o.title && T(o.title), message: o.message && T(o.message), detail: o.detail && T(o.detail), checkboxLabel: o.checkboxLabel && T(o.checkboxLabel), buttons: o.buttons && o.buttons.map(T), filters: o.filters && o.filters.map((f) => ({ ...f, name: T(f.name) })) } : o);
+  for (const k of ['showMessageBox', 'showMessageBoxSync', 'showOpenDialog', 'showOpenDialogSync', 'showSaveDialog', 'showSaveDialogSync']) {
+    const f = dialog[k].bind(dialog);
+    dialog[k] = (a, b) => (b === undefined ? f(tBox(a)) : f(a, tBox(b)));
+  }
+}
+ipcMain.on('i18n:get', (e) => { if (!i18n.loaded) loadLang(); e.returnValue = { lang: i18n.lang, dict: i18n.dict, setting: i18n.setting }; });
+ipcMain.handle('i18n:set', (e, l) => {
+  try { fs.writeFileSync(langFile(), JSON.stringify({ lang: ['zh', 'en', 'ko'].includes(l) ? l : 'auto' })); } catch (_) { /* ignore */ }
+  const before = i18n.lang;
+  loadLang();
+  if (i18n.lang !== before) setTimeout(() => { try { e.sender.reload(); } catch (_) { /* ignore */ } }, 100);
+  return i18n.lang;
+});
 
 const ICON = path.join(__dirname, 'renderer', 'assets', 'icon.png');
 const PARTITION = 'persist:browser';
@@ -735,6 +767,7 @@ app.on('open-file', (e, f) => { e.preventDefault(); if (win) win.webContents.sen
 app.whenReady().then(() => {
   if (RESTORE_ONLY) return;
   log.init(app, 'DM-player');
+  loadLang();
   Menu.setApplicationMenu(null);
   pendingFiles.push(...filesFromArgs(process.argv));
   registerFileProtocol();

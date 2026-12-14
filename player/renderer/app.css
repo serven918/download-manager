@@ -451,3 +451,6 @@ body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
 #recentList .rx { flex: none; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: #8c8ca0; cursor: pointer; visibility: hidden; }
 #recentList div:hover .rx { visibility: visible; }
 #recentList .rx:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+/* 英文、韩文字长，一行放不下时换到第二行（中文一行放得下） */
+#plTabs { flex-wrap: wrap; row-gap: 4px; }
+#plSelBar { flex-wrap: wrap; row-gap: 4px; }

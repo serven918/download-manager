@@ -235,6 +235,7 @@ public final class Ui {
     public static android.app.Dialog sheet(Activity a, String title, String subtitle, java.util.List<SheetItem> items) {
         android.app.Dialog d = new android.app.Dialog(a);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        if (d.getWindow() != null) Tr.watch(d.getWindow().getDecorView()); // 英文、韩文界面自动翻译
         LinearLayout box = col(a);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.WHITE);

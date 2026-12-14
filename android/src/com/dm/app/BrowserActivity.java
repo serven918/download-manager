@@ -394,7 +394,7 @@ public final class BrowserActivity extends Activity {
             public void onPermissionRequest(android.webkit.PermissionRequest req) {
                 // 网页要用摄像头、麦克风等：默认拒绝；设置里打开“询问”后才问你
                 if (!prefs.getBoolean("askPerms", false)) { req.deny(); return; }
-                h.post(() -> new AlertDialog.Builder(BrowserActivity.this)
+                h.post(() -> new Tr.Builder(BrowserActivity.this)
                         .setMessage(req.getOrigin() + " 想使用摄像头 / 麦克风等权限，允许吗？")
                         .setNegativeButton("拒绝", (d, w) -> req.deny())
                         .setPositiveButton("允许", (d, w) -> req.grant(req.getResources()))
@@ -404,7 +404,7 @@ public final class BrowserActivity extends Activity {
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
                 if (!prefs.getBoolean("askPerms", false)) { cb.invoke(origin, false, false); return; }
-                new AlertDialog.Builder(BrowserActivity.this).setMessage(origin + " 想获取你的位置，允许吗？")
+                new Tr.Builder(BrowserActivity.this).setMessage(origin + " 想获取你的位置，允许吗？")
                         .setNegativeButton("拒绝", (d, w) -> cb.invoke(origin, false, false))
                         .setPositiveButton("允许", (d, w) -> cb.invoke(origin, true, false))
                         .setCancelable(false).show();
@@ -443,7 +443,7 @@ public final class BrowserActivity extends Activity {
     }
 
     private Tab openInNewTab(String url) {
-        if (tabs.size() >= MAX_TABS) { Toast.makeText(this, "最多 " + MAX_TABS + " 个窗口，请先关掉一些", Toast.LENGTH_SHORT).show(); return cur; }
+        if (tabs.size() >= MAX_TABS) { Tr.toast(this, "最多 " + MAX_TABS + " 个窗口，请先关掉一些", Toast.LENGTH_SHORT).show(); return cur; }
         Tab t = newTab(null);
         tabs.add(cur == null ? tabs.size() : tabs.indexOf(cur) + 1, t);
         switchTo(t);
@@ -666,11 +666,11 @@ public final class BrowserActivity extends Activity {
         }
         if (url.startsWith("dm:") || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("javascript:")) return true;
         if ("never".equals(prefs.getString("openApps", "ask"))) return true;
-        new AlertDialog.Builder(this).setMessage("这个网页想打开其他应用，要打开吗？\n" + url)
+        new Tr.Builder(this).setMessage("这个网页想打开其他应用，要打开吗？\n" + url)
                 .setNegativeButton("不打开", null)
                 .setPositiveButton("打开", (d, w) -> {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
-                    catch (Exception e) { Toast.makeText(this, "手机上没有能打开它的应用", Toast.LENGTH_SHORT).show(); }
+                    catch (Exception e) { Tr.toast(this, "手机上没有能打开它的应用", Toast.LENGTH_SHORT).show(); }
                 }).show();
         return true;
     }
@@ -682,7 +682,7 @@ public final class BrowserActivity extends Activity {
         int type = r.getType();
         if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && type != WebView.HitTestResult.IMAGE_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) return false;
         String[] items = {"在新窗口打开", "用 DM 下载", "复制链接地址"};
-        new AlertDialog.Builder(this).setTitle(u).setItems(items, (d, w) -> {
+        new Tr.Builder(this).setTitle(u).setItems(items, (d, w) -> {
             if (w == 0) openInNewTab(u);
             else if (w == 1) sendToDm(u, null, t.url);
             else Actions.copy(this, u, "链接已复制");
@@ -756,12 +756,12 @@ public final class BrowserActivity extends Activity {
 
     /** 网页里下载 Chrome 扩展（例如在 crxsoso.com）：问是否导入它的广告拦截规则 */
     private void offerImportCrx(String url, String fn, String page) {
-        new AlertDialog.Builder(this).setTitle("导入扩展的拦截规则？")
+        new Tr.Builder(this).setTitle("导入扩展的拦截规则？")
                 .setMessage("“" + fn + "”是 Chrome 扩展。手机上的网页组件不能运行扩展，但广告拦截类扩展（例如 AdGuard）里的拦截规则可以导入，由 DM 浏览器按规则拦广告。")
                 .setNegativeButton("取消", null)
                 .setNeutralButton("当普通文件下载", (d, w) -> sendToDm(url, fn, page))
                 .setPositiveButton("导入", (d, w) -> {
-                    Toast.makeText(this, "正在下载并导入…", Toast.LENGTH_SHORT).show();
+                    Tr.toast(this, "正在下载并导入…", Toast.LENGTH_SHORT).show();
                     new Thread(() -> {
                         String msg;
                         java.io.File f = new java.io.File(getCacheDir(), "import-ext.crx");
@@ -779,7 +779,7 @@ public final class BrowserActivity extends Activity {
                         }
                         f.delete();
                         final String m = msg;
-                        runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+                        runOnUiThread(() -> Tr.toast(this, m, Toast.LENGTH_LONG).show());
                     }).start();
                 }).show();
     }
@@ -805,7 +805,7 @@ public final class BrowserActivity extends Activity {
         final List<Map.Entry<String, String>> list;
         synchronized (cur.sniffed) { list = isHome(cur.url) ? new ArrayList<>() : new ArrayList<>(cur.sniffed.entrySet()); }
         if (list.isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("还没有检测到视频")
+            new Tr.Builder(this).setTitle("还没有检测到视频")
                     .setMessage("打开有视频的网页，点播放后，DM 会自动检测到视频地址，这里会显示数量。\n\n检测到后可以用 DM 下载，或用 DM 播放器播放（支持倍速、按住快进、滑动快进）。")
                     .setPositiveButton("知道了", null).show();
             return;
@@ -818,7 +818,7 @@ public final class BrowserActivity extends Activity {
             String name = com.dm.core.Util.nameFromUrl(u);
             items[i] = "[" + ("M3U8".equals(ext) ? "视频流" : ext) + "]  " + (name == null ? u : name);
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("本页检测到 " + items.length + " 个视频 / 音频")
+        AlertDialog.Builder b = new Tr.Builder(this).setTitle("本页检测到 " + items.length + " 个视频 / 音频")
                 .setItems(items, (d, w) -> mediaActions(list.get(w).getKey(), list.get(w).getValue()))
                 .setNegativeButton("关闭", null);
         if (list.size() > 1) b.setPositiveButton("全部下载", (d, w) -> downloadAll(list));
@@ -845,7 +845,7 @@ public final class BrowserActivity extends Activity {
             @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { }
             @Override public void afterTextChanged(android.text.Editable e) { upd.run(); }
         });
-        new AlertDialog.Builder(this).setTitle("全部下载（" + list.size() + " 个）").setView(box)
+        new Tr.Builder(this).setTitle("全部下载（" + list.size() + " 个）").setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("开始下载", (d, w) -> {
                     String base = com.dm.core.Util.sanitize(et.getText().toString().trim());
@@ -868,14 +868,14 @@ public final class BrowserActivity extends Activity {
                     }
                     com.dm.core.DmLog.w("全部下载：" + ok + " / " + list.size() + " 个，文件名 " + base + "1…" + (err == null ? "" : " 出错：" + err));
                     DmApp.get().ensureService();
-                    Toast.makeText(this, "已开始依次下载 " + ok + " 个：" + base + "1 ~ " + base + list.size() + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
+                    Tr.toast(this, "已开始依次下载 " + ok + " 个：" + base + "1 ~ " + base + list.size() + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
                 }).show();
     }
 
     private void mediaActions(String url, String referer) {
         String title = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : null;
         String[] items = {"用 DM 下载", "用 DM 播放器播放（倍速、按住快进）", "复制视频地址"};
-        new AlertDialog.Builder(this).setTitle(title != null ? title : url).setItems(items, (d, w) -> {
+        new Tr.Builder(this).setTitle(title != null ? title : url).setItems(items, (d, w) -> {
             if (w == 0) {
                 String path = url.replaceAll("[?#].*$", "");
                 String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
@@ -899,10 +899,10 @@ public final class BrowserActivity extends Activity {
         String[] names = new String[sp.length];
         int c = 2;
         for (int i = 0; i < sp.length; i++) { names[i] = (sp[i] == (int) sp[i] ? String.valueOf((int) sp[i]) : String.valueOf(sp[i])) + " 倍"; if (sp[i] == cur.speed) c = i; }
-        new AlertDialog.Builder(this).setTitle("网页视频播放速度").setSingleChoiceItems(names, c, (d, w) -> {
+        new Tr.Builder(this).setTitle("网页视频播放速度").setSingleChoiceItems(names, c, (d, w) -> {
             cur.speed = sp[w];
             applySpeed(cur);
-            Toast.makeText(this, "网页视频：" + names[w] + "速", Toast.LENGTH_SHORT).show();
+            Tr.toast(this, "网页视频：" + names[w] + "速", Toast.LENGTH_SHORT).show();
             d.dismiss();
         }).show();
     }
@@ -937,7 +937,7 @@ public final class BrowserActivity extends Activity {
                     java.util.Set<String> st = new java.util.HashSet<>(prefs.getStringSet("adAllow", new java.util.HashSet<String>()));
                     if (allowed) st.remove(host); else st.add(host);
                     prefs.edit().putStringSet("adAllow", st).apply();
-                    Toast.makeText(this, allowed ? "已对 " + host + " 恢复屏蔽广告" : host + " 不再屏蔽广告", Toast.LENGTH_SHORT).show();
+                    Tr.toast(this, allowed ? "已对 " + host + " 恢复屏蔽广告" : host + " 不再屏蔽广告", Toast.LENGTH_SHORT).show();
                     cur.web.reload();
                 }));
             }
@@ -995,20 +995,20 @@ public final class BrowserActivity extends Activity {
         if (!removed) l.add(0, item(cleanTitle(String.valueOf(cur.web.getTitle())), url));
         saveList("bookmarks", l);
         refreshBar();
-        Toast.makeText(this, removed ? "已取消书签" : "已加入书签（主页和菜单里都能看到）", Toast.LENGTH_SHORT).show();
+        Tr.toast(this, removed ? "已取消书签" : "已加入书签（主页和菜单里都能看到）", Toast.LENGTH_SHORT).show();
     }
 
     private void manageBookmarks() {
         List<Map<String, Object>> l = loadList("bookmarks");
         if (l.isEmpty()) {
-            Toast.makeText(this, "还没有书签。打开网页后点地址栏里的 ☆ 就能加入书签", Toast.LENGTH_LONG).show();
+            Tr.toast(this, "还没有书签。打开网页后点地址栏里的 ☆ 就能加入书签", Toast.LENGTH_LONG).show();
             return;
         }
         String[] names = new String[l.size()];
         for (int i = 0; i < names.length; i++) names[i] = String.valueOf(l.get(i).get("title"));
-        new AlertDialog.Builder(this).setTitle("书签（" + l.size() + " 个）")
+        new Tr.Builder(this).setTitle("书签（" + l.size() + " 个）")
                 .setItems(names, (d, w) -> bookmarkActions(w))
-                .setNeutralButton("全部删除", (d, w) -> new AlertDialog.Builder(this).setMessage("删除全部 " + l.size() + " 个书签？")
+                .setNeutralButton("全部删除", (d, w) -> new Tr.Builder(this).setMessage("删除全部 " + l.size() + " 个书签？")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("删除", (d2, w2) -> { saveList("bookmarks", new ArrayList<>()); afterListChange(); }).show())
                 .setNegativeButton("关闭", null).show();
@@ -1020,7 +1020,7 @@ public final class BrowserActivity extends Activity {
         Map<String, Object> m = l.get(i);
         String url = String.valueOf(m.get("url"));
         String[] items = {"打开", "在新窗口打开", "改名", "删除"};
-        new AlertDialog.Builder(this).setTitle(String.valueOf(m.get("title"))).setItems(items, (d, w) -> {
+        new Tr.Builder(this).setTitle(String.valueOf(m.get("title"))).setItems(items, (d, w) -> {
             if (w == 0) cur.web.loadUrl(url);
             else if (w == 1) openInNewTab(url);
             else if (w == 2) editPair("书签改名", String.valueOf(m.get("title")), url, (n, u) -> {
@@ -1029,16 +1029,16 @@ public final class BrowserActivity extends Activity {
                 saveList("bookmarks", l);
                 afterListChange();
             });
-            else { l.remove(i); saveList("bookmarks", l); afterListChange(); Toast.makeText(this, "已删除书签", Toast.LENGTH_SHORT).show(); }
+            else { l.remove(i); saveList("bookmarks", l); afterListChange(); Tr.toast(this, "已删除书签", Toast.LENGTH_SHORT).show(); }
         }).show();
     }
 
     private void showHistory() {
         List<Map<String, Object>> l = loadList("history");
-        if (l.isEmpty()) { Toast.makeText(this, "还没有历史记录", Toast.LENGTH_SHORT).show(); return; }
+        if (l.isEmpty()) { Tr.toast(this, "还没有历史记录", Toast.LENGTH_SHORT).show(); return; }
         String[] names = new String[l.size()];
         for (int i = 0; i < names.length; i++) names[i] = String.valueOf(l.get(i).get("title"));
-        new AlertDialog.Builder(this).setTitle("历史记录")
+        new Tr.Builder(this).setTitle("历史记录")
                 .setItems(names, (d, w) -> cur.web.loadUrl(String.valueOf(l.get(w).get("url"))))
                 .setNeutralButton("清空历史", (d, w) -> saveList("history", new ArrayList<>()))
                 .setNegativeButton("关闭", null).show();
@@ -1067,11 +1067,11 @@ public final class BrowserActivity extends Activity {
         for (Map<String, Object> m : l) names.add(m.get("title") + "　" + m.get("url"));
         names.add("＋ 添加网站");
         names.add("恢复默认网站");
-        new AlertDialog.Builder(this).setTitle("编辑主页的常用网站（点一项修改或删除）")
+        new Tr.Builder(this).setTitle("编辑主页的常用网站（点一项修改或删除）")
                 .setItems(names.toArray(new String[0]), (d, w) -> {
                     if (w < l.size()) siteActions(w);
                     else if (w == l.size()) addSite(); // 先从书签里挑，也可以手动输入
-                    else { prefs.edit().remove("sites").apply(); afterListChange(); Toast.makeText(this, "已恢复默认网站", Toast.LENGTH_SHORT).show(); }
+                    else { prefs.edit().remove("sites").apply(); afterListChange(); Tr.toast(this, "已恢复默认网站", Toast.LENGTH_SHORT).show(); }
                 })
                 .setNegativeButton("关闭", null).show();
     }
@@ -1091,7 +1091,7 @@ public final class BrowserActivity extends Activity {
 
     /** 主页“添加”：先选“添加网址”还是“添加书签” */
     private void addSite() {
-        new AlertDialog.Builder(this).setTitle("添加到主页")
+        new Tr.Builder(this).setTitle("添加到主页")
                 .setItems(new String[]{"添加网址", "添加书签（从书签里选）"}, (d, w) -> {
                     if (w == 0) addSiteByUrl();
                     else addSiteFromBookmarks();
@@ -1105,7 +1105,7 @@ public final class BrowserActivity extends Activity {
             l.add(item(n.isEmpty() ? u : n, u));
             saveList("sites", l);
             afterListChange();
-            Toast.makeText(this, "已添加到主页", Toast.LENGTH_SHORT).show();
+            Tr.toast(this, "已添加到主页", Toast.LENGTH_SHORT).show();
         });
     }
 
@@ -1113,7 +1113,7 @@ public final class BrowserActivity extends Activity {
     private void addSiteFromBookmarks() {
         List<Map<String, Object>> bm = loadList("bookmarks");
         if (bm.isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("还没有书签")
+            new Tr.Builder(this).setTitle("还没有书签")
                     .setMessage("打开网页后，点地址栏里的 ☆ 就能加入书签。\n也可以直接添加网址。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("添加网址", (d, w) -> addSiteByUrl()).show();
@@ -1129,7 +1129,7 @@ public final class BrowserActivity extends Activity {
             boolean in = have.contains(String.valueOf(bm.get(k).get("url")));
             names[k] = in ? t + "（已在主页）" : t;
         }
-        new AlertDialog.Builder(this).setTitle("选择要添加到主页的书签（可多选）")
+        new Tr.Builder(this).setTitle("选择要添加到主页的书签（可多选）")
                 .setMultiChoiceItems(names, checked, (d, w, on) -> checked[w] = on)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("添加", (d, w) -> {
@@ -1141,10 +1141,10 @@ public final class BrowserActivity extends Activity {
                         have.add(u);
                         n++;
                     }
-                    if (n == 0) { Toast.makeText(this, "没有选新的书签", Toast.LENGTH_SHORT).show(); return; }
+                    if (n == 0) { Tr.toast(this, "没有选新的书签", Toast.LENGTH_SHORT).show(); return; }
                     saveList("sites", l);
                     afterListChange();
-                    Toast.makeText(this, "已添加 " + n + " 个网站到主页", Toast.LENGTH_SHORT).show();
+                    Tr.toast(this, "已添加 " + n + " 个网站到主页", Toast.LENGTH_SHORT).show();
                 }).show();
     }
 
@@ -1153,14 +1153,14 @@ public final class BrowserActivity extends Activity {
         if (i < 0 || i >= l.size()) return;
         Map<String, Object> m = l.get(i);
         String[] items = {"修改（替换成别的网站）", "删除", "移到最前面"};
-        new AlertDialog.Builder(this).setTitle(String.valueOf(m.get("title"))).setItems(items, (d, w) -> {
+        new Tr.Builder(this).setTitle(String.valueOf(m.get("title"))).setItems(items, (d, w) -> {
             if (w == 0) editPair("修改网站", String.valueOf(m.get("title")), String.valueOf(m.get("url")), (n, u) -> {
                 m.put("title", n.isEmpty() ? u : n);
                 m.put("url", u);
                 saveList("sites", l);
                 afterListChange();
             });
-            else if (w == 1) { l.remove(i); saveList("sites", l); afterListChange(); Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show(); }
+            else if (w == 1) { l.remove(i); saveList("sites", l); afterListChange(); Tr.toast(this, "已删除", Toast.LENGTH_SHORT).show(); }
             else { l.add(0, l.remove(i)); saveList("sites", l); afterListChange(); }
         }).show();
     }
@@ -1182,12 +1182,12 @@ public final class BrowserActivity extends Activity {
         u.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         box.addView(n);
         box.addView(u);
-        new AlertDialog.Builder(this).setTitle(title).setView(box)
+        new Tr.Builder(this).setTitle(title).setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", (d, w) -> {
                     String uu = u.getText().toString().trim();
                     if (!uu.matches("(?i)^https?://.+")) uu = "https://" + uu.replaceFirst("(?i)^https?://", "");
-                    if (uu.length() <= "https://".length()) { Toast.makeText(this, "请填写网址", Toast.LENGTH_SHORT).show(); return; }
+                    if (uu.length() <= "https://".length()) { Tr.toast(this, "请填写网址", Toast.LENGTH_SHORT).show(); return; }
                     cb.done(n.getText().toString().trim(), uu);
                 }).show();
     }
@@ -1199,13 +1199,13 @@ public final class BrowserActivity extends Activity {
     }
 
     private void clearData() {
-        new AlertDialog.Builder(this).setMessage("清除浏览器的 Cookie（网站登录会退出）、缓存和历史记录？书签和常用网站会保留。")
+        new Tr.Builder(this).setMessage("清除浏览器的 Cookie（网站登录会退出）、缓存和历史记录？书签和常用网站会保留。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("清除", (d, w) -> {
                     CookieManager.getInstance().removeAllCookies(null);
                     for (Tab t : tabs) { t.web.clearCache(true); t.web.clearHistory(); }
                     saveList("history", new ArrayList<>());
-                    Toast.makeText(this, "已清除", Toast.LENGTH_SHORT).show();
+                    Tr.toast(this, "已清除", Toast.LENGTH_SHORT).show();
                 }).show();
     }
 
@@ -1252,7 +1252,7 @@ public final class BrowserActivity extends Activity {
         t.url = HOME;
         t.title = "主页";
         if (t == cur) refreshBar();
-        t.web.loadDataWithBaseURL(HOME, sb.toString(), "text/html", "utf-8", null);
+        t.web.loadDataWithBaseURL(HOME, Tr.html(sb.toString()), "text/html", "utf-8", null);
         if (t == cur) refreshBar();
     }
 
