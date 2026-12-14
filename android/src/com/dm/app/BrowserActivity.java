@@ -807,9 +807,15 @@ public final class BrowserActivity extends Activity {
         Bundle hb = new Bundle();
         for (Map.Entry<String, String> e : headersFor(url, referer).entrySet()) hb.putString(e.getKey(), e.getValue());
         Intent i = new Intent(this, AddActivity.class).putExtra(Intent.EXTRA_TEXT, url).putExtra("source", "browser").putExtra("headers", hb);
+        // 视频、音频用网页标题起名：小李1、小李2…，下载文件夹、已隐藏、下载列表里已经有的接着编号
+        String title = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
+        String probe = filename != null ? filename : url.replaceAll("[?#].*$", "");
+        if (!title.isEmpty() && PlayerActivity.isMedia(probe)) {
+            String ext = com.dm.core.Util.extOf(probe);
+            if (ext.isEmpty() || ext.matches("(?i)m3u8?")) ext = com.dm.core.SiteFix.mediaExt(url);
+            filename = com.dm.core.NameSeq.single(com.dm.core.Util.sanitize(title), existingNames()) + "." + ext;
+        }
         if (filename != null) i.putExtra("filename", filename);
-        String title = cur.web.getTitle();
-        if (title != null && !title.isEmpty() && PlayerActivity.isMedia(filename != null ? filename : url.replaceAll("[?#].*$", ""))) i.putExtra(Intent.EXTRA_SUBJECT, cleanTitle(title));
         startActivity(i);
     }
 
@@ -983,7 +989,12 @@ public final class BrowserActivity extends Activity {
         box.addView(et);
         final TextView hint = Ui.text(this, "", 13, Ui.MUTED, false);
         box.addView(hint, Ui.margins(Ui.lp(-1, -2), this, 4, 6, 0, 0));
-        Runnable upd = () -> { String n = et.getText().toString().trim(); if (n.isEmpty()) n = def; hint.setText("按列表从上到下依次下载 " + list.size() + " 个，文件名：" + n + "1、" + n + "2、" + n + "3…"); };
+        final java.util.List<String> have = existingNames();
+        Runnable upd = () -> {
+            String n = com.dm.core.Util.sanitize(et.getText().toString().trim()); if (n.isEmpty()) n = def;
+            com.dm.core.NameSeq.Plan pl = com.dm.core.NameSeq.plan(n, have); // 已经有“小李5”就从 6 接着编
+            hint.setText("按列表从上到下依次下载 " + list.size() + " 个，文件名：" + pl.name(n, 0) + "、" + pl.name(n, 1) + "、" + pl.name(n, 2) + "…");
+        };
         upd.run();
         et.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) { }
@@ -995,6 +1006,7 @@ public final class BrowserActivity extends Activity {
                 .setPositiveButton("开始下载", (d, w) -> {
                     String base = com.dm.core.Util.sanitize(et.getText().toString().trim());
                     if (base.isEmpty()) base = def;
+                    com.dm.core.NameSeq.Plan plan = com.dm.core.NameSeq.plan(base, existingNames());
                     com.dm.core.TaskManager m = DmApp.get().manager();
                     int th = (int) Math.max(1, m.num("threads"));
                     int ok = 0;
@@ -1004,16 +1016,27 @@ public final class BrowserActivity extends Activity {
                         String path = u.replaceAll("[?#].*$", "");
                         boolean hls = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
                         String ext = com.dm.core.SiteFix.mediaExt(u);
-                        String fn = base + (i + 1) + (ext.isEmpty() ? "" : "." + ext);
+                        String fn = plan.name(base, i) + (ext.isEmpty() ? "" : "." + ext);
                         try {
                             m.add(u, fn, null, th, headersFor(u, list.get(i).getValue()), hls ? "hls" : null, true);
                             ok++;
                         } catch (Exception e) { err = e.getMessage(); }
                     }
-                    com.dm.core.DmLog.w("全部下载：" + ok + " / " + list.size() + " 个，文件名 " + base + "1…" + (err == null ? "" : " 出错：" + err));
+                    com.dm.core.DmLog.w("全部下载：" + ok + " / " + list.size() + " 个，文件名 " + plan.name(base, 0) + "…" + (err == null ? "" : " 出错：" + err));
                     DmApp.get().ensureService();
-                    Tr.toast(this, "已开始依次下载 " + ok + " 个：" + base + "1 ~ " + base + list.size() + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
+                    Tr.toast(this, "已开始依次下载 " + ok + " 个：" + plan.name(base, 0) + " ~ " + plan.name(base, list.size() - 1) + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
                 }).show();
+    }
+
+    /** 已经用过的文件名：下载文件夹里的、已隐藏的、下载列表里的（包括还没下完的）——起名时接着编号用 */
+    private java.util.List<String> existingNames() {
+        java.util.List<String> out = new ArrayList<>();
+        for (java.io.File dir : new java.io.File[]{DmApp.downloadDir(), LibraryActivity.hiddenDir()}) {
+            String[] n = dir.list();
+            if (n != null) java.util.Collections.addAll(out, n);
+        }
+        for (com.dm.core.Task t : DmApp.get().manager().list()) if (t.filename != null) out.add(t.filename);
+        return out;
     }
 
     private void mediaActions(String url, String referer) {
@@ -1131,7 +1154,76 @@ public final class BrowserActivity extends Activity {
         prefs.edit().putString("bookmarksMeta", Json.write(meta)).apply();
     }
 
-    private void syncBookmarks() { syncBookmarks("", false); }
+    /** 和电脑同步书签：配对过的电脑直接同步（电脑开着 DM-player 就行，不用点任何东西）；没配对或找不到再用配对码 */
+    private void syncBookmarks() {
+        Map<String, Object> pair = loadPair();
+        if (pair == null) { syncBookmarks("", false); return; }
+        final String pcName = String.valueOf(pair.get("pcName"));
+        Tr.toast(this, Tr.t("正在和电脑同步…") + " " + pcName, Toast.LENGTH_SHORT).show();
+        final Map<String, Object> mine = mySyncData();
+        new Thread(() -> {
+            String hp = com.dm.core.BookmarkSync.findPaired(phoneId(), 2500, com.dm.core.BookmarkSync.UDP_PORT);
+            if (hp == null && pair.get("host") != null) hp = String.valueOf(pair.get("host")); // 路由器不让互相发现：用上次的地址试一下
+            try {
+                if (hp == null) throw new java.io.IOException("not found");
+                Map<String, Object> r = com.dm.core.BookmarkSync.syncPaired(hp, phoneId(), String.valueOf(pair.get("key")), mine);
+                final String host = hp;
+                h.post(() -> { pair.put("host", host); prefs.edit().putString("bmPair", Json.write(pair)).apply(); applySynced(r); });
+            } catch (com.dm.core.BookmarkSync.PairRejected e) {
+                com.dm.core.DmLog.w("书签同步：电脑那边取消了配对");
+                h.post(() -> {
+                    prefs.edit().remove("bmPair").apply();
+                    Tr.toast(this, "电脑那边已经取消配对，请重新输入配对码", Toast.LENGTH_LONG).show();
+                    syncBookmarks("", false);
+                });
+            } catch (Exception e) {
+                com.dm.core.DmLog.w("书签同步：没找到配对的电脑 " + e.getMessage());
+                h.post(() -> {
+                    if (isFinishing()) return;
+                    new Tr.Builder(this).setTitle("没找到电脑")
+                            .setMessage(Tr.t("没找到配对的电脑") + "（" + pcName + "）。\n\n" + Tr.t("电脑上要开着 DM-player（缩在右下角也行），手机和电脑连同一个 Wi-Fi。"))
+                            .setNegativeButton("知道了", null)
+                            .setPositiveButton("用配对码同步", (d, w) -> syncBookmarks("", false)).show();
+                });
+            }
+        }).start();
+    }
+
+    /** 这台手机的编号（配对用，装上 DM 时生成一次） */
+    private String phoneId() {
+        String id = prefs.getString("bmPhoneId", null);
+        if (id == null) { id = java.util.UUID.randomUUID().toString().replace("-", ""); prefs.edit().putString("bmPhoneId", id).apply(); }
+        return id;
+    }
+
+    /** 配对过的电脑：{pcId, pcName, key, host} */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> loadPair() {
+        try { Object o = Json.parse(prefs.getString("bmPair", "")); return o instanceof Map && ((Map<String, Object>) o).get("key") != null ? (Map<String, Object>) o : null; } catch (Exception e) { return null; }
+    }
+
+    private Map<String, Object> mySyncData() {
+        final Map<String, Object> mine = new LinkedHashMap<>();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> m : loadList("bookmarks")) items.add(item(String.valueOf(m.get("title")), String.valueOf(m.get("url"))));
+        mine.put("items", items);
+        mine.put("meta", bookmarkMeta());
+        return mine;
+    }
+
+    /** 存电脑发回的合并结果 */
+    private void applySynced(Map<String, Object> r) {
+        List<Map<String, Object>> got = new ArrayList<>();
+        for (Object o : (List<?>) r.get("items")) if (o instanceof Map) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            got.add(item(String.valueOf(m.get("title")), String.valueOf(m.get("url"))));
+        }
+        // 存合并结果（不再记改动时间：时间用电脑发回的）
+        prefs.edit().putString("bookmarks", Json.write(got)).putString("bookmarksMeta", Json.write(r.get("meta") instanceof Map ? r.get("meta") : new LinkedHashMap<>())).apply();
+        afterListChange();
+        com.dm.core.DmLog.w("书签同步：完成，共 " + got.size() + " 个");
+        Tr.toast(this, "已同步：现在两边都是 " + got.size() + " 个书签", Toast.LENGTH_LONG).show();
+    }
 
     private void syncBookmarks(String code0, boolean askAddr) {
         LinearLayout box = Ui.col(this);
@@ -1221,11 +1313,7 @@ public final class BrowserActivity extends Activity {
 
     private void doSync(String code, String addr) {
         Tr.toast(this, addr.isEmpty() ? "正在 Wi-Fi 里找电脑…" : "正在同步…", Toast.LENGTH_SHORT).show();
-        final Map<String, Object> mine = new LinkedHashMap<>();
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (Map<String, Object> m : loadList("bookmarks")) items.add(item(String.valueOf(m.get("title")), String.valueOf(m.get("url"))));
-        mine.put("items", items);
-        mine.put("meta", bookmarkMeta());
+        final Map<String, Object> mine = mySyncData();
         new Thread(() -> {
             String hp = addr.isEmpty() ? com.dm.core.BookmarkSync.find(code, 4000, com.dm.core.BookmarkSync.UDP_PORT) : (addr.contains(":") ? addr : null);
             if (hp == null) {
@@ -1234,18 +1322,19 @@ public final class BrowserActivity extends Activity {
                 return;
             }
             try {
-                Map<String, Object> r = com.dm.core.BookmarkSync.sync(hp, code, mine);
+                // 顺便配对：电脑给一个密钥，以后手机点“同步”直接同步，电脑上不用点
+                Map<String, Object> r = com.dm.core.BookmarkSync.sync(hp, code, mine, phoneId(), android.os.Build.MODEL);
+                final String host = hp;
                 h.post(() -> {
-                    List<Map<String, Object>> got = new ArrayList<>();
-                    for (Object o : (List<?>) r.get("items")) if (o instanceof Map) {
-                        Map<?, ?> m = (Map<?, ?>) o;
-                        got.add(item(String.valueOf(m.get("title")), String.valueOf(m.get("url"))));
+                    if (r.get("pair") instanceof Map) {
+                        Map<String, Object> p = new LinkedHashMap<>();
+                        for (Map.Entry<?, ?> e : ((Map<?, ?>) r.get("pair")).entrySet()) p.put(String.valueOf(e.getKey()), e.getValue());
+                        p.put("host", host);
+                        prefs.edit().putString("bmPair", Json.write(p)).apply();
+                        com.dm.core.DmLog.w("书签同步：已和电脑配对 " + p.get("pcName"));
                     }
-                    // 存合并结果（不再记改动时间：时间用电脑发回的）
-                    prefs.edit().putString("bookmarks", Json.write(got)).putString("bookmarksMeta", Json.write(r.get("meta") instanceof Map ? r.get("meta") : new LinkedHashMap<>())).apply();
-                    afterListChange();
-                    com.dm.core.DmLog.w("书签同步：完成，共 " + got.size() + " 个");
-                    Tr.toast(this, "已同步：现在两边都是 " + got.size() + " 个书签", Toast.LENGTH_LONG).show();
+                    applySynced(r);
+                    if (r.get("pair") instanceof Map) Tr.toast(this, "已配对：以后电脑开着 DM-player，点“同步”就直接同步", Toast.LENGTH_LONG).show();
                 });
             } catch (com.dm.core.BookmarkSync.WrongCode e) {
                 h.post(() -> { Tr.toast(this, "配对码不对，请看电脑上显示的配对码", Toast.LENGTH_LONG).show(); syncBookmarks("", !addr.isEmpty()); });
@@ -1419,9 +1508,19 @@ public final class BrowserActivity extends Activity {
                 del.setOnClickListener(v -> deleteSel.run());
                 foot.addView(del, Ui.margins(Ui.lp(-2, -2), this, 8, 0, 0, 0));
             } else {
-                TextView sync = footBtn("同步 / 导入", Ui.ACCENT, false);
-                sync.setOnClickListener(v -> new Tr.Builder(this)
-                        .setItems(new String[]{"和电脑同步书签（DM-player）", "导入书签文件"}, (d2, w2) -> { dlg.dismiss(); if (w2 == 0) syncBookmarks(); else importBookmarks(); }).show());
+                TextView sync = footBtn("同步 / 导入 / 导出", Ui.ACCENT, false);
+                sync.setOnClickListener(v -> {
+                    Map<String, Object> pr = loadPair();
+                    List<String> opts = new ArrayList<>(java.util.Arrays.asList(
+                            pr != null ? Tr.t("和电脑同步书签（已配对：") + pr.get("pcName") + "）" : Tr.t("和电脑同步书签（DM-player）"),
+                            Tr.t("导入书签文件"), Tr.t("导出书签文件（Chrome、Edge 都能导入）")));
+                    if (pr != null) opts.add(Tr.t("取消和电脑的配对"));
+                    new Tr.Builder(this).setItems(opts.toArray(new String[0]), (d2, w2) -> {
+                        dlg.dismiss();
+                        if (w2 == 0) syncBookmarks(); else if (w2 == 1) importBookmarks(); else if (w2 == 2) exportBookmarks();
+                        else { prefs.edit().remove("bmPair").apply(); Tr.toast(this, "已取消配对：下次同步要重新输入配对码", Toast.LENGTH_LONG).show(); }
+                    }).show();
+                });
                 foot.addView(sync);
                 foot.addView(new View(this), Ui.lp(0, 1, 1));
                 TextView tip = Ui.text(this, "点书签直接打开 · 长按多选", 12, Ui.MUTED, false);
@@ -1512,6 +1611,38 @@ public final class BrowserActivity extends Activity {
         b.setPadding(Ui.dp(this, filled ? 18 : 12), Ui.dp(this, 8), Ui.dp(this, filled ? 18 : 12), Ui.dp(this, 8));
         if (!filled) b.setBackground(Ui.ripple(this));
         return b;
+    }
+
+    // ================= 导出书签 =================
+    /** 存到“下载/DM/DM书签-日期.html”（Chrome 的书签文件格式），再弹出分享，可以发到电脑、导进 Chrome / Edge / DM-player */
+    private void exportBookmarks() {
+        List<Map<String, Object>> l = loadList("bookmarks");
+        if (l.isEmpty()) { Tr.toast(this, "还没有书签", Toast.LENGTH_SHORT).show(); return; }
+        List<String[]> items = new ArrayList<>();
+        for (Map<String, Object> m : l) items.add(new String[]{String.valueOf(m.get("title")), String.valueOf(m.get("url"))});
+        byte[] data = com.dm.core.BookmarkExport.toHtml(items).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String day = new java.text.SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(new java.util.Date());
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new java.util.Date());
+        java.io.File dir = DmApp.downloadDir();
+        dir.mkdirs();
+        // 同名的旧文件可能是以前装的 DM 建的（没权限覆盖）：换个带时间的名字；下载文件夹写不进去就存在 DM 自己的文件夹里直接分享
+        java.io.File out = null;
+        for (java.io.File f : new java.io.File[]{new java.io.File(dir, "DM书签-" + day + ".html"), new java.io.File(dir, "DM书签-" + stamp + ".html"), new java.io.File(new java.io.File(getCacheDir(), "share"), "DM书签-" + stamp + ".html")}) {
+            try {
+                if (f.getParentFile() != null) f.getParentFile().mkdirs();
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(data); }
+                out = f;
+                break;
+            } catch (Exception e) { com.dm.core.DmLog.w("导出书签写文件失败：" + f.getName() + " " + e.getMessage()); }
+        }
+        if (out == null) { Tr.toast(this, "导出失败：没有地方能存文件", Toast.LENGTH_LONG).show(); return; }
+        com.dm.core.DmLog.w("导出书签 " + l.size() + " 个：" + out.getAbsolutePath());
+        if (out.getParentFile().equals(dir)) Tr.toast(this, Tr.t("已导出 " + l.size() + " 个书签：") + "下载/DM/" + out.getName(), Toast.LENGTH_LONG).show();
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/html")
+                .putExtra(Intent.EXTRA_STREAM, FilesProvider.uriFor(out))
+                .putExtra(Intent.EXTRA_SUBJECT, "DM 书签")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivity(Intent.createChooser(send, Tr.t("把书签文件发到…"))); } catch (Exception ignored) { /* 没有能分享的应用 */ }
     }
 
     // ================= 导入 Chrome 书签 =================

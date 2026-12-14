@@ -52,6 +52,17 @@ public final class Series {
         return c.find() ? cnNum(c.group(1)) : Long.MAX_VALUE;
     }
 
+    /**
+     * 整组改名：“《母上攻略》1.ts”这一组从“《母上攻略》”改成“母上攻略” → “母上攻略1.ts”（集数、扩展名不变）。
+     * 文件名开头不是旧组名的（大小写不同也算是），原样返回 null。
+     */
+    public static String renameInGroup(String fileName, String oldKey, String newKey) {
+        if (fileName == null || oldKey == null || newKey == null || oldKey.isEmpty()) return null;
+        if (!fileName.toLowerCase(Locale.ROOT).startsWith(oldKey.toLowerCase(Locale.ROOT))) return null;
+        String rest = fileName.substring(oldKey.length());
+        return Util.sanitize(newKey.trim()) + rest;
+    }
+
     public static final class Group {
         public final String key;                        // "" = 单独一项（不归组）
         public final List<Integer> items = new ArrayList<>();

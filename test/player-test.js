@@ -872,6 +872,46 @@ app.whenReady().then(async () => {
     const mt = await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '蜜桃臀'); g.click(); return [...document.querySelectorAll('#plItems .pli.child .m div')].map((x) => x.textContent); })()`);
     check(JSON.stringify(mt.filter((x) => /蜜桃臀/.test(x))) === JSON.stringify(['蜜桃臀 -1.mp4', '蜜桃臀 -2.ts']), `组里按集数排：${mt.filter((x) => /蜜桃臀/.test(x)).join('、')}`);
 
+    // 整组改名：“《母上攻略》”改成“母上攻略”，组里的“《母上攻略》1、2”文件都变成“母上攻略1、2”，看到哪里跟着走
+    const rnDir = path.join(tmp, 'rename');
+    fs.mkdirSync(rnDir, { recursive: true });
+    for (const n of ['《母上攻略》1.mp4', '《母上攻略》2.mp4']) fs.copyFileSync(path.join(media, '第01集.mp4'), path.join(rnDir, n));
+    const dmUrl = (f) => 'dmfile://' + require('url').pathToFileURL(f).href.slice('file:///'.length).replace(/^([A-Za-z]):/, '$1'); // 和播放器里本地文件的地址写法一样
+    const rnItems = ['《母上攻略》1.mp4', '《母上攻略》2.mp4'].map((f) => ({ url: dmUrl(path.join(rnDir, f)), name: f, path: path.join(rnDir, f), size: 1000 }));
+    await js(`player.addItems(${JSON.stringify(rnItems)}, false)`);
+    await js(`store.set('pos.' + ${JSON.stringify(rnItems[1].url)}, 7)`);
+    await sleep(300);
+    await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '《母上攻略》'); player.askRenameGroup('《母上攻略》', g.dataset.items.split(',').map(Number)); })()`);
+    await sleep(300);
+    await js(`(() => { const i = document.querySelector('#mBody input'); i.value = '母上攻略'; document.getElementById('mOk').click(); })()`);
+    await sleep(1200);
+    const rnFiles = fs.readdirSync(rnDir).sort();
+    const rnGroup = await js(`!![...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '母上攻略')`);
+    const rnPos = await js(`store.get('pos.' + ${JSON.stringify(dmUrl(path.join(rnDir, '母上攻略2.mp4')))}, 0)`);
+    await shot('pl-rename-group.png');
+    check(JSON.stringify(rnFiles) === JSON.stringify(['母上攻略1.mp4', '母上攻略2.mp4']) && rnGroup, `整组改名：《母上攻略》1、2 → ${rnFiles.join('、')}，列表里的组也叫“母上攻略”了`);
+    check(rnPos === 7, `改名后看到哪里跟着走（第 2 集还是从 ${rnPos} 秒接着看）`);
+
+    // 导出书签：存成 Chrome 格式的书签文件，清空后再导入回来，一个不少
+    {
+      const { dialog } = require('electron');
+      const exp = path.join(tmp, 'DM书签.html');
+      const keepSave = dialog.showSaveDialog, keepOpen = dialog.showOpenDialog;
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: exp });
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [exp] });
+      await js(`setBookmarks([{ title: '导出测试一 & <特殊字符>', url: 'https://ex1.test/?a=1&b=2' }, { title: '导出测试二', url: 'https://ex2.test/' }])`);
+      await js(`exportBookmarks()`);
+      await sleep(600);
+      const html = fs.existsSync(exp) ? fs.readFileSync(exp, 'utf8') : '';
+      await js(`setBookmarks([])`);
+      await js(`importBookmarks('html')`);
+      await sleep(800);
+      const back = await js(`bookmarks().map((b) => b.title + '|' + b.url)`);
+      dialog.showSaveDialog = keepSave; dialog.showOpenDialog = keepOpen;
+      check(/NETSCAPE-Bookmark-file-1/.test(html) && JSON.stringify(back) === JSON.stringify(['导出测试一 & <特殊字符>|https://ex1.test/?a=1&b=2', '导出测试二|https://ex2.test/']),
+        `导出书签：存成 Chrome 格式的书签文件，再导入回来 ${back.length} 个都对（名字里的 & < > 也没坏）`);
+    }
+
     // ⋮ 菜单里的“★ 书签…”：下拉列表选书签，能搜索
     await js(`setBookmarks([{ title: '一个很长很长的书签名字，书签栏里放不下', url: 'https://a.test/1' }, { title: '另一个网站', url: 'https://b.test/' }])`);
     await js(`openBmDrop()`);
@@ -905,6 +945,40 @@ app.whenReady().then(async () => {
     await sleep(500);
     const bleft = await js(`bookmarks().length`);
     check(/2/.test(bsel.n) && /2/.test(bsel.del) && bleft === 28, `书签页批量删除：勾选 2 个（“${bsel.del}”），确认后剩 ${bleft} 个`);
+
+    // 书签同步配对：模拟手机用配对码同步并配对；关掉配对码后书签页显示“已和 1 台手机配对”，可以取消配对
+    {
+      const info = await js(`window.dmp.bmSyncStart()`);
+      const r = await new Promise((resolve) => {
+        const rq = http.request({ host: '127.0.0.1', port: info.port, path: '/sync', method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DM-Code': info.code, 'X-DM-Pair-Req': 'test-phone', 'X-DM-Name': encodeURIComponent('测试手机') } }, (res) => { let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d })); });
+        rq.end(JSON.stringify({ items: [{ title: '手机上的书签', url: 'https://from-phone.test/' }], meta: {} }));
+      });
+      await js(`window.dmp.bmSyncStop()`);
+      await sleep(600);
+      const got = await js(`bookmarks().some((b) => b.url === 'https://from-phone.test/')`);
+      const key = r.status === 200 && JSON.parse(r.body).pair && JSON.parse(r.body).pair.key;
+      await js(`openSpecial('dm://bookmarks')`);
+      await sleep(900);
+      const line = await js(`(document.querySelector('.page.active .bm-pairline') || {}).textContent || ''`);
+      await shot('bm-paired.png');
+      check(!!key && got && /1 台手机/.test(line) && /测试手机/.test(line), `书签同步配对：手机配对后书签合并进来，书签页显示“${line.split('：')[0]}”`);
+      await js(`document.querySelector('.page.active .bm-pairline [data-a=unpair]').click()`);
+      await sleep(400);
+      await js(`document.querySelector('#modal [data-choose=ok]').click()`);
+      await sleep(600);
+      check((await js(`window.dmp.bmSyncPairs()`)).length === 0 && await js(`document.querySelector('.page.active .bm-pairline').hidden`), '书签页“取消配对”：配对清空，那一行不再显示');
+    }
+    // 设置 → 后台运行：关窗口缩到托盘、开机自动后台启动，两个开关能保存
+    {
+      await js(`openSpecial('dm://settings')`);
+      await sleep(800);
+      const has = await js(`!!document.querySelector('.page.active [data-bg=closeToTray]') && !!document.querySelector('.page.active [data-bg=autoStart]')`);
+      await js(`(() => { const i = document.querySelector('.page.active [data-bg=closeToTray]'); i.checked = true; i.dispatchEvent(new Event('change')); })()`);
+      await sleep(400);
+      const bg = await js(`window.dmp.bgGet()`);
+      await js(`window.dmp.bgSet({ closeToTray: false })`); // 测试里关回去，结束时直接退出
+      check(has && bg.closeToTray === true, '设置 → 后台运行：“关窗口时缩到右下角”“开机自动在后台启动”开关能保存');
+    }
 
     // 语言：设置 → 语言 换成英文 / 韩文，整个界面马上换过来；列出剩下没翻译的中文
     const plLeft = `(() => { const out = new Set(); const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const p = n.parentNode; if (!p || p.closest('script,style,[data-no-tr],#tabs,.page:not(.active),#helpPage')) continue; if (/[\u4e00-\u9fff]/.test(n.nodeValue) && p.getClientRects().length) out.add(n.nodeValue.trim()); } return [...out]; })()`;

@@ -7,6 +7,8 @@ const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
 contextBridge.exposeInMainWorld('dmp', {
   bmSyncStart: (data) => ipcRenderer.invoke('bmsync-start', data), // 书签局域网同步
   bmSyncStop: () => ipcRenderer.invoke('bmsync-stop'),
+  bmSyncPairs: () => ipcRenderer.invoke('bmsync-pairs'), // 配对过的手机
+  bmSyncUnpair: (id) => ipcRenderer.invoke('bmsync-unpair', id), // 取消配对（不给 id 就全部取消）
   onBmSync: (cb) => ipcRenderer.on('bmsync', (_e, x) => cb(x)),
   i18n: () => ipcRenderer.sendSync('i18n:get'), // 界面语言和词典
   setLang: (l) => ipcRenderer.invoke('i18n:set', l),
@@ -61,6 +63,13 @@ contextBridge.exposeInMainWorld('dmp', {
   trashFiles: call('trash-files'),
   pickDir: call('pick-dir'),
   defaultDlDir: call('default-dl-dir'),
+  existingNames: call('existing-names'),
+  renameMedia: call('rename-media'),
+  exportBookmarks: call('export-bookmarks'),
+  bgGet: call('bg-get'),
+  bgSet: call('bg-set'),
+  appQuit: call('app-quit'),
+  onToBackground: on('to-background'),
   checkUpdate: call('check-update'),
   installUpdate: call('install-update'),
   onMediaDl: on('media-dl'),

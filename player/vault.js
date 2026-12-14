@@ -147,4 +147,15 @@ function resetPwWithAdmin(adminPw) { if (!isAdmin(adminPw)) return false; clearP
 /** 卸载 DM-player 时：把所有隐藏的视频放回原来的位置、取消隐藏 */
 function restoreAll() { return unhide(load().hidden.map((h) => h.id)); }
 
-module.exports = { _setAdminForTest, DIR, hide, unhide, restoreAll, deleteHidden, lists, hasPw, checkPw, setPw, clearPw, adminChanged, isAdmin, changeAdmin, resetPwWithAdmin };
+/** 隐藏的视频改名：文件在隐藏文件夹里用编号存着不动，只改显示的名字和原来的位置（恢复时用新名字） */
+function renameHidden(id, newName) {
+  const s = load();
+  const h = s.hidden.find((x) => x.id === id);
+  if (!h) return null;
+  h.name = newName;
+  h.orig = path.join(path.dirname(h.orig), newName);
+  save();
+  return h.orig;
+}
+
+module.exports = { _setAdminForTest, DIR, hide, unhide, restoreAll, deleteHidden, lists, renameHidden, hasPw, checkPw, setPw, clearPw, adminChanged, isAdmin, changeAdmin, resetPwWithAdmin };

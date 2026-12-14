@@ -542,3 +542,10 @@ body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
 /* 播放画面右上角一直显示时间和电量（和安卓 DM 播放器一样；台式机没有电池就只显示时间） */
 #stageClock { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .88); text-shadow: 0 1px 3px rgba(0, 0, 0, .85); pointer-events: none; font-variant-numeric: tabular-nums; }
 #stage:has(#welcome:not([hidden])) #stageClock { display: none; } /* 没打开视频时（欢迎页）不显示 */
+
+/* 书签同步：已配对的手机 */
+.bmsync .bm-pairs .bm-pair { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #eef0f3; }
+.bmsync .bm-pairs .bm-pair span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bmsync .bm-pairs .bm-pair small { color: #8a919c; }
+.bmpage .bm-pairline { margin: -4px 0 12px; }
+.bmpage .bm-pairline a { color: #e5484d; text-decoration: none; }

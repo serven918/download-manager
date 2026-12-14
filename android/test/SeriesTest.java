@@ -31,6 +31,12 @@ public class SeriesTest {
         boolean ok3 = g3.get(0).items.equals(Arrays.asList(2, 1, 0));
         System.out.println((ok3 ? "✓ " : "✗ ") + "中文集数也能排：" + g3.get(0).items);
         if (!ok3) fail++;
+        // 整组改名：《母上攻略》1 → 母上攻略1（集数、扩展名不变）
+        boolean ok4 = "母上攻略1.ts".equals(Series.renameInGroup("《母上攻略》1.ts", "《母上攻略》", "母上攻略"))
+                && "母上攻略 - 12.mp4".equals(Series.renameInGroup("《母上攻略》 - 12.mp4", "《母上攻略》", "母上攻略"))
+                && Series.renameInGroup("别的.mp4", "《母上攻略》", "母上攻略") == null;
+        System.out.println((ok4 ? "✓ " : "✗ ") + "整组改名：《母上攻略》1.ts → 母上攻略1.ts，别的不动");
+        if (!ok4) fail++;
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);
     }

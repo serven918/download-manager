@@ -98,13 +98,13 @@ public final class Ui {
             pillBg.setColor(0xE6E3EAE8);
             pillBg.setCornerRadius(dp(a, 40));
             pillBg.setStroke(dp(a, 1), 0x14000000);
-            // 贴近底部：页面延伸到系统导航栏（三条竖杠那一排）后面，胶囊往下压一点，和竖杠的距离只剩原来一半
+            // 贴近底部：页面延伸到系统导航栏（三条竖杠那一排）后面，导航栏透明，胶囊刚好接在导航栏上面
             bar.setBackground(new android.graphics.drawable.InsetDrawable(pillBg, dp(a, 16), dp(a, 4), dp(a, 16), dp(a, 2)));
             bar.setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 8));
             drawBehindNavBar(a);
             bar.setOnApplyWindowInsetsListener((v, in) -> {
                 int nav = in.getStableInsetBottom(); // 只算导航栏（不算弹出的键盘）
-                int below = Math.max(0, nav - dp(a, NAV_OVERLAP_DP) + dp(a, 2)); // 胶囊下面留多少（原来是导航栏上面 2dp）
+                int below = Math.max(0, nav - dp(a, NAV_OVERLAP_DP)); // 胶囊下面留出导航栏的高度：胶囊刚好接在导航栏上面
                 bar.setBackground(new android.graphics.drawable.InsetDrawable(pillBg, dp(a, 16), dp(a, 4), dp(a, 16), below));
                 bar.setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 6) + below);
                 navInset = nav;
@@ -156,8 +156,8 @@ public final class Ui {
     /** 一会儿不碰屏幕：底部栏收起图标，只显示文字（变矮）；一碰屏幕就恢复 */
     static final long IDLE_MS = 4000;
 
-    /** 底部栏往导航栏里压多少（原来离三条竖杠约 26dp，压一半） */
-    static final int NAV_OVERLAP_DP = 13;
+    /** 底部栏往导航栏里压多少：0 = 刚好接在导航栏上面（往里压的话，有的手机会在导航栏画一层底色把它的下半截盖住） */
+    static final int NAV_OVERLAP_DP = 0;
     /** 系统导航栏的高度（底部栏量到的），“＋”按钮之类贴底的东西用它往上让 */
     static volatile int navInset = 0;
 

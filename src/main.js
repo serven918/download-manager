@@ -820,7 +820,9 @@ function startExtensionServer() {
           if (d.cookies) headers.Cookie = d.cookies;
           if (d.userAgent) headers['User-Agent'] = d.userAgent;
           const kind = d.kind === 'hls' || d.kind === 'dash' ? d.kind : undefined;
-          const filename = urls.length === 1 || kind === 'dash' ? String(d.filename || '').slice(0, 200) : '';
+          let filename = urls.length === 1 || kind === 'dash' ? String(d.filename || '').slice(0, 200) : '';
+          // 网页视频（扩展用网页标题起名）：小李1、小李2…，已经有的接着编号（和安卓 DM 一样，src/nameseq.js）
+          if (d.source === 'video' && filename) filename = numberedName(filename);
           const payload = { urls, filename, headers, size: d.fileSize || -1, kind, source: d.source || 'browser' };
           // 浏览器里的下载默认弹出新建任务窗口确认；左边栏打开“静默下载”（和安卓 DM 一样）就直接开始下载（silentBrowserAdd 只留给自动化测试）
           const MEDIA = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob|m3u8|mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b|jpe?g|png|gif|webp|bmp|svg|ico|tiff?|avif|heic)(\?|#|$)/i;
@@ -847,6 +849,15 @@ function startExtensionServer() {
   });
   server.on('error', (e) => console.error('扩展通信端口启动失败：', e.message));
   server.listen(port, '127.0.0.1');
+}
+
+/** 视频起名接着编号：DM 的下载列表、下载文件夹里已经有“小李5”或“小李 - 5”，新的就叫小李6 / 小李 - 6 */
+function numberedName(fn) {
+  const m = /\.(mp4|mkv|webm|flv|mov|m4v|ts|avi|wmv|mp3|m4a|aac|flac|ogg|opus|wav)$/i.exec(fn);
+  const ext = m ? m[0] : '', stem = ext ? fn.slice(0, -ext.length) : fn;
+  const names = manager.tasks.map((t) => t.filename || '');
+  try { names.push(...fs.readdirSync(manager.settings.downloadDir)); } catch (_) { /* 文件夹还没有 */ }
+  return require('./nameseq').single(stem, names) + ext;
 }
 
 const activeNotes = new Set(); // 保留引用，防止通知被回收后点击无反应

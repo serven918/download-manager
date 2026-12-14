@@ -1,6 +1,6 @@
 'use strict';
 // DM-player（DM 播放器）：全能视频播放器 + 仿 Chrome 的浏览器。和 DM 下载器是两个独立的软件。
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, session, webContents, clipboard, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, session, webContents, clipboard, nativeImage, screen, Tray } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -89,8 +89,48 @@ function checkFromDM() {
 }
 setInterval(checkFromDM, 2000);
 
+// ---------- 后台运行：关窗口时缩到右下角托盘（书签可以随时和手机同步）；开机自动在后台启动 ----------
+const BG_START = process.argv.includes('--background'); // 开机自动启动时：只在托盘里，不弹窗口
+const bgFile = () => path.join(app.getPath('userData'), 'background.json');
+let bgCfg = null, tray = null, quitting = false;
+function bgSettings() {
+  if (!bgCfg) {
+    try { bgCfg = JSON.parse(fs.readFileSync(bgFile(), 'utf8')); } catch (_) { bgCfg = {}; }
+    if (bgCfg.closeToTray == null) bgCfg.closeToTray = !process.env.DMP_TEST; // 默认关窗口缩到托盘（自动测试里直接关）
+    if (bgCfg.autoStart == null) bgCfg.autoStart = false;
+  }
+  return bgCfg;
+}
+function saveBg(patch) {
+  Object.assign(bgSettings(), patch);
+  try { fs.writeFileSync(bgFile(), JSON.stringify(bgCfg)); } catch (_) { /* ignore */ }
+  if ('autoStart' in patch && app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!bgCfg.autoStart, args: ['--background'] });
+  if (bgCfg.closeToTray) ensureTray();
+  return bgCfg;
+}
+function showWin() { if (!win || win.isDestroyed()) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+function ensureTray() {
+  if (tray) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+    tray.setToolTip('DM-player');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: '显示 DM-player', click: showWin },
+      { type: 'separator' },
+      { label: '退出 DM-player', click: () => { quitting = true; app.quit(); } },
+    ]));
+    tray.on('click', showWin);
+    tray.on('double-click', showWin);
+  } catch (e) { log.w('托盘图标打不开', e.message); }
+}
+ipcMain.handle('bg-get', () => ({ ...bgSettings() }));
+ipcMain.handle('bg-set', (_e, patch) => ({ ...saveBg(patch || {}) }));
+ipcMain.handle('app-quit', () => { quitting = true; app.quit(); });
+app.on('before-quit', () => { quitting = true; });
+
 function createWindow() {
   win = new BrowserWindow({
+    show: !BG_START,
     width: 1280,
     height: 820,
     minWidth: 720,
@@ -118,6 +158,21 @@ function createWindow() {
     const files = pendingFiles.splice(0);
     if (files.length) win.webContents.send('open-files', files);
     checkFromDM();
+  });
+  if (bgSettings().closeToTray || BG_START) ensureTray();
+  // 关窗口：缩到右下角托盘继续在后台运行（设置里可以改成直接退出）
+  win.on('close', (e) => {
+    if (quitting || !bgSettings().closeToTray) return;
+    e.preventDefault();
+    try { win.webContents.send('to-background'); } catch (_) { /* ignore */ }
+    if (win.isFullScreen()) win.setFullScreen(false);
+    win.hide();
+    ensureTray();
+    if (!bgCfg.toldTray && tray && tray.displayBalloon) {
+      try { tray.displayBalloon({ title: T('DM-player 还在后台运行'), content: T('手机书签可以随时同步。右下角图标右键“退出 DM-player”才会真正退出'), iconType: 'info' }); } catch (_) { /* ignore */ }
+      saveBg({ toldTray: true });
+    }
+    log.w('关窗口：缩到托盘，在后台运行');
   });
   win.on('enter-full-screen', () => win.webContents.send('fullscreen', true));
   win.on('leave-full-screen', () => win.webContents.send('fullscreen', false));
@@ -459,6 +514,13 @@ ipcMain.handle('pick-dir', async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('default-dl-dir', () => path.join(app.getPath('downloads'), 'DM-player'));
+/** 已经用过的文件名（下载起名接着编号用）：DM-player 的下载文件夹、电脑 DM 的下载文件夹、隐藏的视频 */
+ipcMain.handle('existing-names', (_e, dir) => {
+  const out = [];
+  for (const d of [dir, path.join(app.getPath('downloads'), 'DM')]) { try { if (d) out.push(...fs.readdirSync(d)); } catch (_) { /* 没有这个文件夹 */ } }
+  try { for (const h of vault.lists().hidden) { out.push(h.name); out.push(path.basename(h.orig)); } } catch (_) { /* 没有隐藏的 */ }
+  return out;
+});
 
 // ---------- 扩展程序（chrome://extensions） ----------
 ipcMain.handle('ext-list', () => exts.info());
@@ -661,25 +723,100 @@ ipcMain.handle('vault-lists', () => {
   const l = vault.lists();
   return { hidden: l.hidden.map((h) => ({ ...mediaInfo(h.path), name: h.name, vid: h.id, orig: h.orig, origUrl: toDmUrl(h.orig), missing: h.missing })) }; // origUrl：播放进度按原来的地址记
 });
+/** 播放列表里改名：同一个文件夹里改文件名（隐藏的只改记录）；成功返回新的 { path, url, name, origUrl }，失败返回 { error } */
+/** 导出书签：存成 Chrome / Edge 都能导入的书签文件（.html） */
+ipcMain.handle('export-bookmarks', async (_e, html, defName) => {
+  const r = await dialog.showSaveDialog(win, { title: '导出书签', defaultPath: path.join(app.getPath('documents'), defName), filters: [{ name: '书签文件', extensions: ['html'] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, html, 'utf8');
+  log.w('导出书签：', r.filePath);
+  return r.filePath;
+});
+ipcMain.handle('rename-media', (_e, { path: p, vid, name }) => {
+  const n = String(name || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_');
+  if (!n) return { error: '名字不能为空' };
+  try {
+    if (vid) {
+      const orig = vault.renameHidden(vid, n);
+      if (!orig) return { error: '找不到这个隐藏的视频' };
+      log.w('隐藏的视频改名：', n);
+      return { name: n, origUrl: toDmUrl(orig) };
+    }
+    const to = path.join(path.dirname(p), n);
+    if (to.toLowerCase() !== p.toLowerCase() && fs.existsSync(to)) return { error: '已经有同名的文件' };
+    fs.renameSync(p, to);
+    log.w('改名：', path.basename(p), '→', n);
+    return { ...mediaInfo(to) };
+  } catch (e) { return { error: e.code === 'EBUSY' || e.code === 'EPERM' ? '文件正在使用，先停止播放再改名' : e.message }; }
+});
 ipcMain.handle('vault-hide', (_e, items) => { const r = vault.hide(items); log.w(`隐藏视频 ${r.ok} 个，跳过 ${r.skipped} 个`); return r; });
 ipcMain.handle('vault-unhide', (_e, ids) => { const back = vault.unhide(ids); log.w(`恢复隐藏的视频 ${back.length} 个`); return back.map(mediaInfo); });
 ipcMain.handle('vault-delete-hidden', async (_e, ids) => { const r = await vault.deleteHidden(ids); log.w(`删除隐藏的视频 ${r.count} 个（${r.files} 个文件移到回收站）`); return r; });
 // ---------- 书签局域网同步（和安卓 DM 浏览器） ----------
 const bmsync = require('./bmsync');
-let bmSession = null, bmData = { items: [], meta: {} };
-ipcMain.handle('bmsync-start', async (e, data) => {
-  if (bmSession) { bmSession.stop(); bmSession = null; }
-  bmData = data || { items: [], meta: {} };
-  const send = (ch, x) => { try { if (!e.sender.isDestroyed()) e.sender.send(ch, x); } catch (_) { /* 窗口关了 */ } };
-  bmSession = await bmsync.start({
-    getData: () => bmData,
-    onMerged: (m) => { bmData = m; send('bmsync', { type: 'merged', data: m }); },
-    onStatus: (type, from) => send('bmsync', { type, from }),
+// 书签同步服务：配对过的手机随时能同步（DM-player 开着就行，缩在托盘里也行）；点“和手机同步…”时再打开配对码
+const pairFile = () => path.join(app.getPath('userData'), 'bm-pairs.json');
+let pairData = null;
+function pairStore() {
+  if (!pairData) {
+    try { pairData = JSON.parse(fs.readFileSync(pairFile(), 'utf8')); } catch (_) { pairData = {}; }
+    if (!pairData.pcId) pairData.pcId = require('crypto').randomBytes(8).toString('hex');
+    if (!pairData.pairs || typeof pairData.pairs !== 'object') pairData.pairs = {};
+  }
+  return pairData;
+}
+const savePairs = () => { try { fs.writeFileSync(pairFile(), JSON.stringify(pairStore())); } catch (_) { /* ignore */ } };
+const pairsApi = {
+  get pcId() { return pairStore().pcId; },
+  get pcName() { return require('os').hostname(); },
+  get: (id) => pairStore().pairs[id] || null,
+  add: (id, info) => {
+    const key = require('crypto').randomBytes(32).toString('hex');
+    pairStore().pairs[id] = { key, name: (info && info.name) || '手机', at: Date.now() };
+    savePairs();
+    return key;
+  },
+};
+const pairList = () => Object.entries(pairStore().pairs).map(([id, p]) => ({ id, name: p.name, at: p.at }));
+let bmSvc = null, bmSender = null;
+const bmSend = (x) => { const w = bmSender && !bmSender.isDestroyed() ? bmSender : (win && !win.isDestroyed() ? win.webContents : null); try { if (w) w.send('bmsync', x); } catch (_) { /* 窗口关了 */ } };
+/** 电脑现在的书签：直接问页面（窗口缩在托盘里也还在） */
+async function bmCurrent() {
+  try { if (win && !win.isDestroyed()) return await win.webContents.executeJavaScript('({ items: bookmarks().map((b) => ({ title: b.title, url: b.url })), meta: bmMeta() })', true); } catch (_) { /* 页面还没好 */ }
+  return { items: [], meta: {} };
+}
+async function ensureBmSvc() {
+  if (bmSvc) return bmSvc;
+  bmSvc = await bmsync.start({
+    getData: bmCurrent,
+    onMerged: (m) => bmSend({ type: 'merged', data: m }),
+    onStatus: (type, from) => { bmSend({ type, from, pairs: pairList() }); },
     log: (...a) => log.w(...a),
+    pairs: pairsApi,
+    codeOff: true,
   });
-  return { code: bmSession.code, port: bmSession.port, ips: bmSession.ips, udpOk: bmSession.udpOk };
+  return bmSvc;
+}
+/** 没有配对的手机、也没在等配对码：同步服务关掉 */
+function maybeStopBmSvc() { if (bmSvc && !bmSvc.code && !pairList().length) { bmSvc.stop(); bmSvc = null; log.w('书签同步：没有配对的手机，停止等待'); } }
+ipcMain.handle('bmsync-start', async (e) => {
+  bmSender = e.sender;
+  const s = await ensureBmSvc();
+  s.openCode();
+  log.w('书签同步：打开配对码');
+  return { code: s.code, port: s.port, ips: bmsync.lanIPs(), udpOk: s.udpOk, pairs: pairList() };
 });
-ipcMain.handle('bmsync-stop', () => { if (bmSession) { bmSession.stop(); bmSession = null; log.w('书签同步：停止等待'); } });
+ipcMain.handle('bmsync-stop', () => { if (bmSvc) { bmSvc.closeCode(); log.w('书签同步：关掉配对码'); maybeStopBmSvc(); } });
+ipcMain.handle('bmsync-pairs', () => pairList());
+ipcMain.handle('bmsync-unpair', (_e, id) => {
+  if (id) delete pairStore().pairs[id]; else pairStore().pairs = {};
+  savePairs();
+  log.w('书签同步：取消配对', id || '全部');
+  maybeStopBmSvc();
+  return pairList();
+});
+// 打开软件时：有配对过的手机就开始等（手机点“同步”直接同步）
+app.whenReady().then(() => { if (!RESTORE_ONLY && pairList().length) setTimeout(() => ensureBmSvc().catch((e) => log.w('书签同步服务打不开', e.message)), 3000); });
 
 // ---------- 本页的视频和音频：读视频流的时长、画质；“清除重新检测”挑出正在播放的那一个（player/redetect.js） ----------
 const sniffTracker = new (require('./redetect').Tracker)();

@@ -373,6 +373,97 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     }
     private final List<Item> ordered = new ArrayList<>(); // 归组后的顺序（组里按集数）
 
+    // ================= 改名 =================
+    /** 单个视频改名：只改前面的名字，扩展名不变 */
+    private void askRename(Item it) {
+        String full = it.file.getName();
+        String ext = Util.extOf(full);
+        String stem = ext.isEmpty() ? full : full.substring(0, full.length() - ext.length() - 1);
+        nameDialog("改名", stem, ext.isEmpty() ? "" : "." + ext, (n) -> {
+            String r = renameItem(it, n + (ext.isEmpty() ? "" : "." + ext));
+            if (r != null) Tr.toast(this, r, Toast.LENGTH_LONG).show(); else Tr.toast(this, "已改名", Toast.LENGTH_SHORT).show();
+            reload();
+        });
+    }
+
+    /** 整组改名：“《母上攻略》”改成“母上攻略”，组里的“《母上攻略》1、2…”都变成“母上攻略1、2…” */
+    private void askRenameGroup(String key, List<Item> members) {
+        nameDialog("整组改名（" + members.size() + " 个）", key, "", (n) -> {
+            int ok = 0;
+            List<String> bad = new ArrayList<>();
+            for (Item it : members) {
+                String nn = com.dm.core.Series.renameInGroup(it.file.getName(), key, n);
+                if (nn == null || nn.equals(it.file.getName())) continue;
+                String r = renameItem(it, nn);
+                if (r == null) ok++; else bad.add(it.file.getName() + "：" + r);
+            }
+            if (openGroups.remove(key)) { openGroups.add(n); pos.edit().putStringSet("openGroups", new java.util.HashSet<>(openGroups)).apply(); }
+            com.dm.core.DmLog.w("整组改名：" + key + " → " + n + "，改了 " + ok + " 个" + (bad.isEmpty() ? "" : "，没改：" + bad));
+            if (bad.isEmpty()) Tr.toast(this, "已改名 " + ok + " 个", Toast.LENGTH_SHORT).show();
+            else new Tr.Builder(this).setTitle("有 " + bad.size() + " 个没改").setMessage(android.text.TextUtils.join("\n", bad)).setPositiveButton("知道了", null).show();
+            reload();
+        });
+    }
+
+    /** 改名输入框：后面显示不能改的扩展名 */
+    private void nameDialog(String title, String value, String suffix, java.util.function.Consumer<String> done) {
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setSingleLine();
+        et.setText(value);
+        et.setSelectAllOnFocus(true);
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        row.addView(et, Ui.lp(0, -2, 1));
+        if (!suffix.isEmpty()) row.addView(Ui.text(this, suffix, 15, Ui.MUTED, false));
+        AlertDialog d = new Tr.Builder(this).setTitle(title).setView(row)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("改名", null).create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String n = Util.sanitize(et.getText().toString().trim());
+            if (n.isEmpty()) { et.setError(Tr.t("名字不能为空")); return; }
+            d.dismiss();
+            if (!n.equals(value)) done.accept(n);
+        }));
+        if (d.getWindow() != null) d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        d.show();
+        et.requestFocus();
+    }
+
+    /**
+     * 改一个文件的名字（同一个文件夹里）：DM 下载的连下载列表一起改；看到哪里、已隐藏的原来位置都跟着改。
+     * 成功返回 null，失败返回原因。
+     */
+    private String renameItem(Item it, String newName) {
+        File src = it.file, dst = new File(src.getParentFile(), newName);
+        if (dst.getName().equals(src.getName())) return null;
+        if (dst.exists()) return "已经有同名的文件";
+        try {
+            if (it.task != null) DmApp.get().manager().rename(it.task.id, newName);
+            else if (!src.renameTo(dst)) return "改名失败（可能是其他应用的视频，DM 没有权限）";
+        } catch (Exception e) { return e.getMessage(); }
+        String sp = src.getAbsolutePath(), dp = dst.getAbsolutePath();
+        SharedPreferences.Editor pe = pos.edit();
+        for (String k : new String[]{"pos:", "dur:"}) {
+            int v = pos.getInt(k + sp, 0);
+            if (v > 0) pe.putInt(k + dp, v);
+            pe.remove(k + sp);
+        }
+        Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
+        if (hidden.remove(sp)) { hidden.add(dp); pe.putStringSet("hidden", hidden); }
+        pe.apply();
+        if (it.hid) {
+            // 已隐藏的：记着的原来位置也换成新名字（恢复时用新名字）
+            SharedPreferences hm = getSharedPreferences("hiddenMap", MODE_PRIVATE);
+            String orig = hm.getString(src.getName(), null);
+            SharedPreferences.Editor he = hm.edit().remove(src.getName());
+            if (orig != null) he.putString(dst.getName(), new File(new File(orig).getParentFile(), newName).getAbsolutePath());
+            he.apply();
+        }
+        com.dm.core.DmLog.w("改名：" + src.getName() + " → " + newName);
+        return null;
+    }
+
     /** 按名字归组：“末世1、末世2、末世3”收成一行“末世”，点开才显示每一集（播放器设置里可以关掉） */
     private void buildRows() {
         rows.clear();
@@ -440,6 +531,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         if (pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0) {
             items.add("从头播放"); acts.add(() -> { pos.edit().remove("pos:" + it.file.getAbsolutePath()).apply(); play(it); });
         }
+        items.add("改名…"); acts.add(() -> askRename(it));
         if (it.hid) { items.add("恢复显示（相册里重新看得到）"); acts.add(() -> restore(Collections.singletonList(it))); }
         else { items.add("隐藏（相册里看不到）"); acts.add(() -> askHide(Collections.singletonList(it))); }
         items.add("删除…"); acts.add(() -> askDelete(Collections.singletonList(it)));
@@ -931,6 +1023,21 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             mid.addView(name);
             mid.addView(Ui.text(a, rw.members.size() + " 个" + (seen > 0 ? " · 看过 " + seen + " 个" : "") + (open ? "" : " · 点开看每一集"), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), a, 0, 3, 0, 0));
             row.addView(mid, Ui.lp(0, -2, 1));
+            if (!selecting) {
+                // 组的“⋮”：整组改名
+                ImageButton more = new ImageButton(a);
+                more.setImageResource(R.drawable.ic_more);
+                more.setColorFilter(0xFF8A94A6);
+                more.setBackground(null);
+                more.setFocusable(false);
+                more.setContentDescription("更多");
+                more.setOnClickListener(v -> new Tr.Builder(a).setTitle(rw.group)
+                        .setItems(new String[]{"整组改名…", "播放第一集"}, (d, w) -> {
+                            if (w == 0) askRenameGroup(rw.group, rw.members);
+                            else play(rw.members.get(0));
+                        }).show());
+                row.addView(more, Ui.lp(Ui.dp(a, 40), Ui.dp(a, 44)));
+            }
             LinearLayout wrap = Ui.col(a);
             wrap.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             wrap.setPadding(Ui.dp(a, 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));

@@ -50,8 +50,15 @@
     for (const g of out) if (g.key) g.items = g.items.map((i, k) => [i, episodeOf(names[i]), k]).sort((x, y) => (x[1] - y[1]) || (x[2] - y[2])).map((x) => x[0]);
     return out;
   }
+  /** 整组改名：“《母上攻略》1.ts”这一组从“《母上攻略》”改成“母上攻略” → “母上攻略1.ts”（集数、扩展名不变）；开头不是旧组名的返回 null */
+  function renameInGroup(name, oldKey, newKey) {
+    const n = String(name || ''), o = String(oldKey || '');
+    if (!o || !n.toLowerCase().startsWith(o.toLowerCase())) return null;
+    return String(newKey).trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') + n.slice(o.length);
+  }
+  root.renameInGroup = renameInGroup;
   root.seriesKey = seriesKey;
   root.episodeOf = episodeOf;
   root.groupSeries = groupSeries;
-  if (typeof module !== 'undefined') module.exports = { seriesKey, groupSeries, episodeOf };
+  if (typeof module !== 'undefined') module.exports = { seriesKey, groupSeries, episodeOf, renameInGroup };
 })(typeof window !== 'undefined' ? window : globalThis);

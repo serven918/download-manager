@@ -23,5 +23,9 @@ const g2 = groupSeries(['蜜桃臀 -2.ts', '蜜桃臀 -3.ts', '蜜桃臀 -1.mp4'
 try { assert.deepStrictEqual(g2, [{ key: '蜜桃臀', items: [2, 0, 1, 3] }]); console.log('✓ 组里按集数排：蜜桃臀 -1、-2、-3、-4'); } catch (e) { console.log('✗ 组里顺序不对：' + JSON.stringify(g2)); fail++; }
 const g3 = groupSeries(['末世 第十集.mp4', '末世 第二集.mp4', '末世 第一集.mp4', '末世 第10集 番外.mp4']);
 try { assert.deepStrictEqual(g3[0].items.slice(0, 3), [2, 1, 0]); console.log('✓ 中文集数也能排：第一集、第二集、第十集'); } catch (e) { console.log('✗ 中文集数顺序不对：' + JSON.stringify(g3)); fail++; }
+const { renameInGroup } = require('../player/renderer/series.js');
+const r4 = [renameInGroup('《母上攻略》1.ts', '《母上攻略》', '母上攻略'), renameInGroup('《母上攻略》 - 12.mp4', '《母上攻略》', '母上攻略'), renameInGroup('别的.mp4', '《母上攻略》', '母上攻略')];
+const ok4 = JSON.stringify(r4) === JSON.stringify(['母上攻略1.ts', '母上攻略 - 12.mp4', null]);
+console.log((ok4 ? '✓' : '✗') + ' 整组改名：《母上攻略》1.ts → 母上攻略1.ts，别的不动'); if (!ok4) fail++;
 console.log(fail ? '有失败' : '全部通过');
 process.exit(fail ? 1 : 0);

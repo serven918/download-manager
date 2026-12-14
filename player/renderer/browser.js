@@ -344,27 +344,61 @@ function setBookmarks(b, fromSync) {
 // ---------- 书签局域网同步（和手机上的 DM 浏览器） ----------
 async function syncBookmarks() {
   let info;
-  try { info = await window.dmp.bmSyncStart({ items: bookmarks(), meta: bmMeta() }); } catch (e) { toast('无法开始同步：' + (e.message || e)); return; }
+  try { info = await window.dmp.bmSyncStart(); } catch (e) { toast('无法开始同步：' + (e.message || e)); return; }
   const waiting = choose('同步书签（和手机）', '', [{ id: 'ok', label: '完成', primary: true }]);
   const addr = info.ips.map((ip) => `${ip}:${info.port}`).join('  或  ') || '（没有找到这台电脑的 Wi-Fi 地址）';
   $('#mBody').innerHTML = `<div class="bmsync"><p>手机和这台电脑连同一个 Wi-Fi，打开手机 DM 浏览器的“书签”，点“同步”就会自动连上，不用输入。手机找不到时再输入配对码：</p>`
     + `<div class="bm-code" data-no-tr>${info.code}</div>`
     + `<p class="m-text">手机找不到电脑时，在手机上填这个地址：<b data-no-tr>${esc(addr)}</b></p>`
     + `<p class="bm-status">等待手机连接…</p>`
-    + `<p class="m-text small">两边的书签会合并到一起，删掉的两边一起删。数据只在你家的 Wi-Fi 里直接传，不经过任何服务器。第一次用时 Windows 可能会问是否允许 DM-player 访问网络，请选“允许”。</p></div>`;
+    + `<p class="m-text small">第一次同步后手机和电脑会互相记住（配对），以后只要电脑开着 DM-player（缩在右下角也行），手机点“同步”就直接同步，这个窗口不用再打开。两边的书签会合并到一起，删掉的两边一起删。数据只在你家的 Wi-Fi 里直接传，不经过任何服务器。第一次用时 Windows 可能会问是否允许 DM-player 访问网络，请选“允许”。</p>`
+    + '<div class="bm-pairs"></div></div>';
+  drawPairs(info.pairs);
   await waiting;
   window.dmp.bmSyncStop();
+  if ($('.page.active .bm-pairline')) renderPairLine($('.page.active'));
+}
+/** 同步窗口里：已经配对的手机，每个可以取消配对 */
+function drawPairs(pairs) {
+  const box = document.querySelector('#mBody .bm-pairs');
+  if (!box) return;
+  box.innerHTML = pairs && pairs.length ? '<p class="m-text"><b>已配对的手机</b>（点“同步”就直接同步）：</p>' : '';
+  for (const p of pairs || []) {
+    const r = document.createElement('div');
+    r.className = 'bm-pair';
+    r.innerHTML = `<span data-no-tr>${esc(p.name || '手机')}</span><small>${new Date(p.at).toLocaleDateString()}</small><button class="btn small">取消配对</button>`;
+    r.querySelector('button').onclick = async () => { drawPairs(await window.dmp.bmSyncUnpair(p.id)); toast('已取消配对：这台手机以后要重新输入配对码'); };
+    box.appendChild(r);
+  }
+}
+/** 书签页上的一行：已和几台手机配对 · 取消配对 */
+async function renderPairLine(el) {
+  const line = $('.bm-pairline', el);
+  if (!line) return;
+  const pairs = await window.dmp.bmSyncPairs();
+  line.hidden = !pairs.length;
+  line.innerHTML = pairs.length ? `已和 ${pairs.length} 台手机配对（<span data-no-tr>${esc(pairs.map((p) => p.name).join('、'))}</span>）：电脑开着 DM-player，手机点“同步”就直接同步 · <a href="#" data-a="unpair">取消配对</a>` : '';
+  const u = $('[data-a=unpair]', line);
+  if (u) u.onclick = async (e) => {
+    e.preventDefault();
+    const c = await choose('取消配对', '取消后，手机要重新输入配对码才能同步。', [{ id: 'ok', label: '全部取消配对', danger: true }]);
+    if (!c) return;
+    await window.dmp.bmSyncUnpair();
+    toast('已取消配对');
+    renderPairLine(el);
+  };
 }
 if (window.dmp && window.dmp.onBmSync) window.dmp.onBmSync((x) => {
   const st = document.querySelector('#mBody .bm-status');
   if (x.type === 'found' && st) st.textContent = '已找到手机，正在同步…';
+  else if (x.type === 'paired') { if (x.pairs) drawPairs(x.pairs); const pl = document.querySelector('.page.active .bm-pairline'); if (pl) renderPairLine(document.querySelector('.page.active')); }
   else if (x.type === 'too-many' && st) { st.textContent = '配对码错太多次，已停止等待。请关闭后重新开始'; st.classList.add('err'); }
   else if (x.type === 'merged') {
     // 合并结果里没有网站小图标，用本机原来的
     const icons = new Map(bookmarks().map((b) => [b.url, b.icon]));
     setBookmarks(x.data.items.map((b) => (icons.get(b.url) ? { ...b, icon: icons.get(b.url) } : b)), true);
     store.set('bookmarksMeta', x.data.meta);
-    if (st) { st.textContent = `已同步：现在两边都是 ${x.data.items.length} 个书签，可以点“完成”了`; st.classList.add('ok'); }
+    if (st) { st.textContent = `已同步：现在两边都是 ${x.data.items.length} 个书签，可以点“完成”了；以后手机点“同步”就直接同步`; st.classList.add('ok'); }
     toast(`书签已同步（${x.data.items.length} 个）`);
   }
 });
@@ -492,10 +526,12 @@ function bmAvatar(x) {
  * “批量删除”勾选后一起删；每行右边可以改名、删除。和安卓 DM 浏览器的书签窗口一样。
  */
 function renderBookmarks(el) {
-  el.innerHTML = '<div class="listpage bmpage"><h2>书签 <small class="bm-n"></small></h2><div class="bar"><input placeholder="搜索书签"><button class="btn" data-a="add">添加书签…</button><button class="btn" data-a="import">导入书签…</button><button class="btn" data-a="sync" title="和手机上的 DM 浏览器同步书签（连同一个 Wi-Fi）">和手机同步…</button><button class="btn danger" data-a="multi">批量删除</button></div>'
-    + '<div class="bm-selbar" hidden><span class="bm-seln"></span><span class="grow"></span><button class="btn" data-a="all">全选</button><button class="btn danger" data-a="del">删除</button><button class="btn" data-a="cancel">取消</button></div><div class="list"></div></div>';
+  el.innerHTML = '<div class="listpage bmpage"><h2>书签 <small class="bm-n"></small></h2><div class="bar"><input placeholder="搜索书签"><button class="btn" data-a="add">添加书签…</button><button class="btn" data-a="import">导入书签…</button><button class="btn" data-a="export" title="存成 Chrome、Edge 都能导入的书签文件（.html）">导出书签…</button><button class="btn" data-a="sync" title="和手机上的 DM 浏览器同步书签（连同一个 Wi-Fi）">和手机同步…</button><button class="btn danger" data-a="multi">批量删除</button></div>'
+    + '<p class="bm-pairline muted small" hidden></p><div class="bm-selbar" hidden><span class="bm-seln"></span><span class="grow"></span><button class="btn" data-a="all">全选</button><button class="btn danger" data-a="del">删除</button><button class="btn" data-a="cancel">取消</button></div><div class="list"></div></div>';
   $('[data-a=import]', el).onclick = importBookmarks;
+  $('[data-a=export]', el).onclick = exportBookmarks;
   $('[data-a=sync]', el).onclick = syncBookmarks;
+  renderPairLine(el);
   const input = $('input', el), list = $('.list', el);
   let selecting = false;
   const sel = new Set();
@@ -607,6 +643,23 @@ function renderNtp(el, t) {
 }
 
 /** 导入书签：从电脑上的 Chrome / Edge，或者浏览器导出的书签文件（.html） */
+/** 书签 → Chrome 的书签文件格式（Netscape Bookmark File），Chrome、Edge、Firefox 和安卓 DM 都能导入 */
+function bookmarksHtml(list) {
+  const h = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const now = Math.floor(Date.now() / 1000);
+  return '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<!-- This is an automatically generated file. -->\n'
+    + '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n'
+    + `    <DT><H3 ADD_DATE="${now}">DM 书签</H3>\n    <DL><p>\n`
+    + list.map((x) => `        <DT><A HREF="${h(x.url)}" ADD_DATE="${now}">${h(x.title || x.url)}</A>\n`).join('')
+    + '    </DL><p>\n</DL><p>\n';
+}
+async function exportBookmarks() {
+  const b = bookmarks();
+  if (!b.length) return toast('还没有书签');
+  const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+  const file = await window.dmp.exportBookmarks(bookmarksHtml(b), `DM书签-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}.html`);
+  if (file) toast(`已导出 ${b.length} 个书签：${file}`, 4000);
+}
 async function importBookmarks(pick) {
   const src = await window.dmp.bmSources();
   const items = src.map((x, i) => ({ id: 'b' + i, label: `从 ${x.browser}${x.profile === 'Default' ? '' : '（' + x.profile + '）'} 导入（${x.count} 个书签）` }));
@@ -687,6 +740,11 @@ function renderSettings(el) {
     ${row('下载交给 DM', '在网页里点下载时交给 DM 多线程下载（DM 没开会自动打开）；关闭则由 DM-player 自己保存', sw('sendToDM'))}
     ${row('视频、音频保存位置', '<span class="dldir"></span>', '<button class="btn" data-act="dldir">更改…</button>')}
   </div>
+  <div class="set-group"><h3>后台运行</h3>
+    ${row('关窗口时缩到右下角，在后台运行', '手机书签可以随时和电脑同步；右下角图标右键“退出 DM-player”才会真正退出', '<label class="switch"><input type="checkbox" data-bg="closeToTray"><i></i></label>')}
+    ${row('开机自动在后台启动', '开机后只在右下角，不弹窗口；配对过的手机随时能同步书签', '<label class="switch"><input type="checkbox" data-bg="autoStart"><i></i></label>')}
+    ${row('退出 DM-player', '', '<button class="btn" data-act="quit">退出</button>')}
+  </div>
   <div class="set-group"><h3>隐私和安全</h3>
     ${row('清除浏览数据', 'Cookie、缓存、历史记录', '<button class="btn" data-act="clear">清除…</button>')}
     ${row('不屏蔽广告的网站', (settings.adAllow || []).join('、') || '没有', '<button class="btn" data-act="allow">管理…</button>')}
@@ -706,6 +764,14 @@ function renderSettings(el) {
     };
   });
   $('[data-act=clear]', el).onclick = clearData;
+  // 后台运行（存在主进程里）
+  window.dmp.bgGet().then((bg) => {
+    $$('[data-bg]', el).forEach((i) => {
+      i.checked = !!bg[i.dataset.bg];
+      i.onchange = async () => { await window.dmp.bgSet({ [i.dataset.bg]: i.checked }); toast('已保存'); };
+    });
+  });
+  $('[data-act=quit]', el).onclick = () => window.dmp.appQuit();
   // 文件名去掉的字（titleclean.js）：空着就用默认的
   const showJunk = () => { $('.tjunk', el).textContent = (settings.titleJunk ? '' : '默认：') + TitleClean.words(settings.titleJunk).join('、'); };
   showJunk();

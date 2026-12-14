@@ -11,6 +11,8 @@ const player = (() => {
   /** 播放进度按视频原来的地址记：隐藏后（文件挪进隐藏文件夹、地址变了）看过的进度还在 */
   const pk = (it) => (it && (it.origUrl || it.url)) || '';
   fixSeriesOrder(); // 以前存的列表：同一组按集数排好（顺序自动修正）
+  // 关窗口缩到托盘（后台运行）时：正在播的视频先暂停
+  if (window.dmp.onToBackground) window.dmp.onToBackground(() => { try { if (!video.paused) video.pause(); } catch (_) { /* ignore */ } });
   // 播放画面右上角的时间和电量：每分钟更新；笔记本显示电量，台式机（一直插着电、满电）只显示时间
   (function clock() {
     let bat = null;
@@ -1012,6 +1014,12 @@ const player = (() => {
         else { if (isOpen) open.delete(g.key); else open.add(g.key); store.set('plOpen', [...open]); }
         renderList();
       };
+      h.oncontextmenu = async (e) => {
+        e.preventDefault();
+        const id = await window.dmp.popupMenu([{ id: 'rename', label: '整组改名…' }, { id: 'play', label: '播放第一集' }]);
+        if (id === 'rename') askRenameGroup(g.key, g.items);
+        else if (id === 'play') load(g.items[0]);
+      };
       box.appendChild(h);
       shownN += g.items.length;
       if (isOpen) g.items.forEach((i, k) => box.appendChild(row(i, k + 1, true)));
@@ -1067,16 +1075,71 @@ const player = (() => {
       };
       return d;
   }
+  // ================= 改名（和安卓 DM 播放器一样） =================
+  /** 改一个视频的名字（同一个文件夹里；隐藏的只改记录）；看到哪里、最近播放跟着改。成功返回 null，失败返回原因 */
+  async function renameAt(i, newName) {
+    const it = list[i];
+    if (!it) return '找不到这个视频';
+    const oldKey = pk(it), oldUrl = it.url;
+    const playing = i === idx && !!it.path && !it.vid;
+    const at = playing ? video.currentTime : 0;
+    if (playing) { if (at > 5) store.set('pos.' + oldKey, Math.floor(at)); destroyEngines(); } // Windows 不让给正在打开的文件改名
+    const r = it.path || it.vid ? await window.dmp.renameMedia({ path: it.path, vid: it.vid, name: newName }) : { name: newName };
+    if (r.error) { if (playing) load(i); return r.error; }
+    Object.assign(it, r);
+    const newKey = pk(it);
+    if (newKey !== oldKey) for (const k of ['pos.', 'dur.']) { const v = store.get(k + oldKey, 0); if (v) store.set(k + newKey, v); store.del(k + oldKey); }
+    if (it.url !== oldUrl) {
+      store.set('recent', store.get('recent', []).map((x) => (x.url === oldUrl ? { ...x, url: it.url, name: it.name } : x)));
+      if (sel.delete(oldUrl)) sel.add(it.url);
+    }
+    if (playing) load(i);
+    return null;
+  }
+  const splitExt = (n) => { const m = /\.[a-z0-9]{1,5}$/i.exec(n || ''); return m ? [n.slice(0, -m[0].length), m[0]] : [n || '', '']; };
+  async function askRename(i) {
+    const it = list[i];
+    const [stem, ext] = splitExt(it.name);
+    const r = await ask('改名', [{ key: 'name', label: ext ? `名字（扩展名 ${ext} 不变）` : '名字', value: stem }], '改名');
+    if (!r || !(r.name || '').trim() || r.name.trim() === stem) return;
+    const err = await renameAt(i, r.name.trim() + ext);
+    toast(err || '已改名');
+    if (view === 'list') saveList(); else await reloadView();
+    renderList();
+  }
+  /** 整组改名：“《母上攻略》”改成“母上攻略”，组里的“《母上攻略》1、2…”都变成“母上攻略1、2…” */
+  async function askRenameGroup(key, items) {
+    const r = await ask(`整组改名（${items.length} 个）`, [{ key: 'name', label: '组名（后面的集数不变）', value: key }], '改名');
+    const nk = r && (r.name || '').trim();
+    if (!nk || nk === key) return;
+    let ok = 0;
+    const bad = [];
+    for (const i of items) {
+      const nn = renameInGroup(list[i].name, key, nk);
+      if (!nn || nn === list[i].name) continue;
+      const err = await renameAt(i, nn);
+      if (err) bad.push(`${list[i].name}：${err}`); else ok++;
+    }
+    const open = new Set(store.get('plOpen', []));
+    if (open.delete(key)) { open.add(nk); store.set('plOpen', [...open]); }
+    if (curClosed.delete(key)) curClosed.add(nk);
+    if (view === 'list') saveList(); else await reloadView();
+    renderList();
+    if (bad.length) await choose(`有 ${bad.length} 个没改`, bad.join('\n'), [{ id: 'ok', label: '知道了', primary: true }]);
+    else toast(`已改名 ${ok} 个`);
+  }
+
   async function itemMenu(i) {
     const it = list[i];
     if (view !== 'list') {
       // 已隐藏：播放、恢复、删除（选中多个时一起）
       const urls = sel.has(it.url) && sel.size > 1 ? [...sel] : [it.url];
       const n = urls.length > 1 ? ` ${urls.length} 个` : '';
-      const id = await window.dmp.popupMenu([].concat(view === 'hidden' && urls.length === 1 ? [{ id: 'play', label: '播放' }, { type: 'separator' }] : [],
+      const id = await window.dmp.popupMenu([].concat(view === 'hidden' && urls.length === 1 ? [{ id: 'play', label: '播放' }, { id: 'rename', label: '改名…' }, { type: 'separator' }] : [],
         [{ id: 'restore', label: `恢复${n}（文件挪回原来的位置，放回播放列表）` },
           { id: 'del', label: `删除${n}（文件移到回收站）` }]));
       if (id === 'play') load(i);
+      else if (id === 'rename') askRename(i);
       else if (id === 'restore') restoreMany(urls);
       else if (id === 'del') removeMany(urls);
       return;
@@ -1100,6 +1163,7 @@ const player = (() => {
       { id: 'restart', label: '从头播放', enabled: !!store.get('pos.' + pk(it), 0) },
       { id: 'folder', label: '在文件夹中显示', enabled: !!it.path },
       { id: 'copy', label: '复制路径 / 地址' },
+      { id: 'rename', label: '改名…' },
       { type: 'separator' },
       { id: 'hide', label: '隐藏（电脑文件夹和其他播放器里看不到）', enabled: !!it.path },
       { id: 'remove', label: '删除…（Delete）' },
@@ -1109,6 +1173,7 @@ const player = (() => {
     else if (id === 'restart') { store.del('pos.' + pk(it)); load(i); }
     else if (id === 'folder') window.dmp.showItem(it.path);
     else if (id === 'copy') navigator.clipboard.writeText(it.path || it.url);
+    else if (id === 'rename') askRename(i);
     else if (id === 'hide') hideMany([it.url]);
     else if (id === 'remove') askDelete([it.url]);
     else if (id === 'others') { list = [it]; idx = i === idx ? 0 : -1; saveList(); renderList(); }
@@ -1343,6 +1408,6 @@ const player = (() => {
     addToMain(items);
     return (mainList || store.get('playlist', [])).length - n0;
   }
-  return { openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, get current() { return list[idx]; } };
+  return { openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, askRename, askRenameGroup, get current() { return list[idx]; } };
 })();
 window.player = player;

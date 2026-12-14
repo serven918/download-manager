@@ -63,6 +63,36 @@ function check(ok, msg) { console.log((ok ? '✓ ' : '✗ ') + msg); if (!ok) fa
   for (let i = 0; i < 10; i++) await post('9999', phone);
   check(wrongStatus === 'too-many', '配对码错 10 次：电脑停止等待');
   s.stop();
+
+  // 3. 配对：第一次用配对码同步时配对，以后不用配对码、电脑上不用点，带签名直接同步；没配对的、签名不对的、取消配对后都连不上
+  const crypto = require('crypto');
+  const { sign } = require('../player/bmsync');
+  const pairs = {};
+  const api = { pcId: 'pc1', pcName: 'PC', get: (id) => pairs[id] || null, add: (id, info) => { const key = crypto.randomBytes(32).toString('hex'); pairs[id] = { key, ...info }; return key; } };
+  const port2 = port + 1;
+  let pc2 = { items: [{ title: '电脑', url: 'https://pc.test/' }], meta: {} };
+  const svc = await start({ getData: async () => pc2, onMerged: (x) => { pc2 = x; }, onStatus() {}, pairs: api, codeOff: true, udpPort: port2 });
+  const req = (headers, body) => new Promise((resolve) => {
+    const r = http.request({ host: '127.0.0.1', port: svc.port, path: '/sync', method: 'POST', headers: { 'Content-Type': 'application/json', ...headers } }, (res) => { let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: d })); });
+    r.end(body);
+  });
+  const body = JSON.stringify({ items: [{ title: '手机', url: 'https://phone.test/' }], meta: {} });
+  check((await req({ 'X-DM-Code': '1234' }, body)).status === 403, '配对码没打开时：用配对码连不上');
+  const c2 = svc.openCode();
+  const pr = await req({ 'X-DM-Code': c2, 'X-DM-Pair-Req': 'phone-1', 'X-DM-Name': encodeURIComponent('我的手机') }, body);
+  const key = pr.status === 200 && JSON.parse(pr.body).pair && JSON.parse(pr.body).pair.key;
+  check(!!key && key.length === 64 && pairs['phone-1'] && pairs['phone-1'].name === '我的手机', '用配对码同步时配对：电脑记住手机，手机拿到密钥');
+  svc.closeCode();
+  const ts = Date.now();
+  const ok2 = await req({ 'X-DM-Pair': 'phone-1', 'X-DM-Time': String(ts), 'X-DM-Sig': sign(key, ts, body) }, body);
+  check(ok2.status === 200 && JSON.parse(ok2.body).items.length === 2, '配对后：配对码关着、电脑上不用点，带签名直接同步');
+  check((await req({ 'X-DM-Pair': 'phone-1', 'X-DM-Time': String(ts), 'X-DM-Sig': sign('0'.repeat(64), ts, body) }, body)).status === 403, '签名不对（不知道密钥）：拒绝');
+  const old = Date.now() - 60 * 60 * 1000;
+  check((await req({ 'X-DM-Pair': 'phone-1', 'X-DM-Time': String(old), 'X-DM-Sig': sign(key, old, body) }, body)).status === 403, '一小时前录下来的请求再发一次：拒绝');
+  check((await req({ 'X-DM-Pair': 'phone-2', 'X-DM-Time': String(ts), 'X-DM-Sig': sign(key, ts, body) }, body)).status === 403, '没配对过的手机：拒绝');
+  delete pairs['phone-1'];
+  check((await req({ 'X-DM-Pair': 'phone-1', 'X-DM-Time': String(ts), 'X-DM-Sig': sign(key, ts, body) }, body)).status === 403, '电脑上取消配对后：拒绝');
+  svc.stop();
   console.log(fail === 0 ? '全部通过' : '有失败');
   process.exit(fail === 0 ? 0 : 1);
 })().catch((e) => { console.error('测试出错', e); process.exit(1); });

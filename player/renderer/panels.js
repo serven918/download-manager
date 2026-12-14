@@ -128,22 +128,33 @@ function mediaInfo(s) {
 }
 /** 网页标题当文件名用：去掉“短剧视频 在线观看 | 某某短剧”这类字（titleclean.js，和安卓一样） */
 function pageTitle(t) { return TitleClean.clean(t.title || '') || '视频'; }
-function saveName(t, s, m, i) {
-  const base = pageTitle(t) + (i ? ` (${i + 1})` : '');
-  return base + '.' + (m.hls ? 'mp4' : m.ext);
+/** 已经用过的文件名：下载文件夹（DM-player、电脑 DM）里的、隐藏的、播放列表里的，加上这次已经起过的（同时下好几个不撞号） */
+const reservedNames = new Set();
+async function usedNames() {
+  let names = [];
+  try { names = await window.dmp.existingNames(settings.downloadDir || await window.dmp.defaultDlDir()); } catch (_) { /* 读不到就只看播放列表 */ }
+  return [...names, ...store.get('playlist', []).map((x) => x.name), ...reservedNames];
+}
+/** 视频起名：网页标题（去掉“短剧视频 在线观看”这类字）+ 编号，小李1、小李2…；已经有“小李5”就从 6 接着编（nameseq.js，和安卓一样） */
+async function saveName(t, s, m) {
+  const name = NameSeq.single(pageTitle(t), await usedNames()) + '.' + (m.hls ? 'mp4' : m.ext);
+  reservedNames.add(name);
+  return name;
 }
 /** DM-player 自己下载（不需要 DM） */
-async function downloadMedia(t, s, i) {
+async function downloadMedia(t, s, _i, name) {
   const m = mediaInfo(s);
-  await window.dmp.mediaDownload({ url: s.url, referer: s.referer || t.url, name: saveName(t, s, m, i), isHls: m.hls });
-  toast(`开始下载：${saveName(t, s, m, i)}`);
+  const n = name || await saveName(t, s, m);
+  await window.dmp.mediaDownload({ url: s.url, referer: s.referer || t.url, name: n, isHls: m.hls });
+  toast(`开始下载：${n}`);
 }
 async function downloadWithDM(t, s, i) {
   const m = mediaInfo(s);
-  const ok = await window.dmp.sendToDM({ url: s.url, referer: s.referer || t.url, filename: saveName(t, s, m, i), kind: m.hls ? 'hls' : 'file' });
-  if (ok) return toast('已交给 DM 下载');
+  const name = await saveName(t, s, m);
+  const ok = await window.dmp.sendToDM({ url: s.url, referer: s.referer || t.url, filename: name, kind: m.hls ? 'hls' : 'file' });
+  if (ok) return toast('已交给 DM 下载：' + name);
   toast('没能连上 DM，改用 DM-player 自己下载', 3200);
-  downloadMedia(t, s, i);
+  downloadMedia(t, s, i, name);
 }
 
 /** 网页里正在播放的视频有多长（秒），用来认出列表里哪个是它 */
@@ -220,13 +231,15 @@ async function redetectSniff(t, box) {
 /** 全部交给 DM：一次交过去，DM 按列表从上到下依次下载，文件名“名字1、名字2、名字3…”（单个下载时就叫“名字”） */
 async function downloadAll(t, list) {
   const def = pageTitle(t) || '视频';
-  const r = await ask(`全部交给 DM（${list.length} 个）`, [{ key: 'name', label: '文件名：按列表从上到下依次是“名字1、名字2、名字3…”', value: def }], '交给 DM');
+  const r = await ask(`全部交给 DM（${list.length} 个）`, [{ key: 'name', label: '文件名：按列表从上到下依次是“名字1、名字2、名字3…”（已经有同名的就接着往后编号）', value: def }], '交给 DM');
   if (!r) return;
   const base = (r.name || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
-  const items = list.map((s, i) => { const m = mediaInfo(s); return { url: s.url, filename: `${base}${i + 1}.${m.hls ? 'mp4' : m.ext}`, kind: m.hls ? 'hls' : 'file' }; });
+  const plan = NameSeq.plan(base, await usedNames()); // 已经有“小李5”就从 6 接着编，写法跟着已有的走
+  const items = list.map((s, i) => { const m = mediaInfo(s); return { url: s.url, filename: `${plan.name(base, i)}.${m.hls ? 'mp4' : m.ext}`, kind: m.hls ? 'hls' : 'file' }; });
+  for (const x of items) reservedNames.add(x.filename);
   toast('正在交给 DM…');
   const ok = await window.dmp.sendBatchToDM({ items, referer: (list[0] && list[0].referer) || t.url });
-  toast(ok ? `已交给 DM ${items.length} 个，按顺序下载：${base}1 ~ ${base}${items.length}` : '没能连上 DM，请先打开 DM 再试', 4000);
+  toast(ok ? `已交给 DM ${items.length} 个，按顺序下载：${plan.name(base, 0)} ~ ${plan.name(base, items.length - 1)}` : '没能连上 DM，请先打开 DM 再试', 4000);
 }
 const dlWaiters = new Map();
 function waitDl(id) {
