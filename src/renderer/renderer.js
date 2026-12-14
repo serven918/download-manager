@@ -743,6 +743,13 @@ window.addEventListener('resize', renderDetail);
   $('#setVersion').textContent = 'DM v' + ver;
   settings = await api.getSettings();
   applyTheme();
+  // 静默下载开关（和安卓 DM 一样）
+  const sd = $('#silentDl');
+  sd.checked = !!settings.silentDownload;
+  sd.onchange = async () => {
+    settings = await api.setSettings({ silentDownload: sd.checked });
+    toast(sd.checked ? '已打开静默下载：浏览器里点下载会直接开始下载' : '已关闭静默下载：下载前会弹出新建任务窗口确认');
+  };
   tasks = await api.list();
   renderStatus();
   render();

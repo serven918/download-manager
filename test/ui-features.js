@@ -258,6 +258,19 @@ app.whenReady().then(async () => {
   await sleep(800);
   const afterList = await js(`window.idw.list()`);
   check(afterList.length === before + 1 && afterList.some((t) => t.filename === 'silent-tiny.zip'), '在新建窗口点“开始下载”后任务加入列表');
+  // 4c2. 左边栏“静默下载”（和安卓 DM 一样）：打开后浏览器交来的视频、音频直接开始下载，不弹窗；关掉恢复弹窗
+  await js(`document.getElementById('silentDl').click()`);
+  await sleep(400);
+  const sdOn = await js(`(async () => (await window.idw.getSettings()).silentDownload)()`);
+  const before2 = (await js(`window.idw.list()`)).length;
+  await post({ urls: ['http://127.0.0.1:18998/files/song.mp3'], filename: 'silent-song.mp3', source: 'browser' });
+  await sleep(1500);
+  const sdlg = await addState();
+  const list2 = await js(`window.idw.list()`);
+  check(sdOn === true && !sdlg.open && list2.length === before2 + 1 && list2.some((t) => t.filename === 'silent-song.mp3'), '左边栏打开“静默下载”：浏览器交来的下载直接开始，不弹新建窗口');
+  await js(`document.getElementById('silentDl').click()`);
+  await sleep(400);
+  check((await js(`(async () => (await window.idw.getSettings()).silentDownload)()`)) === false, '关掉“静默下载”：恢复弹窗确认');
 
   // 4c1b. 清除已完成：询问是否删除文件
   bringMain();

@@ -172,6 +172,18 @@ app.whenReady().then(async () => {
     const p1 = await js(`({ n: Number(document.getElementById('plVidN').textContent || 0) + Number(document.getElementById('plAudN').textContent || 0), nv: document.getElementById('plVidN').textContent, na: document.getElementById('plAudN').textContent, cur: document.querySelector('.pli.cur .m div')?.textContent, t: document.getElementById('video').currentTime, sub: document.getElementById('subtitle').textContent, w: document.getElementById('video').videoWidth })`);
     check(p1.n === 4 && p1.cur === '第01集.mp4', `打开“第01集.mp4”：同文件夹的 ${p1.n} 个视频 / 音频自动加入播放列表（影视 ${p1.nv} 个、音频 ${p1.na} 个）`);
     check(p1.t > 0.5 && p1.w === 640, `mp4 正常播放（已播到 ${p1.t.toFixed(1)} 秒，画面 ${p1.w} 宽）`);
+    // 单击画面：左右两边不暂停（只显示控制栏），中间才暂停 / 播放；右上角一直有时间
+    const clickAt = (fx) => js(`(() => { const s = document.getElementById('stage').getBoundingClientRect(); document.getElementById('video').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: s.left + s.width * ${fx}, clientY: s.top + s.height / 2 })); })()`);
+    await clickAt(0.1); await sleep(400);
+    const leftPaused = await js(`document.getElementById('video').paused`);
+    await clickAt(0.9); await sleep(400);
+    const rightPaused = await js(`document.getElementById('video').paused`);
+    await clickAt(0.5); await sleep(400);
+    const midPaused = await js(`document.getElementById('video').paused`);
+    await clickAt(0.5); await sleep(400);
+    const clockTxt = await js(`document.getElementById('stageClock').textContent`);
+    check(!leftPaused && !rightPaused && midPaused && !(await js(`document.getElementById('video').paused`)), '单击画面：点左右两边不暂停，点中间才暂停 / 继续播放');
+    check(/^\d\d:\d\d/.test(clockTxt) && await js(`getComputedStyle(document.getElementById('stageClock')).display !== 'none'`), `播放画面右上角一直显示时间（${clockTxt}）`);
     check(/字幕/.test(p1.sub), `自动加载同名字幕：“${p1.sub}”`);
     await shot('p-playing.png');
 
@@ -328,10 +340,23 @@ app.whenReady().then(async () => {
     await js(`navigate('http://127.0.0.1:${site.address().port}/media-page', active)`);
     await sleep(3000);
     await js(`document.getElementById('btnSniff').click()`);
-    await sleep(300);
+    await sleep(1500);
     const kinds = await js(`[...document.querySelectorAll('#dropdown .dd-media .kind')].map(x => x.textContent)`);
     check(kinds.includes('音频') && kinds.includes('视频流'), `“视频”按钮下拉列出本页的视频和音频：${kinds.join('、')}`);
     await shot('b-dd-media.png');
+    // 和安卓一样：视频流读出时长；按检测到的先后排
+    const labs = await js(`[...document.querySelectorAll('#dropdown .dd-media')].map(x => x.querySelector('.dd-u').textContent)`);
+    check(labs.some((x) => /时长 0:2\d/.test(x)), `视频流读出了时长（和安卓一样显示）：${labs.join(' ｜ ')}`);
+    // 清除重新检测：不用重新播放，只留正在播放（这里是最后加载）的那一个
+    const before2 = await js(`active.sniffed.length`);
+    await js(`document.querySelector('#dropdown [data-a=redetect]').click()`);
+    await sleep(1500);
+    const after2 = await js(`({ n: active.sniffed.length, rows: document.querySelectorAll('#dropdown .dd-media').length, all: active.seenAll.length })`);
+    check(before2 >= 2 && after2.n === 1 && after2.rows === 1 && after2.all === before2, `“清除重新检测”：${before2} 个变成 ${after2.n} 个（加载过的 ${after2.all} 个都还记着，播放后会再检测到）`);
+    // 恢复原来的列表，后面的下载测试要用
+    await js(`active.sniffed = [...active.seenAll]; updateSniff(); closeDropdown()`);
+    await js(`document.getElementById('btnSniff').click()`);
+    await sleep(1500);
     const noSelfBtn = await js(`!document.querySelector('#dropdown [data-a=dl]') && !document.querySelector('#dropdown [data-all=dl]') && !!document.querySelector('#dropdown [data-a=dm]')`);
     check(noSelfBtn, '“视频”下拉里只有“DM 下载”，去掉了“下载”和“全部下载”');
     // DM 没开时“DM 下载”会改用 DM-player 自己下载：直接测这个下载功能
@@ -354,13 +379,13 @@ app.whenReady().then(async () => {
 
     // 15b. 全部交给 DM：一次交过去，文件名 DM1、DM2…
     await js(`document.getElementById('btnSniff').click()`);
-    await sleep(300);
-    const rowsExt = await js(`[...document.querySelectorAll('#dropdown .dd-media .dd-u')].map(x => x.textContent.split(' ')[0].toLowerCase())`);
+    await sleep(1500);
+    const rowsExt = await js(`[...document.querySelectorAll('#dropdown .dd-media')].map(x => x.dataset.ext)`);
     await shot('b-dd-media-all.png');
     await js(`closeDropdown()`);
     const dmBefore = toDM.length;
     await js(`document.getElementById('btnSniff').click()`);
-    await sleep(300);
+    await sleep(1500);
     await js(`document.querySelector('#dropdown [data-all=dm]').click()`);
     await sleep(300);
     const askT = await js(`document.getElementById('mTitle').textContent`);
@@ -828,6 +853,24 @@ app.whenReady().then(async () => {
     await sleep(200);
     check(g1 && /3/.test(g1.n) && !g1.open && g1.kids === 0 && !g1.names.some((x) => /末世/.test(x)) && g2 && g2.open && g2.kids === 3,
       `播放列表按名字归组：末世1/2/3 收成“末世”（${g1 && g1.n}），点开显示 ${g2 && g2.kids} 集`);
+
+    // 组里按集数排（蜜桃臀 -2、-1 → -1、-2）；多选时可以同时勾好几个组；多选栏只有一行
+    await js(`player.addItems(${JSON.stringify(['蜜桃臀 -2.ts', '蜜桃臀 -1.mp4'].map((f) => ({ url: 'file:///' + f, name: f, path: path.join(media, '第01集.mp4'), size: 1000 })))}, false)`);
+    await sleep(400);
+    await js(`document.getElementById('plMulti').click()`);
+    await sleep(200);
+    for (const g of ['末世', '蜜桃臀']) {
+      await js(`[...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '${g}').querySelector('.ck').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+      await js(`[...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '${g}').querySelector('.ck').click()`);
+      await js(`document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
+      await sleep(200);
+    }
+    const mgs = await js(`({ n: document.getElementById('plSelN').textContent, h: document.getElementById('plSelBar').offsetHeight, both: [...document.querySelectorAll('#plItems .plg.sel')].length })`);
+    await shot('pl-multi-groups.png');
+    await js(`document.getElementById('plSelNone').click()`);
+    check(mgs.both >= 2 && /5/.test(mgs.n) && mgs.h < 40, `多选：两个组都能勾上（${mgs.n}），多选栏只有一行（高 ${mgs.h} 像素）`);
+    const mt = await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '蜜桃臀'); g.click(); return [...document.querySelectorAll('#plItems .pli.child .m div')].map((x) => x.textContent); })()`);
+    check(JSON.stringify(mt.filter((x) => /蜜桃臀/.test(x))) === JSON.stringify(['蜜桃臀 -1.mp4', '蜜桃臀 -2.ts']), `组里按集数排：${mt.filter((x) => /蜜桃臀/.test(x)).join('、')}`);
 
     // ⋮ 菜单里的“★ 书签…”：下拉列表选书签，能搜索
     await js(`setBookmarks([{ title: '一个很长很长的书签名字，书签栏里放不下', url: 'https://a.test/1' }, { title: '另一个网站', url: 'https://b.test/' }])`);

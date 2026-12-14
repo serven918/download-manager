@@ -8,6 +8,26 @@ const player = (() => {
   let list = store.get('playlist', []);   // [{ url, name, path?, size?, remote?, headers? }]
   let idx = -1;
   let hls = null, mpg = null;
+  /** 播放进度按视频原来的地址记：隐藏后（文件挪进隐藏文件夹、地址变了）看过的进度还在 */
+  const pk = (it) => (it && (it.origUrl || it.url)) || '';
+  fixSeriesOrder(); // 以前存的列表：同一组按集数排好（顺序自动修正）
+  // 播放画面右上角的时间和电量：每分钟更新；笔记本显示电量，台式机（一直插着电、满电）只显示时间
+  (function clock() {
+    let bat = null;
+    if (navigator.getBattery) navigator.getBattery().then((b) => { bat = b; b.onlevelchange = b.onchargingchange = draw; draw(); }).catch(() => {});
+    function draw() {
+      const el = document.getElementById('stageClock');
+      if (!el) return;
+      const d = new Date();
+      let t = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      const desktop = !bat || (bat.charging && bat.level >= 1 && bat.dischargingTime === Infinity && bat.chargingTime === 0);
+      if (!desktop) t += '  ' + (bat.charging ? '⚡' : '🔋') + Math.round(bat.level * 100) + '%';
+      el.textContent = t;
+    }
+    draw();
+    const next = () => setTimeout(() => { draw(); next(); }, 60000 - Date.now() % 60000 + 200);
+    next();
+  })();
   let abA = null, abB = null;
   let cues = [], subName = '', subDelay = 0;
   let adj = { bright: 100, contrast: 100, sat: 100, hue: 0, rotate: 0, flip: false, zoom: 1, ratio: '' };
@@ -53,9 +73,28 @@ const player = (() => {
       if (i === startAt) target = list.length - 1;
     });
     if (target < 0) target = first;
+    const want = list[target];
+    fixSeriesOrder();
+    target = list.indexOf(want);
     saveList();
     renderList();
     if (playIt && list[target]) load(target);
+  }
+
+  /**
+   * 顺序自动修正：同一组（末世1、末世2…）在列表里的先后按集数排好，播完自动播下一集、上一个 / 下一个也按这个顺序。
+   * 每组只在它原来占的那几个位置里重新排，不影响别的视频的位置。
+   */
+  function fixSeriesOrder() {
+    if (!store.get('groupSeries', true) || list.length < 2) return;
+    const cur = list[idx];
+    for (const g of groupSeries(list.map((x) => x.name))) {
+      if (!g.key || g.items.length < 2) continue;
+      const slots = [...g.items].sort((a, b) => a - b); // 这一组原来占的位置
+      const members = g.items.map((i) => list[i]);      // 已经按集数排好
+      slots.forEach((pos, k) => { list[pos] = members[k]; });
+    }
+    if (cur) idx = list.indexOf(cur);
   }
 
   async function playUrl({ url, referer, title }) {
@@ -115,7 +154,7 @@ const player = (() => {
     }
     video.playbackRate = settings.speed || 1;
     if (/^dmfile:/.test(it.url)) video.crossOrigin = 'anonymous'; else video.removeAttribute('crossorigin');
-    const pos = settings.resume && it.path !== undefined ? store.get('pos.' + it.url, 0) : (settings.resume ? store.get('pos.' + it.url, 0) : 0);
+    const pos = settings.resume && it.path !== undefined ? store.get('pos.' + pk(it), 0) : (settings.resume ? store.get('pos.' + pk(it), 0) : 0);
     video.addEventListener('loadedmetadata', function once() {
       video.removeEventListener('loadedmetadata', once);
       if (pos > 5 && video.duration && pos < video.duration - 5) {
@@ -152,7 +191,7 @@ const player = (() => {
   video.addEventListener('canplay', () => { $('#spinner').hidden = true; });
   video.addEventListener('pause', () => { updatePlayIcon(); if (idx >= 0 && !video.ended) $('#bigPlay').hidden = false; savePos(); });
   video.addEventListener('play', updatePlayIcon);
-  video.addEventListener('ended', () => { store.del('pos.' + (list[idx] || {}).url); onEnded(); });
+  video.addEventListener('ended', () => { store.del('pos.' + pk(list[idx] || {})); onEnded(); });
   video.addEventListener('timeupdate', () => {
     updateTime();
     if (abA != null && abB != null && video.currentTime >= abB) video.currentTime = abA; // A-B 循环
@@ -201,8 +240,8 @@ const player = (() => {
     const it = list[idx];
     if (!it || !settings.resume || !video.duration) return;
     const t = video.currentTime;
-    if (t > 5 && t < video.duration - 5) store.set('pos.' + it.url, Math.floor(t)); else store.del('pos.' + it.url);
-    store.set('dur.' + it.url, Math.floor(video.duration));
+    if (t > 5 && t < video.duration - 5) store.set('pos.' + pk(it), Math.floor(t)); else store.del('pos.' + pk(it));
+    store.set('dur.' + pk(it), Math.floor(video.duration));
   }
   setInterval(() => { if (!video.paused) savePos(); }, 5000);
   window.addEventListener('beforeunload', savePos);
@@ -225,7 +264,7 @@ const player = (() => {
     box.innerHTML = '';
     for (const x of r) {
       const d = document.createElement('div');
-      const pos = store.get('pos.' + x.url, 0);
+      const pos = store.get('pos.' + pk(x), 0);
       d.innerHTML = `<span data-no-tr>${esc(x.name)}</span><small>${pos ? '看到 ' + fmtTime(pos) : ''}</small><button class="rx" title="从最近播放里去掉（不删除文件）">✕</button>`;
       d.onclick = () => addItems([x], true);
       d.querySelector('.rx').onclick = (e) => { e.stopPropagation(); store.set('recent', store.get('recent', []).filter((y) => y.url !== x.url)); renderRecent(); };
@@ -892,12 +931,17 @@ const player = (() => {
         const top = d.offsetTop, bot = top + d.offsetHeight;
         if (bot > y1 && top < y2) sel.add(list[Number(d.dataset.i)].url);
       }
+      // 圈到收起的组：整组选上
+      for (const d of $$('.plg', box)) {
+        const top = d.offsetTop, bot = top + d.offsetHeight;
+        if (bot > y1 && top < y2) for (const i of d.dataset.items.split(',')) if (list[Number(i)]) sel.add(list[Number(i)].url);
+      }
       paintSel();
     };
     box.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       // 按在某一项上：单击播放、拖动调整顺序；只有在列表空白处按下拖动才是圈选
-      if (e.target.closest('.pli')) return;
+      if (e.target.closest('.pli, .plg')) return; // 组标题（末世 · 3 个）也算一项，点它不清空已选
       const it = null;
       e.preventDefault();
       const br = box.getBoundingClientRect();
@@ -960,7 +1004,7 @@ const player = (() => {
       h.className = 'plg' + (hasCur ? ' cur' : '') + (isOpen ? ' open' : '') + (allSel ? ' sel' : '');
       h.dataset.items = g.items.join(',');
       let watched = 0;
-      for (const i of g.items) if (store.get('pos.' + list[i].url, 0) || store.get('dur.' + list[i].url, 0)) watched++;
+      for (const i of g.items) if (store.get('pos.' + pk(list[i]), 0) || store.get('dur.' + pk(list[i]), 0)) watched++;
       h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><span class="arrow">${isOpen ? '▾' : '▸'}</span><div class="m"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small>${g.items.length} 个${hasCur ? ' · 正在播放第 ' + (g.items.indexOf(idx) + 1) + ' 个' : watched ? ' · 看过 ' + watched + ' 个' : ''}</small></div>`;
       h.onclick = (e) => {
         if (e.target.closest('.ck')) { for (const i of g.items) { if (allSel) sel.delete(list[i].url); else sel.add(list[i].url); } paintSel(); renderList(); return; }
@@ -982,7 +1026,7 @@ const player = (() => {
       const d = document.createElement('div');
       d.className = 'pli' + (child ? ' child' : '') + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
       d.dataset.i = i;
-      const pos = store.get('pos.' + it.url, 0), dur = store.get('dur.' + it.url, 0);
+      const pos = store.get('pos.' + pk(it), 0), dur = store.get('dur.' + pk(it), 0);
       const info = view === 'hidden' ? `${fmtSize(it.size)} · 隐藏中${it.missing ? ' · 文件找不到了' : ''}` : (it.remote ? '网络视频' : fmtSize(it.size));
       d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : num}</span><div class="m"><div title="${esc(it.name)}" data-no-tr>${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
       d.onclick = (e) => {
@@ -1053,7 +1097,7 @@ const player = (() => {
     }
     const id = await window.dmp.popupMenu([
       { id: 'play', label: '播放' },
-      { id: 'restart', label: '从头播放', enabled: !!store.get('pos.' + it.url, 0) },
+      { id: 'restart', label: '从头播放', enabled: !!store.get('pos.' + pk(it), 0) },
       { id: 'folder', label: '在文件夹中显示', enabled: !!it.path },
       { id: 'copy', label: '复制路径 / 地址' },
       { type: 'separator' },
@@ -1062,7 +1106,7 @@ const player = (() => {
       { id: 'others', label: '移除其他所有' },
     ]);
     if (id === 'play') load(i);
-    else if (id === 'restart') { store.del('pos.' + it.url); load(i); }
+    else if (id === 'restart') { store.del('pos.' + pk(it)); load(i); }
     else if (id === 'folder') window.dmp.showItem(it.path);
     else if (id === 'copy') navigator.clipboard.writeText(it.path || it.url);
     else if (id === 'hide') hideMany([it.url]);
@@ -1126,9 +1170,13 @@ const player = (() => {
   stage.addEventListener('mousemove', wake);
   stage.addEventListener('mouseleave', () => { if (!video.paused) stage.classList.add('idle'); });
   const onVideoArea = (e) => !e.target.closest('#controls, #welcome, .panel, #bigPlay');
+  // 单击：只有点画面中间三分之一才暂停 / 播放；点左右两边只显示控制栏（和安卓 DM 播放器一样）；双击还是全屏
   stage.addEventListener('click', (e) => {
     if (!onVideoArea(e) || idx < 0) return;
     clearTimeout(clickTimer);
+    const r = stage.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    if (r.width > 0 && (x < r.width / 3 || x > r.width * 2 / 3)) { wake(); return; }
     clickTimer = setTimeout(togglePlay, 220);
   });
   stage.addEventListener('dblclick', (e) => { if (!onVideoArea(e)) return; clearTimeout(clickTimer); toggleFull(); });

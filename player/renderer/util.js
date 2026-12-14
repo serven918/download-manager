@@ -134,6 +134,7 @@ function choose(title, text, buttons, fields = [], opts = {}) {
       const i = document.createElement('input');
       i.type = f.type || 'text';
       i.placeholder = f.placeholder || '';
+      if (f.value != null) i.value = f.value;
       i.dataset.key = f.key;
       l.appendChild(f.type === 'password' ? withEye(i) : i); // 密码框右边有眼睛：点一下显示密码
       body.appendChild(l);

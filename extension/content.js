@@ -138,6 +138,7 @@
   // 去掉标题里的网站名后缀，例如“xxx_哔哩哔哩_bilibili”、“xxx - 某某网”
   function cleanTitle(t) {
     let s = squash(t).replace(/^\(\d+\)\s*/, ''); // 去掉“(3) ”这种未读数
+    if (typeof TitleClean !== 'undefined') s = TitleClean.clean(s); // 去掉“短剧视频 在线观看 | 某某短剧”这类字（和 DM-player、安卓一样）
     const parts = s.split(/\s+[-|–—]\s+|\s*_\s*|\s*\|\s*/).filter(Boolean);
     while (parts.length > 1 && parts[parts.length - 1].length <= 24) parts.pop();
     s = parts.length ? parts.join(' - ') : s;

@@ -16,7 +16,7 @@ const TILE_COLORS = ['#4285f4', '#fb7299', '#1f8dff', '#00be06', '#ff6a00', '#11
 
 // ================= 标签页 =================
 function makeTab(url, opts = {}) {
-  const t = { id: ++seq, url: url || NTP, title: SPECIAL[url || NTP] || '新标签页', favicon: '', loading: false, sniffed: [], wcId: null, zoom: 1, pinned: !!opts.pinned };
+  const t = { id: ++seq, url: url || NTP, title: SPECIAL[url || NTP] || '新标签页', favicon: '', loading: false, sniffed: [], seenAll: [], wcId: null, zoom: 1, pinned: !!opts.pinned };
   const sec = document.createElement('section');
   sec.className = 'page';
   t.el = sec;
@@ -85,6 +85,7 @@ function hookWebview(t) {
   wv.addEventListener('did-navigate', (e) => {
     t.url = e.url;
     t.sniffed = [];
+    t.seenAll = [];
     t.favicon = '';
     if (t === active) updateBar();
     addHistory(t);
@@ -269,7 +270,7 @@ function navigate(text, t = active) {
   if (url === PLAYER) return activate(tabs.find((x) => x.pinned));
   if (url === 'dm://downloads') { $('#btnDl').click(); return; } // chrome://downloads：打开下载面板
   if (!t || t.pinned) t = makeTab(url);
-  else { t.url = url; t.sniffed = []; render(t); }
+  else { t.url = url; t.sniffed = []; t.seenAll = []; render(t); }
   if (t === active) updateBar();
 }
 
@@ -681,6 +682,7 @@ function renderSettings(el) {
     ${row('主页', '点工具栏的主页按钮时打开', sel('home', [['ntp', '新标签页'], ['url', '自定义网址']]))}
     ${row('自定义主页网址', '', `<input type="text" data-k="homeUrl" value="${esc(settings.homeUrl)}" placeholder="https://" style="width:260px">`)}
     ${row('显示书签栏', '', sw('showBookmarksBar'))}
+    ${row('文件名去掉的字', '用网页标题给下载的视频起名时去掉这些字（和安卓 DM 一样）：<span class="tjunk" data-no-tr></span>', '<button class="btn" data-act="tjunk">修改…</button>')}
     ${row('屏蔽广告', '拦截广告、弹窗广告和跟踪统计，隐藏广告位', sw('adblock'))}
     ${row('下载交给 DM', '在网页里点下载时交给 DM 多线程下载（DM 没开会自动打开）；关闭则由 DM-player 自己保存', sw('sendToDM'))}
     ${row('视频、音频保存位置', '<span class="dldir"></span>', '<button class="btn" data-act="dldir">更改…</button>')}
@@ -704,6 +706,19 @@ function renderSettings(el) {
     };
   });
   $('[data-act=clear]', el).onclick = clearData;
+  // 文件名去掉的字（titleclean.js）：空着就用默认的
+  const showJunk = () => { $('.tjunk', el).textContent = (settings.titleJunk ? '' : '默认：') + TitleClean.words(settings.titleJunk).join('、'); };
+  showJunk();
+  $('[data-act=tjunk]', el).onclick = async () => {
+    const r = await choose('文件名去掉的字', '用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。用逗号隔开。',
+      [{ id: 'reset', label: '恢复默认' }, { id: 'ok', label: '保存', primary: true }], [{ key: 'w', label: '', value: TitleClean.words(settings.titleJunk).join('，') }]);
+    if (!r) return;
+    const v = r.id === 'reset' ? '' : (r.values.w || '').trim();
+    saveSettings({ titleJunk: v });
+    TitleClean.setWords(v);
+    showJunk();
+    toast(r.id === 'reset' ? '已恢复默认' : '已保存');
+  };
   const showDir = async () => { $('.dldir', el).textContent = settings.downloadDir || await window.dmp.defaultDlDir(); };
   showDir();
   $('[data-act=dldir]', el).onclick = async () => { const d = await window.dmp.pickDir(); if (d) { saveSettings({ downloadDir: d }); showDir(); } };
@@ -729,6 +744,9 @@ async function clearData() {
 window.dmp.onSniffed((s) => {
   const t = tabs.find((x) => x.wcId === s.wcId);
   if (!t) return;
+  // seenAll：这个网页加载过的全部（清除后也留着，“清除重新检测”从里面挑正在播放的）
+  if (!t.seenAll) t.seenAll = [];
+  if (!t.seenAll.some((x) => x.url === s.url)) { t.seenAll.push(s); if (t.seenAll.length > 200) t.seenAll.shift(); }
   if (t.sniffed.some((x) => x.url === s.url)) return;
   t.sniffed.push(s);
   if (t.sniffed.length > 60) t.sniffed.shift();

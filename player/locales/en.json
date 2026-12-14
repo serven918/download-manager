@@ -1399,5 +1399,22 @@
  "已删除 {0} 个书签": "Deleted {0} bookmarks",
  "删除书签": "Delete bookmarks",
  "还有 {0} 个书签": "{0} more bookmarks",
- "改名": "Rename"
+ "改名": "Rename",
+ "文件名去掉的字": "Words removed from file names",
+ "用网页标题给下载的视频起名时去掉这些字（和安卓 DM 一样）：": "Removed when a downloaded video is named after the page title (same as Android DM): ",
+ "用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。用逗号隔开。": "When a downloaded video is named after the page title, these words are removed. If a part after | - _ at the end of the title contains one of them, that whole part is removed (e.g. \"| Some site\"). Separate with commas.",
+ "恢复默认": "Restore default",
+ "已恢复默认": "Restored default",
+ "已保存": "Saved",
+ "清除重新检测": "Clear and re-detect",
+ "清空列表，马上重新找出网页里正在播放的视频（不用重新播放）": "Clear the list and immediately find the video playing on the page (no need to replay)",
+ "已清除，重新检测到 {0} 个视频": "Cleared, re-detected {0} videos",
+ "已清除，网页里现在没有在播放的视频，播放后会自动检测到": "Cleared. No video is playing on this page right now; it will be detected once you play one",
+ "▶ 正在播放": "▶ Playing",
+ "可能是广告": "Possibly an ad",
+ "时长 {0}": "Length {0}",
+ "{0} 种画质，自动选最清晰": "{0} qualities, best picked automatically",
+ "空格 / K / 单击画面中间": "Space / K / click the middle of the picture",
+ "播放 / 暂停（单击画面左右两边只显示控制栏，不暂停）": "Play / pause (clicking the left or right of the picture only shows the controls)",
+ "现在的时间和电量": "Current time and battery"
 }

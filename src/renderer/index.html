@@ -65,6 +65,11 @@
     <button class="filter" data-filter="cat:archive">压缩包<b id="cnt-archive">0</b></button>
     <button class="filter" data-filter="cat:program">程序<b id="cnt-program">0</b></button>
     <button class="filter" data-filter="cat:document">文档<b id="cnt-document">0</b></button>
+    <!-- 静默下载（和安卓 DM 一样）：浏览器里点下载直接开始，不弹新建任务窗口 -->
+    <label class="silent-box" title="打开后，在浏览器里点下载、网页视频交给 DM 时不再弹出新建任务窗口，直接开始下载">
+      <span class="silent-t"><b>静默下载</b><small>点下载链接后不弹出新建窗口，直接开始下载</small></span>
+      <input type="checkbox" id="silentDl" class="sw">
+    </label>
   </aside>
 
   <section class="content">

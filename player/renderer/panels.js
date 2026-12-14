@@ -126,7 +126,8 @@ function mediaInfo(s) {
   try { name = decodeURIComponent(p.split('/').pop() || ''); } catch (_) { name = p.split('/').pop() || ''; }
   return { ext, hls, audio, name, kind: hls ? '视频流' : audio ? '音频' : '视频' };
 }
-function pageTitle(t) { return ((t.title || '视频').replace(/[\s_|-]+[^\s_|-]*$/, '').trim() || t.title || '视频'); }
+/** 网页标题当文件名用：去掉“短剧视频 在线观看 | 某某短剧”这类字（titleclean.js，和安卓一样） */
+function pageTitle(t) { return TitleClean.clean(t.title || '') || '视频'; }
 function saveName(t, s, m, i) {
   const base = pageTitle(t) + (i ? ` (${i + 1})` : '');
   return base + '.' + (m.hls ? 'mp4' : m.ext);
@@ -145,25 +146,51 @@ async function downloadWithDM(t, s, i) {
   downloadMedia(t, s, i);
 }
 
-$('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => {
+/** 网页里正在播放的视频有多长（秒），用来认出列表里哪个是它 */
+async function playingSeconds(t) {
+  try {
+    return await t.wv.executeJavaScript("(function(){var b=0;document.querySelectorAll('video,audio').forEach(function(v){if(isFinite(v.duration)&&v.duration>0&&(!v.paused||b===0))b=v.duration;});return b;})()", true) || 0;
+  } catch (_) { return 0; }
+}
+
+/**
+ * “视频”按钮的下拉：本页的视频和音频（和安卓 DM 浏览器的“本页检测到”一样）
+ * 按检测到的先后排；同一个视频的总列表和画质只留一项；说明里有“正在播放”、画质、时长、“可能是广告”；
+ * “清除重新检测”：清空列表，不用重新播放，马上找出网页里正在播放的那一个。
+ */
+$('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => drawSniff(box), 460);
+async function drawSniff(box) {
   const t = active;
-  const list = t && isWeb(t) ? [...t.sniffed] : []; // 按检测到的先后排（和安卓一样）：先检测到的在上面
+  const raw = t && isWeb(t) ? [...t.sniffed] : [];
+  const infos = raw.length ? await window.dmp.sniffInfo(t.wcId, raw.map((s) => s.url)) : {};
+  const sec = raw.length ? await playingSeconds(t) : 0;
+  if (ddOwner !== $('#btnSniff') || dd.hidden || t !== active) return; // 等的时候关掉了
+  const items = DMRedetect.arrange(raw, infos, sec);
+  const list = items.map((x) => x.s);
   box.innerHTML = `<div class="dd-head"><b>本页的视频和音频</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
+    ${t && isWeb(t) && (t.seenAll || []).length ? '<button class="btn small" data-a="redetect" title="清空列表，马上重新找出网页里正在播放的视频（不用重新播放）">清除重新检测</button>' : ''}
     ${list.length > 1 ? '<button class="btn small" data-all="dm" title="一次全部交给 DM，按列表从上到下依次下载，文件名自动编号">全部交给 DM</button>' : ''}</div><div class="dd-list media"></div>
     <div class="dd-foot muted small">“DM 下载”交给 DM 多线程下载（DM 没开会自动打开）；“全部交给 DM”按列表顺序一次交过去，文件名自动编号</div>`;
   const el = $('.dd-list', box);
   box.querySelectorAll('[data-all]').forEach((b) => { b.onclick = () => { closeDropdown(); downloadAll(t, list); }; });
+  const rd = $('[data-a=redetect]', box);
+  if (rd) rd.onclick = () => redetectSniff(t, box);
   if (!list.length) {
     el.innerHTML = '<div class="dd-empty">这个网页还没有检测到视频或音频。<br>在网页里点播放后，这里会自动出现。</div>';
     return;
   }
-  list.slice(0, 100).forEach((s, i) => {
+  items.slice(0, 100).forEach((it, i) => {
+    const s = it.s;
     const m = mediaInfo(s);
     const r = document.createElement('div');
-    r.className = 'dd-media';
+    r.className = 'dd-media' + (it.playing ? ' playing' : '');
     r.title = s.url;
+    r.dataset.ext = m.ext;
+    // 地址里没有正常文件名的（一串编号）用网页标题显示
+    const name = !m.name || /^[0-9a-f_-]{12,}(\.\w+)?$/i.test(m.name) || !/\.\w{2,5}$/.test(m.name) ? pageTitle(t) : m.name;
+    const lab = DMRedetect.label(it).map((x) => `<span>${esc(x)}</span>`).join(' · '); // 一段一段翻译
     r.innerHTML = `<span class="kind ${m.audio ? 'a' : m.hls ? 'h' : 'v'}">${m.kind}</span>
-      <div class="dd-main"><div class="dd-t">${esc(m.name || pageTitle(t))}</div><div class="dd-u">${m.ext.toUpperCase()}${s.size ? ' · ' + fmtSize(s.size) : ''} · ${esc(hostOf(s.url))}</div></div>
+      <div class="dd-main"><div class="dd-t" data-no-tr>${esc(name)}</div><div class="dd-u">${lab ? `<span class="lab">${lab}</span> · ` : ''}${m.ext.toUpperCase()}${s.size ? ' · ' + fmtSize(s.size) : ''} · <span data-no-tr>${esc(hostOf(s.url))}</span></div></div>
       <div class="acts"><button data-a="play" title="用 DM-player 播放">▶</button><button data-a="dm" class="pri" title="交给 DM 多线程下载">DM 下载</button><button data-a="copy" title="复制地址">复制</button></div>`;
     r.onclick = (e) => {
       const a = e.target.closest('button');
@@ -175,7 +202,20 @@ $('#btnSniff').onclick = () => openDropdown($('#btnSniff'), (box) => {
     };
     el.appendChild(r);
   });
-}, 460);
+}
+/** 清除重新检测：从这个网页加载过的里面挑出正在播放的（看网页在下载哪个视频流的分片），再加上网页里正在播放的视频地址 */
+async function redetectSniff(t, box) {
+  const seen = t.seenAll || [];
+  const picked = await window.dmp.sniffRedetect(t.wcId, seen.map((s) => s.url));
+  t.sniffed = seen.filter((s) => picked.includes(s.url));
+  try {
+    const srcs = await t.wv.executeJavaScript("[...document.querySelectorAll('video,audio')].filter(function(v){return !v.paused||(v.played&&v.played.length)}).map(function(v){return v.currentSrc||v.src}).filter(function(u){return /^https?:/i.test(u)})", true);
+    for (const u of srcs || []) if (!t.sniffed.some((x) => x.url === u)) t.sniffed.push(seen.find((x) => x.url === u) || { url: u, type: '', size: 0, referer: t.url });
+  } catch (_) { /* 网页还没好 */ }
+  updateSniff();
+  toast(t.sniffed.length ? `已清除，重新检测到 ${t.sniffed.length} 个视频` : '已清除，网页里现在没有在播放的视频，播放后会自动检测到', 3200);
+  drawSniff(box);
+}
 
 /** 全部交给 DM：一次交过去，DM 按列表从上到下依次下载，文件名“名字1、名字2、名字3…”（单个下载时就叫“名字”） */
 async function downloadAll(t, list) {

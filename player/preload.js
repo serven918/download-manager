@@ -73,6 +73,8 @@ contextBridge.exposeInMainWorld('dmp', {
   onOpenTab: on('open-tab'),
   onPlayUrl: on('play-url'),
   onSniffed: on('sniffed'),
+  sniffRedetect: call('sniff-redetect'),
+  sniffInfo: call('sniff-info'),
   onShortcut: on('shortcut'),
   onToast: on('toast'),
   onSearch: on('search'),

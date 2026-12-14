@@ -18,5 +18,10 @@ try {
   assert.deepStrictEqual(g, [{ key: '末世', items: [0, 3, 4] }, { key: '', items: [1] }, { key: '未来', items: [2, 5] }, { key: '', items: [6] }]);
   console.log('✓ 分组：末世 3 个、未来 2 个，只有一个的不归组，顺序按第一次出现');
 } catch (e) { console.log('✗ 分组不对：' + JSON.stringify(g)); fail++; }
+// 组里按集数排：截图里“蜜桃臀 -2、-3、-1、-4”→ 1、2、3、4
+const g2 = groupSeries(['蜜桃臀 -2.ts', '蜜桃臀 -3.ts', '蜜桃臀 -1.mp4', '蜜桃臀 -4.ts']);
+try { assert.deepStrictEqual(g2, [{ key: '蜜桃臀', items: [2, 0, 1, 3] }]); console.log('✓ 组里按集数排：蜜桃臀 -1、-2、-3、-4'); } catch (e) { console.log('✗ 组里顺序不对：' + JSON.stringify(g2)); fail++; }
+const g3 = groupSeries(['末世 第十集.mp4', '末世 第二集.mp4', '末世 第一集.mp4', '末世 第10集 番外.mp4']);
+try { assert.deepStrictEqual(g3[0].items.slice(0, 3), [2, 1, 0]); console.log('✓ 中文集数也能排：第一集、第二集、第十集'); } catch (e) { console.log('✗ 中文集数顺序不对：' + JSON.stringify(g3)); fail++; }
 console.log(fail ? '有失败' : '全部通过');
 process.exit(fail ? 1 : 0);

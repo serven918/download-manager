@@ -365,30 +365,35 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         adapter.notifyDataSetChanged();
     }
 
+    /** 播放器的上一个 / 下一个：按列表显示的顺序（同一组按集数） */
     private ArrayList<String> playlist() {
         ArrayList<String> l = new ArrayList<>();
-        for (Item it : shown) l.add(it.file.getAbsolutePath());
+        for (Item it : ordered.isEmpty() ? shown : ordered) l.add(it.file.getAbsolutePath());
         return l;
     }
+    private final List<Item> ordered = new ArrayList<>(); // 归组后的顺序（组里按集数）
 
     /** 按名字归组：“末世1、末世2、末世3”收成一行“末世”，点开才显示每一集（播放器设置里可以关掉） */
     private void buildRows() {
         rows.clear();
+        ordered.clear();
         if (openGroups.isEmpty()) openGroups.addAll(pos.getStringSet("openGroups", new java.util.HashSet<String>()));
-        boolean on = pos.getBoolean("groupSeries", true) && !"hidden".equals(filter);
+        boolean on = pos.getBoolean("groupSeries", true); // “已隐藏”里也归组
         List<String> names = new ArrayList<>();
         for (Item it : shown) names.add(it.file.getName());
         List<com.dm.core.Series.Group> gs = on ? com.dm.core.Series.group(names) : null;
         if (gs == null) {
             for (Item it : shown) { Row r = new Row(); r.item = it; rows.add(r); }
+            ordered.addAll(shown);
             return;
         }
         for (com.dm.core.Series.Group g : gs) {
-            if (g.key.isEmpty()) { Row r = new Row(); r.item = shown.get(g.items.get(0)); rows.add(r); continue; }
+            if (g.key.isEmpty()) { Row r = new Row(); r.item = shown.get(g.items.get(0)); rows.add(r); ordered.add(r.item); continue; }
             Row h = new Row();
             h.group = g.key;
             h.members = new ArrayList<>();
-            for (int i : g.items) h.members.add(shown.get(i));
+            for (int i : g.items) h.members.add(shown.get(i)); // 已经按集数排好
+            ordered.addAll(h.members);
             rows.add(h);
             if (openGroups.contains(g.key)) for (Item it : h.members) { Row r = new Row(); r.item = it; r.child = true; rows.add(r); }
         }
@@ -496,6 +501,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 int p = pos.getInt("pos:" + src.getAbsolutePath(), 0);
                 if (p > 0) pe.putInt("pos:" + dest.getAbsolutePath(), p);
                 pe.remove("pos:" + src.getAbsolutePath());
+                int du = pos.getInt("dur:" + src.getAbsolutePath(), 0); // 总时长也跟着走（进度条要用）
+                if (du > 0) pe.putInt("dur:" + dest.getAbsolutePath(), du);
+                pe.remove("dur:" + src.getAbsolutePath());
                 if (hide) ed.putString(dest.getName(), src.getAbsolutePath()); else ed.remove(src.getName());
                 scan.add(src.getAbsolutePath()); // 旧位置：从相册里去掉
                 if (!hide) scan.add(dest.getAbsolutePath()); // 恢复：相册里重新出现

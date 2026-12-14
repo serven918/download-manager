@@ -22,6 +22,15 @@ public class SeriesTest {
         boolean ok = sb.toString().trim().equals("末世[0, 3, 4] [1] 未来[2, 5] [6]");
         System.out.println((ok ? "✓ " : "✗ ") + "分组：" + sb);
         if (!ok) fail++;
+        // 组里按集数排：截图里“蜜桃臀 -2、-3、-1、-4”→ 1、2、3、4
+        List<Series.Group> g2 = Series.group(Arrays.asList("蜜桃臀 -2.ts", "蜜桃臀 -3.ts", "蜜桃臀 -1.mp4", "蜜桃臀 -4.ts"));
+        boolean ok2 = g2.size() == 1 && g2.get(0).items.equals(Arrays.asList(2, 0, 1, 3));
+        System.out.println((ok2 ? "✓ " : "✗ ") + "组里按集数排：" + g2.get(0).items);
+        if (!ok2) fail++;
+        List<Series.Group> g3 = Series.group(Arrays.asList("末世 第十集.mp4", "末世 第二集.mp4", "末世 第一集.mp4"));
+        boolean ok3 = g3.get(0).items.equals(Arrays.asList(2, 1, 0));
+        System.out.println((ok3 ? "✓ " : "✗ ") + "中文集数也能排：" + g3.get(0).items);
+        if (!ok3) fail++;
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);
     }

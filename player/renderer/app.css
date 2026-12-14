@@ -527,3 +527,18 @@ body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
 .bmpage .bm-item.sel .ck { background: #3d7efb; border-color: #3d7efb; }
 .bmpage .bm-item.sel .ck::after { content: ''; width: 8px; height: 4px; margin-top: -2px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg); }
 .bmpage .bm-item:not(:hover) button.ib { visibility: hidden; }
+
+/* 本页的视频和音频：正在播放的那一项、说明文字 */
+.dd-media.playing { background: rgba(61, 126, 251, .08); }
+.dd-media .lab { color: #3d7efb; }
+
+/* 多选栏（已选 N 个 · 全选 · 反选 · 隐藏 · 删除 · 取消）：固定一行，放不下时左右滑动，不折成两行 */
+#plSelBar { flex-wrap: nowrap !important; gap: 3px; padding: 5px 5px 5px 9px; overflow-x: auto; scrollbar-width: none; }
+#plSelBar::-webkit-scrollbar { display: none; }
+#plSelBar .grow { flex: 1 0 2px; }
+#plSelBar b { flex-shrink: 0; white-space: nowrap; margin-right: 2px; }
+#plSelBar button { flex-shrink: 0; white-space: nowrap; padding: 3px 7px; }
+
+/* 播放画面右上角一直显示时间和电量（和安卓 DM 播放器一样；台式机没有电池就只显示时间） */
+#stageClock { position: absolute; top: 12px; right: 16px; z-index: 6; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .88); text-shadow: 0 1px 3px rgba(0, 0, 0, .85); pointer-events: none; font-variant-numeric: tabular-nums; }
+#stage:has(#welcome:not([hidden])) #stageClock { display: none; } /* 没打开视频时（欢迎页）不显示 */

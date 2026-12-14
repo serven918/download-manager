@@ -12,6 +12,28 @@
     const t = s.replace(EPISODE, '').replace(/[\s._\-—–·]+$/, '').trim();
     return t && t !== s ? t : '';
   }
+  const CN = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  /** 中文数字：十二 → 12，二十三 → 23，一百零五 → 105 */
+  function cnNum(t) {
+    if (/^\d+$/.test(t)) return +t;
+    let n = 0, cur = 0;
+    for (const c of t) {
+      if (c in CN) cur = CN[c];
+      else if (c === '十') { n += (cur || 1) * 10; cur = 0; } else if (c === '百') { n += (cur || 1) * 100; cur = 0; }
+    }
+    return n + cur;
+  }
+  /** 文件名结尾的集数：“蜜桃臀 -2.ts” → 2，“末世 第十集” → 10；没有返回 Infinity（排在后面） */
+  function episodeOf(name) {
+    let s = String(name || '').replace(/\.[a-z0-9]{1,5}$/i, '').trim();
+    for (let i = 0; i < 2; i++) s = s.replace(QUALITY, '').trim();
+    const m = EPISODE.exec(s);
+    if (!m) return Infinity;
+    const d = /\d+/.exec(m[0]);
+    if (d) return +d[0];
+    const c = /第\s*([零一二两三四五六七八九十百]+)/.exec(m[0]);
+    return c ? cnNum(c[1]) : Infinity;
+  }
   /** 把列表分组：返回 [{ key, items:[下标...] }]，只有 2 个以上同名的才算一组，其他的 key 为 '' 单独一项；顺序按第一次出现的位置 */
   function groupSeries(names) {
     const keyOf = names.map(seriesKey);
@@ -24,9 +46,12 @@
       if (at[l] == null) { at[l] = out.length; out.push({ key: k, items: [] }); }
       out[at[l]].items.push(i);
     });
+    // 组里按集数排（1、2、3、4），不管加进来的先后；认不出集数的放后面，保持原来的先后
+    for (const g of out) if (g.key) g.items = g.items.map((i, k) => [i, episodeOf(names[i]), k]).sort((x, y) => (x[1] - y[1]) || (x[2] - y[2])).map((x) => x[0]);
     return out;
   }
   root.seriesKey = seriesKey;
+  root.episodeOf = episodeOf;
   root.groupSeries = groupSeries;
-  if (typeof module !== 'undefined') module.exports = { seriesKey, groupSeries };
+  if (typeof module !== 'undefined') module.exports = { seriesKey, groupSeries, episodeOf };
 })(typeof window !== 'undefined' ? window : globalThis);

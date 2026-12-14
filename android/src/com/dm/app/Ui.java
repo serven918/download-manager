@@ -168,6 +168,16 @@ public final class Ui {
         if (android.os.Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
         View d = w.getDecorView();
         d.setSystemUiVisibility(d.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        // 有的手机（例如三星新系统）这样设置后页面顶部也会跑到状态栏下面，标题被压住：顶部空出状态栏的高度
+        View content = a.findViewById(android.R.id.content);
+        if (content != null) {
+            content.setOnApplyWindowInsetsListener((v, in) -> {
+                int top = in.getSystemWindowInsetTop();
+                if (v.getPaddingTop() != top) v.setPadding(v.getPaddingLeft(), top, v.getPaddingRight(), v.getPaddingBottom());
+                return in; // 不吃掉：底部栏还要用导航栏的高度
+            });
+            content.requestApplyInsets();
+        }
     }
 
     private static void compactWhenIdle(Activity a, LinearLayout bar, java.util.List<View> icons) {

@@ -450,3 +450,16 @@ body.theme-soft #search { flex-basis: 150px; width: 150px; }
 .about-top .ver-line { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 4px 0; }
 .about-top .ver-line .ver-pill { margin: 0; }
 .about-top .ver-line .dev { color: var(--muted); font-size: 12px; }
+
+/* 左边栏最下面：静默下载开关（和安卓 DM 下载页一样） */
+.sidebar { display: flex; flex-direction: column; }
+.silent-box { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 10px; border-top: 1px solid var(--line); cursor: pointer; }
+.silent-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.silent-t b { font-size: 13px; }
+.silent-t small { font-size: 11px; color: var(--muted); line-height: 1.35; }
+input.sw { appearance: none; -webkit-appearance: none; flex: none; width: 34px; height: 20px; border-radius: 10px; background: #c9ced6; position: relative; cursor: pointer; transition: background .15s; margin: 0; }
+input.sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: left .15s; }
+input.sw:checked { background: var(--accent, #3d7efb); }
+input.sw:checked::after { left: 16px; }
+body.theme-soft input.sw:checked { background: #3d8a7e; }
+body.theme-soft .silent-box { border-top-color: rgba(0, 0, 0, .06); }

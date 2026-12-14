@@ -208,7 +208,9 @@ function setupBrowserSession() {
   });
   // 视频检测：按地址扩展名或返回的类型
   ses.webRequest.onResponseStarted({ urls: ['http://*/*', 'https://*/*'] }, (d) => {
-    if (d.resourceType === 'mainFrame' || !win) return;
+    if (d.resourceType === 'mainFrame') { sniffTracker.reset(d.webContentsId); return; } // 打开了新网页
+    if (!win) return;
+    sniffTracker.request(d.webContentsId, d.url); // 记下网页在下载哪个视频流的分片（“清除重新检测”用）
     const ct = String((d.responseHeaders && (d.responseHeaders['content-type'] || d.responseHeaders['Content-Type']) || [''])[0]).toLowerCase();
     const pathOnly = d.url.split(/[?#]/)[0];
     const isSeg = /\.(ts|m4s|key)$/i.test(pathOnly) || /mp2t/.test(ct);
@@ -220,6 +222,7 @@ function setupBrowserSession() {
     let referer = '';
     try { referer = webContents.fromId(d.webContentsId).getURL(); } catch (_) { /* ignore */ }
     win.webContents.send('sniffed', { wcId: d.webContentsId, url: d.url, type: ct, size: len, referer });
+    if (sniffTracker.media(d.webContentsId, d.url)) readPlaylist(ses, d.webContentsId, d.url, referer);
   });
   // 下载：交给 DM（DM 没开会自动唤起）；不想用 DM 或 DM 不在时用自己保存
   ses.on('will-download', (e, item, wc) => {
@@ -656,7 +659,7 @@ ipcMain.handle('expand-files', (_e, files) => {
 // ---------- 隐藏视频 / 隐藏密码 ----------
 ipcMain.handle('vault-lists', () => {
   const l = vault.lists();
-  return { hidden: l.hidden.map((h) => ({ ...mediaInfo(h.path), name: h.name, vid: h.id, orig: h.orig, missing: h.missing })) };
+  return { hidden: l.hidden.map((h) => ({ ...mediaInfo(h.path), name: h.name, vid: h.id, orig: h.orig, origUrl: toDmUrl(h.orig), missing: h.missing })) }; // origUrl：播放进度按原来的地址记
 });
 ipcMain.handle('vault-hide', (_e, items) => { const r = vault.hide(items); log.w(`隐藏视频 ${r.ok} 个，跳过 ${r.skipped} 个`); return r; });
 ipcMain.handle('vault-unhide', (_e, ids) => { const back = vault.unhide(ids); log.w(`恢复隐藏的视频 ${back.length} 个`); return back.map(mediaInfo); });
@@ -677,6 +680,24 @@ ipcMain.handle('bmsync-start', async (e, data) => {
   return { code: bmSession.code, port: bmSession.port, ips: bmSession.ips, udpOk: bmSession.udpOk };
 });
 ipcMain.handle('bmsync-stop', () => { if (bmSession) { bmSession.stop(); bmSession = null; log.w('书签同步：停止等待'); } });
+
+// ---------- 本页的视频和音频：读视频流的时长、画质；“清除重新检测”挑出正在播放的那一个（player/redetect.js） ----------
+const sniffTracker = new (require('./redetect').Tracker)();
+/** 读一个视频流（带网站的登录信息和来源页），记下分片地址、时长、画质；总列表再读一下最清晰的画质拿时长 */
+async function readPlaylist(ses, wcId, url, referer) {
+  const get = async (u) => {
+    const r = await ses.fetch(u, { headers: referer ? { Referer: referer } : {} });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const t = await r.text();
+    return t.length > 4 * 1024 * 1024 ? t.slice(0, 4 * 1024 * 1024) : t;
+  };
+  try {
+    const info = sniffTracker.playlist(wcId, url, await get(url));
+    if (info && info.master && info.variants[0]) sniffTracker.variantRead(wcId, url, info.variants[0], await get(info.variants[0]));
+  } catch (e) { log.w('读视频流失败（不影响使用）', url.slice(0, 120), e.message); }
+}
+ipcMain.handle('sniff-redetect', (_e, wcId, urls) => sniffTracker.pick(wcId, urls || []));
+ipcMain.handle('sniff-info', (_e, wcId, urls) => sniffTracker.infos(wcId, urls || []));
 
 ipcMain.handle('vault-pw', (_e, op, a, b) => {
   if (op === 'has') return vault.hasPw();

@@ -170,8 +170,11 @@ public final class PlayerActivity extends Activity {
         GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent e) { return true; }
             // 点一下：暂停 / 播放（锁屏时只显示解锁按钮）
+            // 单击：只有点中间三分之一才暂停 / 播放；点左右两边只显示 / 隐藏控制栏（双击左右照样快退 / 快进）
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                 if (locked || !prepared) { toggleControls(); return true; }
+                int w = getWindow().getDecorView().getWidth();
+                if (w > 0 && (e.getX() < w / 3f || e.getX() > w * 2 / 3f)) { toggleControls(); return true; }
                 togglePlay();
                 if (video.isPlaying()) { showControls(); autoHide(); }
                 return true;
@@ -303,6 +306,29 @@ public final class PlayerActivity extends Activity {
             top.setPadding(tl + l, tt + t, tr + r, tb);
             return ins;
         });
+
+        // 右上角一直显示时间和电量（全屏看视频时状态栏没了，也能看到几点、还剩多少电）
+        clock = Ui.text(this, "", 12, 0xE6FFFFFF, true);
+        clock.setShadowLayer(Ui.dp(this, 3), 0, Ui.dp(this, 1), 0xCC000000);
+        clock.setTag(Tr.NO_TR);
+        clock.setClickable(false);
+        final FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        clp.topMargin = Ui.dp(this, 6);
+        clp.rightMargin = Ui.dp(this, 14);
+        root.addView(clock, clp);
+        clock.setOnApplyWindowInsetsListener((v, ins) -> {
+            FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) v.getLayoutParams();
+            l.topMargin = Ui.dp(this, 6) + ins.getSystemWindowInsetTop();
+            l.rightMargin = Ui.dp(this, 14) + ins.getSystemWindowInsetRight();
+            v.setLayoutParams(l);
+            return ins;
+        });
+        // 控制栏出来时挪到顶栏下面，不挡右上角的按钮
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            float ty = controls.getVisibility() == View.VISIBLE ? topBar.getBottom() : 0;
+            if (clock.getTranslationY() != ty) clock.setTranslationY(ty);
+        });
+        tickClock.run();
 
         setContentView(root);
         updateSpeedText();
@@ -824,9 +850,33 @@ public final class PlayerActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26 && prefs.getBoolean("autoPip", true) && prepared && video.isPlaying() && !locked) enterPip();
     }
 
+    // ---------- 右上角的时间和电量 ----------
+    private TextView clock;
+    private final Runnable tickClock = new Runnable() {
+        @Override public void run() {
+            if (clock == null) return;
+            String time = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(new java.util.Date());
+            String bat = "";
+            try {
+                android.content.Intent b = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+                if (b != null) {
+                    int lv = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1), sc = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                    int st = b.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+                    boolean charging = st == android.os.BatteryManager.BATTERY_STATUS_CHARGING || st == android.os.BatteryManager.BATTERY_STATUS_FULL;
+                    if (lv >= 0 && sc > 0) bat = "  " + (charging ? "⚡" : "🔋") + (lv * 100 / sc) + "%";
+                }
+            } catch (Exception ignored) { /* 读不到电量就只显示时间 */ }
+            clock.setText(time + bat);
+            // 下一分钟开始时再更新（电量也顺便更新）
+            long now = System.currentTimeMillis();
+            h.postDelayed(this, Math.max(1000, 60_000 - now % 60_000 + 200));
+        }
+    };
+
     @Override
     public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration cfg) {
         super.onPictureInPictureModeChanged(inPip, cfg);
+        if (clock != null) clock.setVisibility(inPip ? View.GONE : View.VISIBLE); // 画中画小窗口里不显示
         if (inPip) {
             controls.setVisibility(View.GONE);
             lockBtn.setVisibility(View.GONE);

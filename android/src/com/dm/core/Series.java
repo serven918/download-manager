@@ -25,6 +25,33 @@ public final class Series {
         return !t.isEmpty() && !t.equals(s) ? t : "";
     }
 
+    private static final String CN = "零一二三四五六七八九";
+
+    /** 中文数字：十二 → 12，二十三 → 23，一百零五 → 105 */
+    static int cnNum(String t) {
+        int n = 0, cur = 0;
+        for (char c : t.toCharArray()) {
+            int d = c == '两' ? 2 : CN.indexOf(c);
+            if (d >= 0) cur = d;
+            else if (c == '十') { n += (cur == 0 ? 1 : cur) * 10; cur = 0; }
+            else if (c == '百') { n += (cur == 0 ? 1 : cur) * 100; cur = 0; }
+        }
+        return n + cur;
+    }
+
+    /** 文件名结尾的集数：“蜜桃臀 -2.ts” → 2，“末世 第十集” → 10；没有返回 Long.MAX_VALUE（排在后面） */
+    public static long episode(String name) {
+        String s = name == null ? "" : name.replaceAll("(?i)\\.[a-z0-9]{1,5}$", "").trim();
+        for (int i = 0; i < 2; i++) s = QUALITY.matcher(s).replaceAll("").trim();
+        java.util.regex.Matcher m = EPISODE.matcher(s);
+        if (!m.find()) return Long.MAX_VALUE;
+        String part = m.group();
+        java.util.regex.Matcher d = Pattern.compile("\\d+").matcher(part);
+        if (d.find()) { try { return Long.parseLong(d.group()); } catch (NumberFormatException e) { return Long.MAX_VALUE; } }
+        java.util.regex.Matcher c = Pattern.compile("第\\s*([零一二两三四五六七八九十百]+)").matcher(part);
+        return c.find() ? cnNum(c.group(1)) : Long.MAX_VALUE;
+    }
+
     public static final class Group {
         public final String key;                        // "" = 单独一项（不归组）
         public final List<Integer> items = new ArrayList<>();
@@ -49,6 +76,8 @@ public final class Series {
             if (g == null) { g = new Group(k); at.put(l, g); out.add(g); }
             g.items.add(i);
         }
+        // 组里按集数排（1、2、3、4），不管加进来的先后；认不出集数的放后面，保持原来的先后（排序是稳定的）
+        for (Group g : out) if (!g.key.isEmpty()) g.items.sort((x, y) -> Long.compare(episode(names.get(x)), episode(names.get(y))));
         return out;
     }
 }

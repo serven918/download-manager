@@ -1,4 +1,4 @@
-importScripts('i18n-core.js', 'locales.js', 'i18n-ext.js'); // 界面语言
+importScripts('i18n-core.js', 'locales.js', 'i18n-ext.js', 'titleclean.js'); // 界面语言；网页标题当文件名时去掉“短剧视频 在线观看”这类字（和 DM-player、安卓一样）
 'use strict';
 
 // DM 下载助手：接管下载、嗅探网页视频、右键菜单
@@ -95,7 +95,7 @@ function extOf(url, name) {
 }
 
 function safeTitle(t) {
-  return String(t || '')
+  return TitleClean.clean(String(t || '').replace(/^\(\d+\)\s*/, '')) // 去掉“短剧视频 在线观看 | 某某短剧”这类字
     .replace(/^\(\d+\)\s*/, '')
     .replace(/\s*[-|–—_]\s*(哔哩哔哩|bilibili|YouTube|优酷|腾讯视频|爱奇艺|西瓜视频|抖音|快手|网易云音乐|QQ音乐|酷狗音乐)[^]*$/i, '')
     .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')

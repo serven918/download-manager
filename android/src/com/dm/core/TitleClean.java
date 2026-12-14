@@ -7,7 +7,8 @@ import java.util.Locale;
 
 /**
  * 网页标题 → 文件名：去掉网站加在标题里的“短剧视频 在线观看 | 某某短剧”这类字。
- * 1. 结尾用 | - _ 隔开的一段里有屏蔽词，整段去掉（可以连着去几段）；
+ * 0. 有“|”的，它后面的都不要；
+ * 1. 结尾用 - _ 隔开的一段里有屏蔽词，整段去掉（可以连着去几段）；
  * 2. 结尾一段很短、比前面短的，当成网站名去掉一次（“片名 - 某某网”；“LULU-068 - 再婚して…”这种后面长的不动）；
  * 3. 剩下的文字里再把屏蔽词本身删掉。
  * 屏蔽词可以在“浏览器设置 → 文件名去掉的字”里改，空着就用默认的。
@@ -42,6 +43,10 @@ public final class TitleClean {
         if (title == null) return null;
         String s = title.replaceAll("\\s+", " ").trim();
         if (s.isEmpty()) return s;
+        // 有“|”的：它后面的都不要（前面没字的话就留后面）
+        int bar = -1;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '|' || s.charAt(i) == '｜') { bar = i; break; }
+        if (bar > 0 && !s.substring(0, bar).trim().isEmpty()) s = s.substring(0, bar).trim();
         s = dropJunkTails(s, junk);
         // 结尾的网站名去掉一次
         int[] at = lastSep(s);
@@ -51,8 +56,18 @@ public final class TitleClean {
         }
         s = dropJunkTails(s, junk);
         String kept = s;
+        // 屏蔽词删掉的地方当成分隔：“末世 第4集-短剧视频在线观看-黄果短剧”里，屏蔽词后面那段短的（网站名）也去掉
         for (String w : junk) s = replaceIgnoreCase(s, w);
-        s = s.replaceAll("\\s+", " ").replaceAll("^[\\s|｜\\-–—_·:：,，]+|[\\s|｜\\-–—_·:：,，]+$", "").trim();
+        String[] parts = s.split(MARK, -1);
+        StringBuilder out = new StringBuilder();
+        for (String p : parts) {
+            String t = trimSeps(p);
+            if (t.isEmpty()) continue;
+            if (out.length() == 0) { out.append(t); continue; }
+            if (t.length() <= 20 && t.length() < out.length()) continue; // 后面短的一段：网站名
+            out.append(' ').append(t);
+        }
+        s = trimSeps(out.toString());
         if (s.isEmpty()) s = kept.isEmpty() ? title.trim() : kept;
         return s;
     }
@@ -84,13 +99,19 @@ public final class TitleClean {
         return best < 0 ? null : new int[]{best, len};
     }
 
+    private static final String MARK = "\u0001";
+
+    private static String trimSeps(String s) {
+        return s.replace(MARK, " ").replaceAll("\\s+", " ").replaceAll("^[\\s|｜\\-–—_·:：,，]+|[\\s|｜\\-–—_·:：,，]+$", "").trim();
+    }
+
     private static String replaceIgnoreCase(String s, String w) {
         if (w.isEmpty()) return s;
         StringBuilder b = new StringBuilder();
         String low = s.toLowerCase(Locale.ROOT), lw = w.toLowerCase(Locale.ROOT);
         if (low.length() != s.length() || lw.length() != w.length()) { low = s; lw = w; } // 个别字母变小写后长度会变，就按原样比
         int from = 0;
-        for (int i; (i = low.indexOf(lw, from)) >= 0; from = i + w.length()) b.append(s, from, i).append(' ');
+        for (int i; (i = low.indexOf(lw, from)) >= 0; from = i + w.length()) b.append(s, from, i).append(MARK);
         return b.append(s.substring(from)).toString();
     }
 }
