@@ -109,7 +109,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         sb.addView(barBtn("删除", v -> {
             List<Task> l = new ArrayList<>();
             for (Task t : shown) if (selected.contains(t.id)) l.add(t);
-            if (l.isEmpty()) { android.widget.Tr.toast(this, "请先勾选要删除的任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            if (l.isEmpty()) { Tr.toast(this, "请先勾选要删除的任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
             Actions.delete(this, l, () -> setSelecting(false));
         }));
         sb.addView(barBtn("取消", v -> setSelecting(false)));
@@ -195,7 +195,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
                 .setNegativeButton("关闭", null)
                 .setPositiveButton("打开下载页", (d, w) -> {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/serven918/download-manager/tree/main/release"))); }
-                    catch (Exception e) { android.widget.Tr.toast(this, "没有找到浏览器", android.widget.Toast.LENGTH_SHORT).show(); }
+                    catch (Exception e) { Tr.toast(this, "没有找到浏览器", android.widget.Toast.LENGTH_SHORT).show(); }
                 }).show();
     }
 
@@ -213,12 +213,12 @@ public final class MainActivity extends Activity implements TaskManager.Listener
     }
 
     private void setSelecting(boolean on) {
-        if (on && shown.isEmpty()) { android.widget.Tr.toast(this, "这里没有任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
+        if (on && shown.isEmpty()) { Tr.toast(this, "这里没有任务", android.widget.Toast.LENGTH_SHORT).show(); return; }
         selecting = on;
         selected.clear();
         normalBar.setVisibility(on ? View.GONE : View.VISIBLE);
         selectBar.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on) android.widget.Tr.toast(this, "点任务勾选，“已完成”一次选中所有下载完的", android.widget.Toast.LENGTH_SHORT).show();
+        if (on) Tr.toast(this, "点任务勾选，“已完成”一次选中所有下载完的", android.widget.Toast.LENGTH_SHORT).show();
         updateSelect();
     }
 

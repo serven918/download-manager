@@ -51,7 +51,7 @@ final class UpdateGate {
                         if (changed && showing != null && showing.isShowing() && downloading == null) { showing.dismiss(); showing = null; }
                         show(a);
                     } else if (first) {
-                        android.widget.Tr.toast(a, "已是最新版本 v" + r.current, android.widget.Toast.LENGTH_SHORT).show();
+                        Tr.toast(a, "已是最新版本 v" + r.current, android.widget.Toast.LENGTH_SHORT).show();
                     }
                 });
             } catch (Exception ignored) { /* 检查不到就不拦 */ }
@@ -200,6 +200,6 @@ final class UpdateGate {
 
     private static void install(Activity a, File f) {
         try { a.startActivity(Actions.viewIntent(a, f)); }
-        catch (Exception e) { android.widget.Tr.toast(a, "无法打开安装界面，请到“Download/DM”文件夹里点开 " + f.getName() + " 安装", android.widget.Toast.LENGTH_LONG).show(); }
+        catch (Exception e) { Tr.toast(a, "无法打开安装界面，请到“Download/DM”文件夹里点开 " + f.getName() + " 安装", android.widget.Toast.LENGTH_LONG).show(); }
     }
 }

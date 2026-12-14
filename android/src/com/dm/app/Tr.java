@@ -56,13 +56,22 @@ public final class Tr {
             byte[] b = new byte[16384];
             int n;
             while ((n = in.read(b)) > 0) bo.write(b, 0, n);
-            Object o = com.dm.core.Json.parse(bo.toString("UTF-8"));
-            if (!(o instanceof Map)) { lang = "zh"; return; }
-            for (Map.Entry<?, ?> e : ((Map<?, ?>) o).entrySet()) add(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
-            Collections.sort(tpls, (x, y) -> y.len - x.len);
+            load(lang, bo.toString("UTF-8"));
         } catch (Exception e) {
             lang = "zh"; // 没有词典就用中文
         }
+    }
+
+    /** 读一份词典（测试也用它） */
+    public static synchronized void load(String l, String json) {
+        lang = l;
+        exact = new HashMap<>();
+        tpls.clear();
+        cache.clear();
+        Object o = com.dm.core.Json.parse(json);
+        if (!(o instanceof Map)) { lang = "zh"; return; }
+        for (Map.Entry<?, ?> e : ((Map<?, ?>) o).entrySet()) add(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+        Collections.sort(tpls, (x, y) -> y.len - x.len);
     }
 
     public static String pick(String setting, String sys) {
@@ -112,8 +121,10 @@ public final class Tr {
     private static String quote(String s) {
         if (s.isEmpty()) return "";
         StringBuilder b = new StringBuilder();
+        boolean first = true;
         for (String part : s.split(" ", -1)) {
-            if (b.length() > 0) b.append("\\s*");
+            if (!first) b.append("\\s*"); // 空格：有没有、几个都行
+            first = false;
             if (!part.isEmpty()) b.append(Pattern.quote(part));
         }
         return b.toString();
@@ -127,6 +138,7 @@ public final class Tr {
         String c = cache.get(s);
         if (c != null) return c;
         String r = tr(s, 0);
+        if (cache.size() > 3000) cache.clear(); // 速度、百分比一直在变，记太多会占内存
         cache.put(s, r);
         return r;
     }

@@ -154,10 +154,10 @@ public final class AboutActivity extends Activity {
                     .putExtra(Intent.EXTRA_STREAM, FilesProvider.uriFor(out))
                     .putExtra(Intent.EXTRA_SUBJECT, "DM 日志")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            android.widget.Tr.toast(this, "日志已保存到：下载/DM/DM日志.txt", android.widget.Toast.LENGTH_LONG).show();
+            Tr.toast(this, "日志已保存到：下载/DM/DM日志.txt", android.widget.Toast.LENGTH_LONG).show();
             startActivity(Intent.createChooser(send, "把日志发给…"));
         } catch (Exception e) {
-            android.widget.Tr.toast(this, "导出日志失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+            Tr.toast(this, "导出日志失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
         }
     }
 
