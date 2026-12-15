@@ -18,9 +18,10 @@ public class NameSeqTest {
         eq(NameSeq.single("小李", Arrays.asList("小李第2集.mp4")), "小李-第3集", "单个下载、已经有“小李第2集”：变成小李-第3集");
         eq(NameSeq.single("小李", Arrays.asList("小李-第7集.mp4")), "小李-第8集", "已经有整组改名后的“小李-第7集”：接着变成小李-第8集");
         eq(NameSeq.single("小李", Arrays.asList("小李第5集.mp4", "小李第五集.ts")), "小李-第6集", "已经有“小李第5集”“小李第五集”（中文数字也认）：变成小李-第6集");
-        eq(NameSeq.single("示例剧集 第3集", none), "示例剧集 第3集", "标题本来就带集数（第3集）：不再加 1");
-        eq(NameSeq.single("示例剧集 第3集", Arrays.asList("示例剧集 第3集.mp4")), "示例剧集 第3集 - 1", "带集数的重名了：接“ - 1”");
-        eq(NameSeq.single("示例剧集 第3集", Arrays.asList("示例剧集 第3集.mp4", "示例剧集 第3集 - 1.mp4")), "示例剧集 第3集 - 2", "再重名：接“ - 2”");
+        eq(NameSeq.single("示例剧集 第3集", none), "示例剧集-第3集", "标题本来就带集数（第3集）：名字和集数之间加“-”");
+        eq(NameSeq.single("示例剧集 第3集", Arrays.asList("示例剧集 第3集.mp4")), "示例剧集-第4集", "这一集已经有了：接着往后编（第4集）");
+        eq(NameSeq.single("小李第6集", Arrays.asList("小李-第6集.ts", "小李5.mp4")), "小李-第7集", "已有“小李-第6集”：自动变成“小李-第7集”");
+        eq(NameSeq.single("小李第六集", Arrays.asList("小李-第2集.ts")), "小李-第6集", "中文数字的集数也认：小李第六集 → 小李-第6集");
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);
     }

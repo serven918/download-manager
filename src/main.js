@@ -775,6 +775,22 @@ function startExtensionServer() {
       });
       return;
     }
+    if (req.method === 'POST' && pathOnly === '/forget') {
+      // DM-player 里连文件一起删掉的视频：下载列表里对应的任务也去掉（文件已经删了，这里不再删文件）
+      let body = '';
+      req.on('data', (c) => { body += c; if (body.length > 1e6) req.destroy(); });
+      req.on('end', async () => {
+        let n = 0;
+        try {
+          const want = new Set((JSON.parse(body).paths || []).map((p) => path.resolve(String(p)).toLowerCase()));
+          const ids = manager.tasks.filter((t) => want.has(path.resolve(t.dir, t.filename).toLowerCase())).map((t) => t.id);
+          if (ids.length) { await manager.remove(ids, false); n = ids.length; log.w(`DM-player 删除了文件：下载列表里的任务也去掉 ${n} 个`); }
+        } catch (_) { /* ignore */ }
+        res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, removed: n }));
+      });
+      return;
+    }
     if (req.method === 'POST' && pathOnly === '/show') {
       // DM-player 的“打开 DM 下载器”：DM 已经在托盘里运行时，把主窗口显示到最前面
       showWindow();

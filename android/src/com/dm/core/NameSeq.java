@@ -47,8 +47,28 @@ public final class NameSeq {
     }
 
     /** 单个下载也一律带集数：第一个就是“小李-第1集”，已经有的接着往后编；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
+    /** 已经有的集数（小李5、小李 - 5、小李第5集、小李-第五集 都算第 5 集） */
+    private static java.util.Set<Integer> usedEps(String b, Collection<String> existing) {
+        Pattern p = Pattern.compile("^" + Pattern.quote(b) + "(?:\\s*-?\\s*(\\d{1,6})|\\s*-?\\s*第\\s*(\\d{1,6}|[零一二两三四五六七八九十百]+)\\s*集)$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        java.util.Set<Integer> set = new java.util.HashSet<>();
+        for (String n : existing) {
+            Matcher m = p.matcher(stem(n));
+            if (!m.matches()) continue;
+            try { set.add(m.group(1) != null ? Integer.parseInt(m.group(1)) : m.group(2).matches("\\d+") ? Integer.parseInt(m.group(2)) : Series.cnNum(m.group(2))); } catch (NumberFormatException ignored) { }
+        }
+        return set;
+    }
+
     public static String single(String base, Collection<String> existing) {
         String b = base.trim();
+        // 标题本来就带“第N集”（小李第6集）：名字和集数之间加“-”（小李-第6集）；这一集已经有了，就接着往后编（小李-第7集）
+        Matcher ep = Pattern.compile("^(.+?)[\\s\\-_—–·~]*第\\s*(\\d{1,6}|[零一二两三四五六七八九十百]+)\\s*集$").matcher(b);
+        if (ep.matches() && !ep.group(1).trim().isEmpty()) {
+            String nb = ep.group(1).trim();
+            int n = ep.group(2).matches("\\d+") ? Integer.parseInt(ep.group(2)) : Series.cnNum(ep.group(2));
+            if (!usedEps(nb, existing).contains(n)) return nb + "-第" + n + "集";
+            return plan(nb, existing).name(nb, 0);
+        }
         if (b.matches("(?s).*(\\d|[集话話期回])\\s*$")) {
             boolean used = false;
             for (String n : existing) if (stem(n).equalsIgnoreCase(b)) { used = true; break; }

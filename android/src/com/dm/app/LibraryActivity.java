@@ -118,7 +118,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         LinearLayout tabBar = Ui.row(this);
         tabBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
         tabBar.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
-        String[][] f = {{"all", "全部"}, {"video", "视频"}, {"audio", "音频"}, {"recent", "看过的"}, {"hidden", "已隐藏"}};
+        String[][] f = {{"all", "全部"}, {"video", "视频"}, {"audio", "音频"}, {"recent", "看过"}, {"hidden", "隐藏"}};
         for (String[] x : f) {
             TextView t = Ui.text(this, x[1], 14, Ui.TEXT, false);
             t.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
@@ -126,7 +126,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             t.setOnClickListener(v -> {
                 String want = (String) v.getTag();
                 Runnable go = () -> { filter = want; if (selecting) setSelecting(false); render(); };
-                // 打开“已隐藏”：设置了密码就要先输入密码
+                // 打开“隐藏”：设置了密码就要先输入密码
                 if ("hidden".equals(want) && !unlocked && HideLock.hasPassword(this)) HideLock.unlock(this, () -> { unlocked = true; go.run(); });
                 else go.run();
             });
@@ -291,6 +291,17 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         adapter.notifyDataSetChanged();
     }
 
+    /** 这个文件对应的下载任务：按现在的位置找，隐藏了的按隐藏前原来的位置找 */
+    String taskIdFor(File f) {
+        String p = f.getAbsolutePath();
+        String orig = getSharedPreferences("hiddenMap", MODE_PRIVATE).getString(f.getName(), null);
+        for (Task t : DmApp.get().manager().list()) {
+            String tp = new File(t.dir, t.filename).getAbsolutePath();
+            if (tp.equals(p) || tp.equals(orig)) return t.id;
+        }
+        return null;
+    }
+
     /** 删除：可选只从列表里移除（文件留在手机上），或连文件一起删除 */
     private void askDelete(List<Item> list) {
         int files = 0;
@@ -298,13 +309,20 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         Actions.askDelete3(this, "删除 " + list.size() + " 个",
                 (list.size() == 1 ? "“" + list.get(0).file.getName() + "”\n" : "") + "“只从列表删除”文件还在；“连文件一起删除”会把文件从手机里删掉，删除后无法恢复。",
                 files, "只从列表删除", (delFiles) -> {
-                    List<String> ids = new ArrayList<>();
+                    List<String> ids = new ArrayList<>(), keepFileIds = new ArrayList<>();
                     Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
                     SharedPreferences.Editor ed = pos.edit();
                     int notDeleted = 0;
                     for (Item it : list) {
                         String path = it.file.getAbsolutePath();
-                        if (it.task != null) ids.add(it.task.id);
+                        String tid = it.task != null ? it.task.id : taskIdFor(it.file);
+                        if (tid != null && it.hid) {
+                            // 隐藏的视频：文件已经挪进隐藏文件夹，自己删文件；下载列表里的任务一起去掉
+                            if (delFiles && !it.file.delete() && it.file.exists()) notDeleted++;
+                            if (delFiles) getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(it.file.getName()).apply();
+                            keepFileIds.add(tid);
+                        }
+                        else if (tid != null) ids.add(tid);
                         else if (delFiles) {
                             // 手机里其他应用的视频（“加入手机里所有视频”）：安卓 11 以上 DM 没权限删，改成只从列表去掉
                             if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); }
@@ -315,6 +333,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                     }
                     ed.putStringSet("hidden", hidden).apply();
                     if (!ids.isEmpty()) Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
+                    if (!keepFileIds.isEmpty()) Actions.bg(() -> DmApp.get().manager().remove(keepFileIds, false));
+                    if (!ids.isEmpty() || !keepFileIds.isEmpty()) com.dm.core.DmLog.w("播放器列表删除：下载列表里的任务也一起去掉 " + (ids.size() + keepFileIds.size()) + " 个");
                     if (notDeleted > 0) Tr.toast(this, "有 " + notDeleted + " 个是其他应用的视频，DM 没有权限删除文件，已从列表去掉（文件还在手机里）", Toast.LENGTH_LONG).show();
                     else Tr.toast(this, (delFiles ? "已删除 " : "已从列表移除 ") + list.size() + " 个", Toast.LENGTH_SHORT).show();
                     if (selecting) setSelecting(false); else render();
@@ -350,7 +370,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             if (ok) shown.add(it);
         }
         for (Item it : all) { if (isAudio(it.file.getName())) a++; else v++; }
-        subtitle.setText(v + " 个视频 · " + a + " 个音频" + (hiddenItems.isEmpty() ? "" : " · " + hiddenItems.size() + " 个已隐藏"));
+        subtitle.setText(v + " 个视频 · " + a + " 个音频" + (hiddenItems.isEmpty() ? "" : " · " + hiddenItems.size() + " 个隐藏"));
         for (TextView t : chips) {
             boolean on = t.getTag().equals(filter);
             // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
@@ -525,7 +545,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         rows.clear();
         ordered.clear();
         if (openGroups.isEmpty()) openGroups.addAll(pos.getStringSet("openGroups", new java.util.HashSet<String>()));
-        boolean on = pos.getBoolean("groupSeries", true); // “已隐藏”里也归组
+        boolean on = pos.getBoolean("groupSeries", true); // “隐藏”里也归组
         List<String> names = new ArrayList<>();
         for (Item it : shown) names.add(it.file.getName());
         List<com.dm.core.Series.Group> gs = on ? com.dm.core.Series.group(names) : null;
@@ -610,7 +630,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     private void askHide(List<Item> list) {
         new Tr.Builder(this)
                 .setTitle(list.size() == 1 ? "隐藏“" + list.get(0).file.getName() + "”" : "隐藏选中的 " + list.size() + " 个")
-                .setMessage("隐藏后，手机相册和其他播放器里都看不到这些视频。\n在这里点“已隐藏”可以继续播放，也可以随时恢复。")
+                .setMessage("隐藏后，手机相册和其他播放器里都看不到这些视频。\n在这里点“隐藏”可以继续播放，也可以随时恢复。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("隐藏", (d, w) -> moveItems(list, true))
                 .show();
@@ -667,12 +687,12 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 if (hide && fok > 0 && !HideLock.hasPassword(this) && !pos.getBoolean("askedHidePw", false)) {
                     pos.edit().putBoolean("askedHidePw", true).apply();
                     new Tr.Builder(this).setTitle("设置隐藏密码？")
-                            .setMessage("设置后，要输入密码才能打开“已隐藏”。以后也可以在播放器设置里设置。")
+                            .setMessage("设置后，要输入密码才能打开“隐藏”。以后也可以在播放器设置里设置。")
                             .setNegativeButton("以后再说", null)
                             .setPositiveButton("设置密码", (d, w) -> HideLock.setNew(this, () -> unlocked = true)).show();
                 }
                 Tr.toast(this, (hide ? "已隐藏 " : "已恢复 ") + fok + " 个" + (ffail > 0 ? "，" + ffail + " 个失败（文件可能不是 DM 下载或导入的）" : "")
-                        + (hide ? "\n点“已隐藏”可以查看和恢复" : ""), Toast.LENGTH_LONG).show();
+                        + (hide ? "\n点“隐藏”可以查看和恢复" : ""), Toast.LENGTH_LONG).show();
             });
         });
     }

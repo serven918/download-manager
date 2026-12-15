@@ -12,6 +12,11 @@ public class TitleCleanTest {
     }
 
     public static void main(String[] a) {
+        // 刚装好时不过滤任何词：原样用（“|”后面的照样去掉）
+        eq("蜜桃臀 第1集 短剧视频在线观看 | 黄果短剧", "蜜桃臀 第1集 短剧视频在线观看");
+        if (!TitleClean.words("").isEmpty()) { System.out.println("✗ 默认应该没有过滤词"); fail++; }
+        // 下面用用户自己加的这些词测规则
+        TitleClean.setWords("短剧视频，在线观看，在线播放，免费观看，免费在线观看，高清在线观看，高清完整版，完整版在线观看，全集在线观看，全集免费观看，免费播放，高清播放，在线看，免费看，官方网站，官网，黄果原创");
         eq("女总裁的贴身保镖 第4集 短剧视频 在线观看 | 黄果 短剧", "女总裁的贴身保镖 第4集");
         eq("女总裁的贴身保镖第4集短剧视频在线观看|黄果短剧", "女总裁的贴身保镖第4集");
         eq("蜜桃臀 黄果原创", "蜜桃臀");
@@ -35,7 +40,7 @@ public class TitleCleanTest {
         TitleClean.setWords("高清，抢先版");
         eq("大电影 高清抢先版 | 某站", "大电影");
         TitleClean.setWords("");
-        eq("某剧 在线观看", "某剧");
+        eq("某剧 在线观看", "某剧 在线观看"); // 恢复默认就是没有过滤词，原样
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);
     }

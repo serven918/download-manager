@@ -149,8 +149,8 @@ public final class PrefsActivity extends Activity {
         choice(c, "播放器列表排序", "也决定“上一个 / 下一个”和播放列表的顺序", "librarySort", "name",
                 new String[]{"name", "oldest", "newest"}, new String[]{"按文件名（第1集、第2集…，默认）", "最新下载的在最下面", "最新下载的在最上面"});
 
-        c = card("下载起名");
-        titleJunkRow(c); // 和浏览器设置里的是同一份
+        c = card("文件名过滤词");
+        titleJunkRow(c, false); // 和浏览器设置里的是同一份；标题已经是“文件名过滤词”，这一行只显示内容
 
         c = card("手势");
         choice(c, "按住屏幕快进的速度", null, "holdSpeed", "2", new String[]{"1.5", "2", "2.5", "3"}, new String[]{"1.5 倍", "2 倍", "2.5 倍", "3 倍"});
@@ -165,7 +165,7 @@ public final class PrefsActivity extends Activity {
         toggle(c, "保持屏幕常亮", "播放时屏幕不自动熄灭", "keepOn", true);
 
         c = card("隐藏的视频");
-        action(c, "隐藏视频密码", HideLock.hasPassword(this) ? "已设置：打开“已隐藏”需要输入密码（点这里修改或关闭）" : "没有设置：点这里设置后，打开“已隐藏”要输入密码",
+        action(c, "隐藏视频密码", HideLock.hasPassword(this) ? "已设置：打开“隐藏”需要输入密码（点这里修改或关闭）" : "没有设置：点这里设置后，打开“隐藏”要输入密码",
                 () -> HideLock.manage(this, this::render));
         action(c, HideLock.adminChanged(this) ? "修改管理密码" : "设置管理密码", HideLock.adminChanged(this) ? "已设置：忘记隐藏密码时用它清除" : "还没有设置：忘记隐藏密码时要用它清除，点这里设置",
                 () -> HideLock.changeAdmin(this, this::render));
@@ -390,9 +390,15 @@ public final class PrefsActivity extends Activity {
     }
 
     /** 设置里的“文件名过滤词”一行（浏览器设置、播放器设置里都有，存在同一个地方） */
-    private void titleJunkRow(LinearLayout c) {
+    private void titleJunkRow(LinearLayout c) { titleJunkRow(c, true); }
+
+    /** titled：false 时这一行不再写“文件名过滤词”几个字（外面的标题已经是了），只显示有哪些词；一个都没有就是“无过滤词” */
+    private void titleJunkRow(LinearLayout c, boolean titled) {
         String junk = getSharedPreferences("browser", MODE_PRIVATE).getString("titleJunk", "");
-        action(c, "文件名过滤词", Tr.t("下载时用网页标题起名，去掉这些字，可以自己添加：") + (junk.trim().isEmpty() ? Tr.t("默认：") : "") + android.text.TextUtils.join("、", com.dm.core.TitleClean.words(junk)), this::editTitleJunk);
+        List<String> ws = com.dm.core.TitleClean.words(junk);
+        String content = ws.isEmpty() ? Tr.t("无过滤词") : android.text.TextUtils.join("、", ws);
+        if (titled) action(c, "文件名过滤词", Tr.t("下载时用网页标题起名，去掉这些字，可以自己添加：") + content, this::editTitleJunk);
+        else action(c, content, Tr.t("下载时用网页标题起名，去掉这些字，点这里自己添加"), this::editTitleJunk);
     }
 
     /** 网页标题当文件名时去掉的字（例如“短剧视频”“在线观看”），一行一个或用逗号隔开；上面有“添加一个词” */

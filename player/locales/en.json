@@ -1473,5 +1473,6 @@
  "名字后面": "After the name",
  "第N集（名字-第1集、名字-第2集…）": "Ep. N (name-第1集, name-第2集…)",
  "无（名字1、名字2…）": "None (name1, name2…)",
- "按列表从上到下依次下载 {0} 个，文件名：": "Downloads {0} from top to bottom, file names: "
+ "按列表从上到下依次下载 {0} 个，文件名：": "Downloads {0} from top to bottom, file names: ",
+ "无过滤词": "No filter words"
 }

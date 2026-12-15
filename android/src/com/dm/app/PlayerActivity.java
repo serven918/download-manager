@@ -510,10 +510,20 @@ public final class PlayerActivity extends Activity {
                     if (wasCur) { video.stopPlayback(); curKey = null; prepared = false; }
                     // DM 下载的文件：和下载列表一起删；文件夹里的文件：只从列表删就是不再显示
                     String taskId = null;
-                    for (com.dm.core.Task t : DmApp.get().manager().list())
-                        if (new File(t.dir, t.filename).getAbsolutePath().equals(f.getAbsolutePath())) { taskId = t.id; break; }
+                    // 按现在的位置找，隐藏了的按隐藏前原来的位置找
+                    String orig = getSharedPreferences("hiddenMap", MODE_PRIVATE).getString(f.getName(), null);
+                    boolean inHidden = orig != null && f.getParentFile() != null && f.getParentFile().equals(LibraryActivity.hiddenDir());
+                    for (com.dm.core.Task t : DmApp.get().manager().list()) {
+                        String tp = new File(t.dir, t.filename).getAbsolutePath();
+                        if (tp.equals(f.getAbsolutePath()) || (inHidden && tp.equals(orig))) { taskId = t.id; break; }
+                    }
                     SharedPreferences.Editor ed = prefs.edit().remove("pos:" + path).remove("dur:" + path);
-                    if (taskId != null) {
+                    if (taskId != null && inHidden) {
+                        // 隐藏的视频：自己删文件，下载列表里的任务一起去掉
+                        if (delFiles) { if (!f.delete() && f.exists()) com.dm.core.DmLog.w("播放器里删除文件失败：" + path); else getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(f.getName()).apply(); }
+                        final List<String> ids = java.util.Collections.singletonList(taskId);
+                        Actions.bg(() -> DmApp.get().manager().remove(ids, false));
+                    } else if (taskId != null) {
                         final List<String> ids = java.util.Collections.singletonList(taskId);
                         Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
                     } else if (delFiles) {

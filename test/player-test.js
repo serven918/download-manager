@@ -1025,6 +1025,7 @@ app.whenReady().then(async () => {
     {
       await js(`openSpecial('dm://settings')`);
       await sleep(800);
+      const empty0 = await js(`document.querySelector('.page.active .tjunk').textContent`);
       await js(`document.querySelector('.page.active [data-act=tjadd]').click()`);
       await sleep(300);
       await js(`(() => { const i = document.querySelector('#mBody input'); i.value = '测试网站原创，测试在线'; document.getElementById('mOk').click(); })()`);
@@ -1032,7 +1033,7 @@ app.whenReady().then(async () => {
       const shown = await js(`document.querySelector('.page.active .tjunk').textContent`);
       const cleaned = await js(`TitleClean.clean('西游记 第2集 测试网站原创 测试在线')`);
       await shot('settings-tjunk.png');
-      check(/测试网站原创/.test(shown) && /测试在线/.test(shown) && /黄果原创/.test(shown) && cleaned === '西游记 第2集', `设置 → 文件名过滤词：“添加…”一次加两个词（测试网站原创，测试在线），起名时都去掉：${cleaned}`);
+      check(empty0 === '无过滤词' && /测试网站原创/.test(shown) && /测试在线/.test(shown) && cleaned === '西游记 第2集', `设置 → 文件名过滤词：刚装好时是“${empty0}”，“添加…”一次加两个词，起名时都去掉：${cleaned}`);
       await js(`saveSettings({ titleJunk: '' }); TitleClean.setWords('')`);
     }
     // 设置 → 后台运行：关窗口缩到托盘、开机自动后台启动，两个开关能保存

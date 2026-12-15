@@ -14,7 +14,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 
 /**
- * 隐藏视频的密码：设置了密码后，要输入密码才能打开“已隐藏”。
+ * 隐藏视频的密码：设置了密码后，要输入密码才能打开“隐藏”。
  * 忘记密码时输入管理密码可以清除密码，再重新设置。
  * 管理密码没有默认值：第一次打开播放器时提醒自己设置（也可以以后在播放器设置里设）。
  * 密码不保存原文，只保存加盐后的 SHA-256。
@@ -240,7 +240,7 @@ final class HideLock {
         if (adm(a).getBoolean("setupAsked", false) || (!needHide && !needAdmin)) return;
         adm(a).edit().putBoolean("setupAsked", true).apply();
         LinearLayout b = box(a);
-        b.addView(Ui.text(a, "隐藏的视频在相册和其他播放器里看不到。设置隐藏密码后，打开“已隐藏”要输入密码；"
+        b.addView(Ui.text(a, "隐藏的视频在相册和其他播放器里看不到。设置隐藏密码后，打开“隐藏”要输入密码；"
                 + "管理密码用来在忘记隐藏密码时清除它，没有默认的，请自己设一个并记好。", 13, Ui.MUTED, false));
         EditText h1 = pwField(a, "隐藏密码（至少 4 位）"), h2 = pwField(a, "再输一次隐藏密码");
         EditText m1 = pwField(a, "管理密码（至少 6 位）"), m2 = pwField(a, "再输一次管理密码");
@@ -272,7 +272,7 @@ final class HideLock {
     static void manage(Activity a, Runnable changed) {
         if (!hasPassword(a)) { setNew(a, changed); return; }
         new Tr.Builder(a).setTitle("隐藏视频密码")
-                .setItems(new String[]{"修改密码", "关闭密码（打开“已隐藏”不再需要密码）"}, (x, w) -> unlock(a, () -> {
+                .setItems(new String[]{"修改密码", "关闭密码（打开“隐藏”不再需要密码）"}, (x, w) -> unlock(a, () -> {
                     if (w == 0) setNew(a, changed);
                     else { clear(a); Tr.toast(a, "已关闭隐藏密码", Toast.LENGTH_SHORT).show(); if (changed != null) changed.run(); }
                 }))

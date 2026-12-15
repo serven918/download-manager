@@ -16,8 +16,8 @@ import java.util.Locale;
 public final class TitleClean {
     private TitleClean() { }
 
-    public static final String DEFAULT = "短剧视频，在线观看，在线播放，免费观看，免费在线观看，高清在线观看，高清完整版，完整版在线观看，"
-            + "全集在线观看，全集免费观看，免费播放，高清播放，在线看，免费看，官方网站，官网，黄果原创";
+    /** 刚装好时不过滤任何词（设置里显示“无过滤词”），要去掉的字在设置的“文件名过滤词”里自己加 */
+    public static final String DEFAULT = "";
 
     private static volatile List<String> current = words(null);
 

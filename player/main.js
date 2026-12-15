@@ -507,8 +507,19 @@ ipcMain.handle('open-path', (_e, p) => shell.openPath(p));
 ipcMain.handle('trash-files', async (_e, files) => {
   let n = 0;
   for (const f of files || []) { try { if (fs.existsSync(f)) { await shell.trashItem(f); n++; } } catch (_) { /* ignore */ } }
+  forgetInDM(files);
   return n;
 });
+/** 连文件一起删掉的视频：告诉 DM 下载器把下载列表里对应的任务也去掉（和安卓 DM 一样；DM 没开着就算了） */
+function forgetInDM(paths) {
+  paths = (paths || []).filter(Boolean);
+  if (!paths.length) return;
+  const data = Buffer.from(JSON.stringify({ paths }));
+  const req = http.request({ host: '127.0.0.1', port: 6801, path: '/forget', method: 'POST', timeout: 2500, headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, 'X-IDW': '1' } }, (res) => { res.resume(); });
+  req.on('error', () => {});
+  req.on('timeout', () => req.destroy());
+  req.end(data);
+}
 ipcMain.handle('pick-dir', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
   return r.canceled ? null : r.filePaths[0];
@@ -756,7 +767,7 @@ ipcMain.handle('rename-media', async (_e, { path: p, vid, name, replace }) => {
 });
 ipcMain.handle('vault-hide', (_e, items) => { const r = vault.hide(items); log.w(`隐藏视频 ${r.ok} 个，跳过 ${r.skipped} 个`); return r; });
 ipcMain.handle('vault-unhide', (_e, ids) => { const back = vault.unhide(ids); log.w(`恢复隐藏的视频 ${back.length} 个`); return back.map(mediaInfo); });
-ipcMain.handle('vault-delete-hidden', async (_e, ids) => { const r = await vault.deleteHidden(ids); log.w(`删除隐藏的视频 ${r.count} 个（${r.files} 个文件移到回收站）`); return r; });
+ipcMain.handle('vault-delete-hidden', async (_e, ids) => { const r = await vault.deleteHidden(ids); forgetInDM(r.origs); log.w(`删除隐藏的视频 ${r.count} 个（${r.files} 个文件移到回收站）`); return r; });
 // ---------- 书签局域网同步（和安卓 DM 浏览器） ----------
 const bmsync = require('./bmsync');
 // 书签同步服务：配对过的手机随时能同步（DM-player 开着就行，缩在托盘里也行）；点“和手机同步…”时再打开配对码

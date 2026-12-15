@@ -773,7 +773,8 @@ function renderSettings(el) {
   });
   $('[data-act=quit]', el).onclick = () => window.dmp.appQuit();
   // 文件名去掉的字（titleclean.js）：空着就用默认的
-  const showJunk = () => { $('.tjunk', el).textContent = (settings.titleJunk ? '' : '默认：') + TitleClean.words(settings.titleJunk).join('、'); };
+  // 一个词都没有（刚装好时）显示“无过滤词”
+  const showJunk = () => { const ws = TitleClean.words(settings.titleJunk), sp = $('.tjunk', el); sp.toggleAttribute('data-no-tr', ws.length > 0); sp.textContent = ws.length ? ws.join('、') : '无过滤词'; };
   showJunk();
   $('[data-act=tjunk]', el).onclick = async () => {
     const r = await choose('文件名过滤词', '用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。词和词之间用逗号隔开，例如：原创，在线',

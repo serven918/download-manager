@@ -106,7 +106,7 @@ async function deleteHidden(ids) {
     if (!fs.existsSync(h.path)) continue;
     try { await shell.trashItem(h.path); files++; } catch (_) { /* ignore */ }
   }
-  return { count: gone.length, files };
+  return { count: gone.length, files, origs: gone.map((h) => h.orig).filter(Boolean) };
 }
 
 function lists() {

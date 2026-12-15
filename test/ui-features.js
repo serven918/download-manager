@@ -139,7 +139,7 @@ app.whenReady().then(async () => {
   await new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', headers: { Origin: 'chrome-extension://abc', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); }); rq.end(vbody); });
   await sleep(1200);
   dlg = await addState();
-  check(dlg.open && dlg.top && dlg.name === '示例剧集 第3集' && dlg.ext === '.mp4', `下载网页视频时弹出新建窗口，文件名按标题填好：“${dlg.name}”+ 锁定的“${dlg.ext}”`);
+  check(dlg.open && dlg.top && dlg.name === '示例剧集-第3集' && dlg.ext === '.mp4', `下载网页视频时弹出新建窗口，文件名按标题填好：“${dlg.name}”+ 锁定的“${dlg.ext}”`);
   await shot(addWin(), 'f-video-prompt.png');
   await addSubmit();
   await sleep(1700);
@@ -273,11 +273,22 @@ app.whenReady().then(async () => {
   for (let k = 0; k < 40 && !sdDone; k++) { await sleep(250); sdDone = (await js(`window.idw.list()`)).some((t) => t.filename === 'silent-tool.zip' && t.state === 'done'); }
   const sdNote = (global.__idwNotes || []).filter((n) => n.includes('silent-tool.zip'));
   check(sdDone && sdNote.length === 0, `开着“静默下载”：开始和下载完成都不弹通知（完成了：${sdDone}，通知：${sdNote.length} 个）`);
+  // DM-player 里连文件一起删掉的视频：告诉 DM，下载列表里对应的任务也去掉
+  {
+    const t0 = (await js(`window.idw.list()`)).find((t) => t.filename === 'silent-tool.zip');
+    const forget = (body, hdr) => new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/forget', method: 'POST', headers: { 'Content-Type': 'application/json', ...hdr } }, (r) => { let d = ''; r.on('data', (c) => { d += c; }); r.on('end', () => resolve({ status: r.statusCode, body: d })); }); rq.end(JSON.stringify(body)); });
+    const bad = await forget({ paths: [require('path').join(t0.dir, t0.filename)] }, { Origin: 'http://evil.example' });
+    const ok = await forget({ paths: [require('path').join(t0.dir, t0.filename)] }, { 'X-IDW': '1' });
+    await sleep(500);
+    const gone = !(await js(`window.idw.list()`)).some((t) => t.filename === 'silent-tool.zip');
+    check(bad.status === 403 && ok.status === 200 && JSON.parse(ok.body).removed === 1 && gone, `DM-player 连文件删掉视频后告诉 DM：下载列表里的任务也去掉了（网页发来的请求不认：${bad.status}）`);
+  }
+  const beforeV = (await js(`window.idw.list()`)).length;
   await post({ urls: ['http://127.0.0.1:18998/files/v.mp4'], filename: '静默测试剧.mp4', source: 'video', referrer: 'http://x/' });
   await sleep(1500);
   const sdlg2 = await addState();
   const list3 = await js(`window.idw.list()`);
-  check(sdlg2.open && list3.length === list2.length && /静默测试剧-第1集/.test(sdlg2.name || ''), `开着“静默下载”，单个网页视频还是弹出新建窗口起名（名字“${sdlg2.name}”）`);
+  check(sdlg2.open && list3.length === beforeV && /静默测试剧-第1集/.test(sdlg2.name || ''), `开着“静默下载”，单个网页视频还是弹出新建窗口起名（名字“${sdlg2.name}”）`);
   const epUi = await ajs(`(() => { const s = document.getElementById('addEp'); const shown = !s.hidden; s.value = 'none'; s.dispatchEvent(new Event('change')); const a = document.getElementById('addName').value; s.value = 'ep'; s.dispatchEvent(new Event('change')); return { shown, none: a, ep: document.getElementById('addName').value }; })()`);
   check(epUi.shown && epUi.none === '静默测试剧' && epUi.ep === '静默测试剧-第1集', `新建窗口名字后面有“第N集 / 无”：选“无”是“${epUi.none}”，选“第N集”是“${epUi.ep}”`);
   await ajs(`document.getElementById('addCancel').click()`); // 只看弹不弹窗，不加进列表（后面换语言的检查会把中文文件名当成没翻译）

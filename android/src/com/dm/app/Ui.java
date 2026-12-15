@@ -139,7 +139,7 @@ public final class Ui {
             }
             item.addView(ic, lp(dp(a, 56), dp(a, 30)));
             iconViews.add(ic);
-            TextView t = text(a, names[i], soft ? 12 : 11, soft ? (i == current ? TEXT : 0xFF4A5557) : (i == current ? ACCENT : 0xFF8A94A6), i == current);
+            TextView t = text(a, names[i], soft ? 14 : 13, soft ? (i == current ? TEXT : 0xFF4A5557) : (i == current ? ACCENT : 0xFF8A94A6), i == current);
             t.setGravity(android.view.Gravity.CENTER);
             item.addView(t);
             item.setOnClickListener(v -> {
@@ -149,12 +149,10 @@ public final class Ui {
             });
             bar.addView(item, lp(0, -2, 1));
         }
-        compactWhenIdle(a, bar, iconViews);
+        // 只显示文字（不再显示图标，也不再伸缩）
+        for (View v : iconViews) v.setVisibility(View.GONE);
         return bar;
     }
-
-    /** 一会儿不碰屏幕：底部栏收起图标，只显示文字（变矮）；一碰屏幕就恢复 */
-    static final long IDLE_MS = 4000;
 
     /** 底部栏往导航栏里压多少：0 = 刚好接在导航栏上面（往里压的话，有的手机会在导航栏画一层底色把它的下半截盖住） */
     static final int NAV_OVERLAP_DP = 0;
@@ -185,43 +183,6 @@ public final class Ui {
             });
             content.requestApplyInsets();
         }
-    }
-
-    private static void compactWhenIdle(Activity a, LinearLayout bar, java.util.List<View> icons) {
-        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
-        final boolean[] compact = {false};
-        final Runnable shrink = () -> {
-            if (compact[0] || !bar.isAttachedToWindow()) return;
-            compact[0] = true;
-            android.transition.TransitionManager.beginDelayedTransition(bar);
-            for (View v : icons) v.setVisibility(View.GONE);
-        };
-        final Runnable grow = () -> {
-            if (!compact[0]) return;
-            compact[0] = false;
-            android.transition.TransitionManager.beginDelayedTransition(bar);
-            for (View v : icons) v.setVisibility(View.VISIBLE);
-        };
-        final Runnable touched = () -> { h.removeCallbacks(shrink); grow.run(); h.postDelayed(shrink, IDLE_MS); };
-        // 整个界面的触摸都算（包括网页里）：包一层窗口回调，只看不拦
-        final android.view.Window w = a.getWindow();
-        final android.view.Window.Callback old = w.getCallback();
-        if (old != null && !java.lang.reflect.Proxy.isProxyClass(old.getClass())) {
-            w.setCallback((android.view.Window.Callback) java.lang.reflect.Proxy.newProxyInstance(
-                    android.view.Window.Callback.class.getClassLoader(), new Class<?>[]{android.view.Window.Callback.class},
-                    (proxy, m, args) -> {
-                        if ("dispatchTouchEvent".equals(m.getName()) && args != null && args[0] instanceof android.view.MotionEvent
-                                && ((android.view.MotionEvent) args[0]).getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
-                            try { touched.run(); } catch (Throwable ignored) { /* 只是外观，出错也不影响点击 */ }
-                        }
-                        try { return m.invoke(old, args); }
-                        catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
-                    }));
-        }
-        bar.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) { h.postDelayed(shrink, IDLE_MS); }
-            @Override public void onViewDetachedFromWindow(View v) { h.removeCallbacksAndMessages(null); }
-        });
     }
 
     // ================= 美化用的公共样式 =================

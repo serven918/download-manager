@@ -21,14 +21,16 @@
   function scan(b, existing) {
     const re = new RegExp('^' + escRe(b) + '(?:\\s*-?\\s*(\\d{1,6})|\\s*-?\\s*第\\s*(\\d{1,6}|[零一二两三四五六七八九十百]+)\\s*集)$', 'i');
     let max = 0, plain = 0;
+    const set = new Set(); // 已经有的集数
     for (const n of existing || []) {
       const m = re.exec(stem(n));
       if (!m) continue;
       const v = m[1] != null ? +m[1] : /\d/.test(m[2]) ? +m[2] : cnNum(m[2]);
       max = Math.max(max, v);
+      set.add(v);
       if (m[1] != null) plain = Math.max(plain, v);
     }
-    return { max, plain };
+    return { max, plain, set };
   }
   function plan(base, existing) {
     const b = String(base).trim();
@@ -43,6 +45,13 @@
   /** 单个下载也一律带集数（第一个是小李-第1集）；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
   function single(base, existing) {
     const b = String(base).trim();
+    // 标题本来就带“第N集”（小李第6集）：名字和集数之间加“-”（小李-第6集）；这一集已经有了，就接着往后编（小李-第7集）
+    const ep = /^(.+?)[\s\-_—–·~]*第\s*(\d{1,6}|[零一二两三四五六七八九十百]+)\s*集$/.exec(b);
+    if (ep && ep[1].trim()) {
+      const nb = ep[1].trim(), n = /\d/.test(ep[2]) ? +ep[2] : cnNum(ep[2]);
+      if (!scan(nb, existing).set.has(n)) return nb + '-第' + n + '集';
+      return plan(nb, existing).name(nb, 0);
+    }
     if (/(\d|[集话話期回])\s*$/.test(b)) {
       const used = (existing || []).some((n) => stem(n).toLowerCase() === b.toLowerCase());
       if (!used) return b;
