@@ -6,8 +6,8 @@ import java.util.regex.Pattern;
 
 /**
  * 下载起名接着编号（和电脑 DM-player 的 player/renderer/nameseq.js 同样的规则）：
- * 名字填“小李”，下载成“小李第1集、小李第2集…”。先看已有的文件（全部 + 已隐藏）里有没有
- * “小李5”“小李 - 5”“小李第5集”“小李-第5集”这样的，有就从最大的号往后接（小李第6集），没有就从第1集开始。
+ * 名字填“小李”，下载成“小李-第1集、小李-第2集…”。先看已有的文件（全部 + 已隐藏）里有没有
+ * “小李5”“小李 - 5”“小李第5集”“小李-第5集”这样的，有就从最大的号往后接（小李-第6集），没有就从第1集开始。
  */
 public final class NameSeq {
     private NameSeq() { }
@@ -16,7 +16,11 @@ public final class NameSeq {
     public static final class Plan {
         public final int start;
         Plan(int start) { this.start = start; }
-        public String name(String base, int k) { return base.trim() + "第" + (start + k) + "集"; }
+        public String name(String base, int k) {
+            // 名字和集数之间用“-”连起来：小李-第1集（名字自己已经以“-”“_”结尾的就不再加）
+            String t = base.trim();
+            return t + (t.matches("(?s).*[\\-_—–·~]$") ? "" : "-") + "第" + (start + k) + "集";
+        }
     }
 
     private static String stem(String name) { return name == null ? "" : name.replaceAll("(?i)\\.[a-z0-9]{1,5}$", "").trim(); }
@@ -40,7 +44,7 @@ public final class NameSeq {
         return new Plan(scan(base.trim(), existing)[0] + 1);
     }
 
-    /** 单个下载也一律带集数：第一个就是“小李第1集”，已经有的接着往后编；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
+    /** 单个下载也一律带集数：第一个就是“小李-第1集”，已经有的接着往后编；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
     public static String single(String base, Collection<String> existing) {
         String b = base.trim();
         if (b.matches("(?s).*(\\d|[集话話期回])\\s*$")) {

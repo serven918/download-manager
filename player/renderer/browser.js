@@ -735,7 +735,7 @@ function renderSettings(el) {
     ${row('主页', '点工具栏的主页按钮时打开', sel('home', [['ntp', '新标签页'], ['url', '自定义网址']]))}
     ${row('自定义主页网址', '', `<input type="text" data-k="homeUrl" value="${esc(settings.homeUrl)}" placeholder="https://" style="width:260px">`)}
     ${row('显示书签栏', '', sw('showBookmarksBar'))}
-    ${row('文件名去掉的字', '用网页标题给下载的视频起名时去掉这些字（和安卓 DM 一样）：<span class="tjunk" data-no-tr></span>', '<button class="btn" data-act="tjunk">修改…</button>')}
+    ${row('文件名过滤词', '下载时用网页标题起名，去掉这些字，可以自己添加（和安卓 DM 一样）：<span class="tjunk" data-no-tr></span>', '<button class="btn" data-act="tjadd">添加…</button> <button class="btn" data-act="tjunk">修改…</button>')}
     ${row('屏蔽广告', '拦截广告、弹窗广告和跟踪统计，隐藏广告位', sw('adblock'))}
     ${row('下载交给 DM', '在网页里点下载时交给 DM 多线程下载（DM 没开会自动打开）；关闭则由 DM-player 自己保存', sw('sendToDM'))}
     ${row('视频、音频保存位置', '<span class="dldir"></span>', '<button class="btn" data-act="dldir">更改…</button>')}
@@ -776,7 +776,7 @@ function renderSettings(el) {
   const showJunk = () => { $('.tjunk', el).textContent = (settings.titleJunk ? '' : '默认：') + TitleClean.words(settings.titleJunk).join('、'); };
   showJunk();
   $('[data-act=tjunk]', el).onclick = async () => {
-    const r = await choose('文件名去掉的字', '用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。用逗号隔开。',
+    const r = await choose('文件名过滤词', '用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。词和词之间用逗号隔开，例如：原创，在线',
       [{ id: 'reset', label: '恢复默认' }, { id: 'ok', label: '保存', primary: true }], [{ key: 'w', label: '', value: TitleClean.words(settings.titleJunk).join('，') }]);
     if (!r) return;
     const v = r.id === 'reset' ? '' : (r.values.w || '').trim();
@@ -784,6 +784,20 @@ function renderSettings(el) {
     TitleClean.setWords(v);
     showJunk();
     toast(r.id === 'reset' ? '已恢复默认' : '已保存');
+  };
+  // 添加一个过滤词：只输一个词，加到最后
+  $('[data-act=tjadd]', el).onclick = async () => {
+    const r = await ask('添加文件名过滤词', [{ key: 'w', label: '要去掉的字，用逗号隔开，例如 原创，在线', value: '' }], '添加');
+    if (!r || !(r.w || '').trim()) return;
+    // 一次可以加好几个：原创，在线（中文逗号、英文逗号、顿号都行）
+    const cur = TitleClean.words(settings.titleJunk);
+    const add = TitleClean.words(r.w).filter((w) => !cur.includes(w));
+    if (!add.length) { toast('已经有了：' + TitleClean.words(r.w).join('、')); return; }
+    const v = [...cur, ...add].join('，');
+    saveSettings({ titleJunk: v });
+    TitleClean.setWords(v);
+    showJunk();
+    toast('已添加：' + add.join('、'));
   };
   const showDir = async () => { $('.dldir', el).textContent = settings.downloadDir || await window.dmp.defaultDlDir(); };
   showDir();

@@ -27,7 +27,19 @@ public final class DmApp extends Application {
         super.onCreate();
         instance = this;
         com.dm.core.DmLog.init(new java.io.File(getFilesDir(), "log"));
-        com.dm.core.TitleClean.setWords(getSharedPreferences("browser", MODE_PRIVATE).getString("titleJunk", null)); // 文件名去掉的字
+        android.content.SharedPreferences bp = getSharedPreferences("browser", MODE_PRIVATE);
+        // 新加的默认过滤词：自己改过过滤词的也补进去（每个词只补一次，补过以后删掉也不会再加回来）
+        java.util.Set<String> added = new java.util.HashSet<>(bp.getStringSet("titleJunkAdded", new java.util.HashSet<String>()));
+        String junk = bp.getString("titleJunk", null);
+        boolean changed = false;
+        for (String w : new String[]{"黄果原创"}) {
+            if (added.contains(w)) continue;
+            added.add(w);
+            changed = true;
+            if (junk != null && !junk.isEmpty() && !com.dm.core.TitleClean.words(junk).contains(w)) junk = junk + "，" + w;
+        }
+        if (changed) { android.content.SharedPreferences.Editor e = bp.edit().putStringSet("titleJunkAdded", added); if (junk != null) e.putString("titleJunk", junk); e.apply(); }
+        com.dm.core.TitleClean.setWords(junk); // 文件名去掉的字
         com.dm.core.DmLog.w("===== DM 启动：安卓版 v" + BuildInfo.VERSION + " · Android " + android.os.Build.VERSION.RELEASE + " · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {

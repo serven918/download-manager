@@ -98,8 +98,7 @@ public final class PrefsActivity extends Activity {
         choice(c, "网页视频默认倍速", "每个网页打开时自动设置", "defaultSpeed", "1",
                 new String[]{"0.75", "1", "1.25", "1.5", "2"}, new String[]{"0.75 倍", "1 倍（正常）", "1.25 倍", "1.5 倍", "2 倍"});
         toggle(c, "自动检测网页视频", "底部“视频”按钮显示检测到的视频，可下载或播放", "sniff", true);
-        String junk = p.getString("titleJunk", "");
-        action(c, "文件名去掉的字", (junk.trim().isEmpty() ? "默认：" : "") + android.text.TextUtils.join("、", com.dm.core.TitleClean.words(junk)), this::editTitleJunk);
+        titleJunkRow(c);
 
         c = card("网页显示");
         choice(c, "文字大小", null, "textZoom", "100",
@@ -149,6 +148,9 @@ public final class PrefsActivity extends Activity {
 
         choice(c, "播放器列表排序", "也决定“上一个 / 下一个”和播放列表的顺序", "librarySort", "name",
                 new String[]{"name", "oldest", "newest"}, new String[]{"按文件名（第1集、第2集…，默认）", "最新下载的在最下面", "最新下载的在最上面"});
+
+        c = card("下载起名");
+        titleJunkRow(c); // 和浏览器设置里的是同一份
 
         c = card("手势");
         choice(c, "按住屏幕快进的速度", null, "holdSpeed", "2", new String[]{"1.5", "2", "2.5", "3"}, new String[]{"1.5 倍", "2 倍", "2.5 倍", "3 倍"});
@@ -387,23 +389,52 @@ public final class PrefsActivity extends Activity {
                 }).show();
     }
 
-    /** 网页标题当文件名时去掉的字（例如“短剧视频”“在线观看”），一行一个或用逗号隔开 */
+    /** 设置里的“文件名过滤词”一行（浏览器设置、播放器设置里都有，存在同一个地方） */
+    private void titleJunkRow(LinearLayout c) {
+        String junk = getSharedPreferences("browser", MODE_PRIVATE).getString("titleJunk", "");
+        action(c, "文件名过滤词", Tr.t("下载时用网页标题起名，去掉这些字，可以自己添加：") + (junk.trim().isEmpty() ? Tr.t("默认：") : "") + android.text.TextUtils.join("、", com.dm.core.TitleClean.words(junk)), this::editTitleJunk);
+    }
+
+    /** 网页标题当文件名时去掉的字（例如“短剧视频”“在线观看”），一行一个或用逗号隔开；上面有“添加一个词” */
     private void editTitleJunk() {
+        final SharedPreferences bp = getSharedPreferences("browser", MODE_PRIVATE); // 存在浏览器设置里（播放器设置里改的也是这一份）
         android.widget.EditText in = new android.widget.EditText(this);
         in.setMinLines(4);
         in.setGravity(Gravity.TOP);
-        String cur = p.getString("titleJunk", "");
-        in.setText(android.text.TextUtils.join("\n", com.dm.core.TitleClean.words(cur)));
+        String cur = bp.getString("titleJunk", "");
+        in.setText(android.text.TextUtils.join("，", com.dm.core.TitleClean.words(cur)));
         LinearLayout b = Ui.col(this);
         b.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
-        b.addView(Ui.text(this, "用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。一行写一个。", 13, Ui.MUTED, false));
+        b.addView(Ui.text(this, "用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。词和词之间用逗号隔开，例如：原创，在线", 13, Ui.MUTED, false));
+        // 添加一个词：输入后点“添加”，加到下面列表的最后
+        LinearLayout addRow = Ui.row(this);
+        addRow.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.EditText one = new android.widget.EditText(this);
+        one.setSingleLine();
+        one.setHint(Tr.t("要添加的词，用逗号隔开，例如 原创，在线"));
+        android.widget.Button addBtn = new android.widget.Button(this);
+        addBtn.setText(Tr.t("添加"));
+        addBtn.setOnClickListener(v -> {
+            // 一次可以加好几个：原创，在线（中文逗号、英文逗号、顿号都行）
+            if (one.getText().toString().trim().isEmpty()) return; // 空的会被当成“用默认的”，这里直接不管
+            List<String> have = new ArrayList<>(com.dm.core.TitleClean.words(in.getText().toString()));
+            List<String> added = new ArrayList<>();
+            for (String w : com.dm.core.TitleClean.words(one.getText().toString())) if (!have.contains(w)) { have.add(w); added.add(w); }
+            one.setText("");
+            if (added.isEmpty()) return;
+            in.setText(android.text.TextUtils.join("，", have));
+            Tr.toast(this, Tr.t("已添加，点“保存”生效：") + android.text.TextUtils.join("、", added), Toast.LENGTH_SHORT).show();
+        });
+        addRow.addView(one, Ui.lp(0, -2, 1));
+        addRow.addView(addBtn);
+        b.addView(addRow);
         b.addView(in);
-        new Tr.Builder(this).setTitle("文件名去掉的字").setView(b)
+        new Tr.Builder(this).setTitle("文件名过滤词").setView(b)
                 .setNegativeButton("取消", null)
-                .setNeutralButton("恢复默认", (d, w) -> { p.edit().remove("titleJunk").apply(); com.dm.core.TitleClean.setWords(null); render(); })
+                .setNeutralButton("恢复默认", (d, w) -> { bp.edit().remove("titleJunk").apply(); com.dm.core.TitleClean.setWords(null); render(); })
                 .setPositiveButton("保存", (d, w) -> {
                     String v = in.getText().toString().trim();
-                    p.edit().putString("titleJunk", v).apply();
+                    bp.edit().putString("titleJunk", v).apply();
                     com.dm.core.TitleClean.setWords(v);
                     render();
                 }).show();

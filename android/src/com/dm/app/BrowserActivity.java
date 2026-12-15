@@ -819,7 +819,7 @@ public final class BrowserActivity extends Activity {
         Bundle hb = new Bundle();
         for (Map.Entry<String, String> e : headersFor(url, referer).entrySet()) hb.putString(e.getKey(), e.getValue());
         Intent i = new Intent(this, AddActivity.class).putExtra(Intent.EXTRA_TEXT, url).putExtra("source", "browser").putExtra("headers", hb);
-        // 视频、音频用网页标题起名：小李第1集、小李第2集…，下载文件夹、已隐藏、下载列表里已经有的接着编号
+        // 视频、音频用网页标题起名：小李-第1集、小李-第2集…，下载文件夹、已隐藏、下载列表里已经有的接着编号
         String title = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
         String probe = filename != null ? filename : url.replaceAll("[?#].*$", "");
         if (!title.isEmpty() && PlayerActivity.isMedia(probe)) {

@@ -28,6 +28,15 @@ const SEARCH = {
   google: ['Google', 'https://www.google.com/search?q='],
 };
 const settings = { ...DEFAULTS, ...store.get('settings', {}) };
+// 新加的默认过滤词：自己改过过滤词的也补进去（每个词只补一次，补过以后删掉也不会再加回来）
+(() => {
+  const added = settings.titleJunkAdded || [];
+  const add = ['黄果原创'].filter((w) => !added.includes(w));
+  if (!add.length) return;
+  if (settings.titleJunk) for (const w of add) if (!settings.titleJunk.split(/[，,、\n]/).map((x) => x.trim()).includes(w)) settings.titleJunk += '，' + w;
+  settings.titleJunkAdded = [...added, ...add];
+  store.set('settings', settings);
+})();
 function saveSettings(patch) {
   Object.assign(settings, patch || {});
   store.set('settings', settings);

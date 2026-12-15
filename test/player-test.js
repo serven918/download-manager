@@ -377,7 +377,7 @@ app.whenReady().then(async () => {
     await shot('b-dd-downloads.png');
     await js(`closeDropdown()`);
 
-    // 15b. 全部交给 DM：一次交过去，文件名 DM第1集、DM第2集…
+    // 15b. 全部交给 DM：一次交过去，文件名 DM-第1集、DM-第2集…
     await js(`document.getElementById('btnSniff').click()`);
     await sleep(1500);
     const rowsExt = await js(`[...document.querySelectorAll('#dropdown .dd-media')].map(x => x.dataset.ext)`);
@@ -393,7 +393,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20 && toDM.length < dmBefore + 1; i++) await sleep(250);
     const batch = toDM.slice(dmBefore);
     const dmNames = batch.length === 1 && batch[0].items ? batch[0].items.map((x) => x.filename) : batch.map((x) => x.filename);
-    check(/全部交给 DM/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
+    check(/全部交给 DM/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM-第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
 
     // 16. 浮在网页上的“下载 APP”推广被隐藏
     const appad = await js(`document.querySelector('.page.active webview').executeJavaScript("getComputedStyle(document.getElementById('appad')).display")`);
@@ -1002,6 +1002,20 @@ app.whenReady().then(async () => {
       await js(`document.querySelector('#modal [data-choose=ok]').click()`);
       await sleep(600);
       check((await js(`window.dmp.bmSyncPairs()`)).length === 0 && await js(`document.querySelector('.page.active .bm-pairline').hidden`), '书签页“取消配对”：配对清空，那一行不再显示');
+    }
+    // 设置 → 文件名过滤词：“添加…”只输一个词就加上，起名时去掉它
+    {
+      await js(`openSpecial('dm://settings')`);
+      await sleep(800);
+      await js(`document.querySelector('.page.active [data-act=tjadd]').click()`);
+      await sleep(300);
+      await js(`(() => { const i = document.querySelector('#mBody input'); i.value = '测试网站原创，测试在线'; document.getElementById('mOk').click(); })()`);
+      await sleep(500);
+      const shown = await js(`document.querySelector('.page.active .tjunk').textContent`);
+      const cleaned = await js(`TitleClean.clean('西游记 第2集 测试网站原创 测试在线')`);
+      await shot('settings-tjunk.png');
+      check(/测试网站原创/.test(shown) && /测试在线/.test(shown) && /黄果原创/.test(shown) && cleaned === '西游记 第2集', `设置 → 文件名过滤词：“添加…”一次加两个词（测试网站原创，测试在线），起名时都去掉：${cleaned}`);
+      await js(`saveSettings({ titleJunk: '' }); TitleClean.setWords('')`);
     }
     // 设置 → 后台运行：关窗口缩到托盘、开机自动后台启动，两个开关能保存
     {
