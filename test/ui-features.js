@@ -258,16 +258,23 @@ app.whenReady().then(async () => {
   await sleep(800);
   const afterList = await js(`window.idw.list()`);
   check(afterList.length === before + 1 && afterList.some((t) => t.filename === 'silent-tiny.zip'), '在新建窗口点“开始下载”后任务加入列表');
-  // 4c2. 左边栏“静默下载”（和安卓 DM 一样）：打开后浏览器交来的视频、音频直接开始下载，不弹窗；关掉恢复弹窗
+  // 4c2. 左边栏“静默下载”（和安卓 DM 一样）：打开后浏览器交来的普通文件直接开始下载，不弹窗；单个视频、音频还是弹窗起名；关掉恢复弹窗
   await js(`document.getElementById('silentDl').click()`);
   await sleep(400);
   const sdOn = await js(`(async () => (await window.idw.getSettings()).silentDownload)()`);
   const before2 = (await js(`window.idw.list()`)).length;
-  await post({ urls: ['http://127.0.0.1:18998/files/song.mp3'], filename: 'silent-song.mp3', source: 'browser' });
+  await post({ urls: ['http://127.0.0.1:18998/files/tool-setup.zip'], filename: 'silent-tool.zip', source: 'browser' });
   await sleep(1500);
   const sdlg = await addState();
   const list2 = await js(`window.idw.list()`);
-  check(sdOn === true && !sdlg.open && list2.length === before2 + 1 && list2.some((t) => t.filename === 'silent-song.mp3'), '左边栏打开“静默下载”：浏览器交来的下载直接开始，不弹新建窗口');
+  check(sdOn === true && !sdlg.open && list2.length === before2 + 1 && list2.some((t) => t.filename === 'silent-tool.zip'), '左边栏打开“静默下载”：浏览器交来的普通文件直接开始，不弹新建窗口');
+  await post({ urls: ['http://127.0.0.1:18998/files/v.mp4'], filename: '静默测试剧.mp4', source: 'video', referrer: 'http://x/' });
+  await sleep(1500);
+  const sdlg2 = await addState();
+  const list3 = await js(`window.idw.list()`);
+  check(sdlg2.open && list3.length === list2.length && /静默测试剧-第1集/.test(sdlg2.name || ''), `开着“静默下载”，单个网页视频还是弹出新建窗口起名（名字“${sdlg2.name}”）`);
+  await ajs(`document.getElementById('addCancel').click()`); // 只看弹不弹窗，不加进列表（后面换语言的检查会把中文文件名当成没翻译）
+  await sleep(500);
   await js(`document.getElementById('silentDl').click()`);
   await sleep(400);
   check((await js(`(async () => (await window.idw.getSettings()).silentDownload)()`)) === false, '关掉“静默下载”：恢复弹窗确认');

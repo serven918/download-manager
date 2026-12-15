@@ -1,7 +1,7 @@
 {
   "name": "dm-download-manager",
   "productName": "DM",
-  "version": "1.29.4",
+  "version": "1.29.5",
   "description": "DM（Download Manager）多线程下载管理器",
   "main": "src/main.js",
   "author": "IDW",

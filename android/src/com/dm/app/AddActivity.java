@@ -174,7 +174,9 @@ public final class AddActivity extends Activity {
         source.setText("browser".equals(src) ? "来自 DM 浏览器" : "update".equals(src) ? "DM 新版本安装包，下载完成后点它安装" : "share".equals(src) ? "来自分享" : "clipboard".equals(src) ? "来自剪贴板" : "open".equals(src) ? "来自其他 App" : "");
         if (list.isEmpty()) urls.requestFocus();
         // 静默下载（下载页上的开关）：有链接就不显示窗口，直接下载；DM 自己的更新包照常显示
-        silent = m.flag("silentDownload") && !list.isEmpty() && !"update".equals(src);
+        // 浏览器里下载单个视频、音频：开着静默下载也显示窗口，让你确认名字（普通文件、一次好几个的照样直接下载）
+        boolean askName = intent.getBooleanExtra("askName", false) && list.size() == 1;
+        silent = m.flag("silentDownload") && !list.isEmpty() && !"update".equals(src) && !askName;
         if (silent) hideSelf(); else showSelf();
         onUrlsChanged();
         if (silent && parse().size() > 1) submit(true);

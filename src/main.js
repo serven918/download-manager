@@ -827,7 +827,10 @@ function startExtensionServer() {
           // 浏览器里的下载默认弹出新建任务窗口确认；左边栏打开“静默下载”（和安卓 DM 一样）就直接开始下载（silentBrowserAdd 只留给自动化测试）
           const MEDIA = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob|m3u8|mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b|jpe?g|png|gif|webp|bmp|svg|ico|tiff?|avif|heic)(\?|#|$)/i;
           const isMedia = /^image\//i.test(payload.mime || '') || payload.source === 'video' || payload.source === 'links' || kind === 'hls' || kind === 'dash' || MEDIA.test(filename || '') || urls.some((u) => { try { return MEDIA.test(new URL(u).pathname); } catch (_) { return false; } });
-          if (manager.settings.silentDownload || (manager.settings.silentBrowserAdd && payload.source === 'capture' && !isMedia)) {
+          // 单个视频、音频（网页视频）开着静默下载也弹出新建窗口，让你确认名字再下载（和安卓 DM 一样）；普通文件、一次好几个的照样直接下载
+          const AV = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob|m3u8|mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b)(\?|#|$)/i;
+          const askName = urls.length === 1 && (payload.source === 'video' || kind === 'hls' || kind === 'dash' || AV.test(filename || '') || AV.test(urls[0]));
+          if ((manager.settings.silentDownload && !askName) || (manager.settings.silentBrowserAdd && payload.source === 'capture' && !isMedia)) {
             let last;
             for (const url of urls) last = manager.add({ url, filename: filename || undefined, headers, size: urls.length === 1 ? d.fileSize : undefined, kind });
             log.w(`静默下载：直接开始 ${urls.length} 个（${payload.source}）`);

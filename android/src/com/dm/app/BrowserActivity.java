@@ -827,6 +827,8 @@ public final class BrowserActivity extends Activity {
             if (ext.isEmpty() || ext.matches("(?i)m3u8?")) ext = com.dm.core.SiteFix.mediaExt(url);
             filename = com.dm.core.NameSeq.single(com.dm.core.Util.sanitize(title), existingNames()) + "." + ext;
         }
+        // 视频、音频：开着静默下载也弹出新建窗口，让你确认名字再下载
+        if (PlayerActivity.isMedia(probe) || (filename != null && PlayerActivity.isMedia(filename))) i.putExtra("askName", true);
         if (filename != null) i.putExtra("filename", filename);
         startActivity(i);
     }

@@ -146,7 +146,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         silentRow.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 4));
         LinearLayout st = Ui.col(this);
         st.addView(Ui.text(this, "静默下载", 14, Ui.TEXT, true));
-        st.addView(Ui.text(this, "点下载链接后不弹出新建窗口，直接开始下载", 12, Ui.MUTED, false));
+        st.addView(Ui.text(this, "点下载链接后不弹出新建窗口，直接开始下载（单个视频还是会弹窗起名）", 12, Ui.MUTED, false));
         silentRow.addView(st, Ui.lp(0, -2, 1));
         silentSw = new android.widget.Switch(this);
         silentSw.setChecked(m.flag("silentDownload"));
@@ -155,7 +155,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             patch.put("silentDownload", on);
             m.updateSettings(patch);
             com.dm.core.DmLog.w("静默下载：" + (on ? "打开" : "关闭"));
-            Tr.toast(this, on ? "已打开静默下载：点下载链接会直接开始下载" : "已关闭静默下载：下载前会弹出新建窗口确认", android.widget.Toast.LENGTH_SHORT).show();
+            Tr.toast(this, on ? "已打开静默下载：点下载链接会直接开始下载（单个视频还是会弹窗起名）" : "已关闭静默下载：下载前会弹出新建窗口确认", android.widget.Toast.LENGTH_SHORT).show();
         });
         silentRow.addView(silentSw);
         silentRow.setOnClickListener(v -> silentSw.toggle());

@@ -676,5 +676,7 @@
  "打开后，在浏览器里点下载、网页视频交给 DM 时不再弹出新建任务窗口，直接开始下载": "When on, downloads from the browser and web videos sent to DM start right away without the new-task window",
  "已打开静默下载：浏览器里点下载会直接开始下载": "Silent download on: downloads from the browser start right away",
  "已关闭静默下载：下载前会弹出新建任务窗口确认": "Silent download off: the new-task window will ask first",
- "已开始下载": "Download started"
+ "已开始下载": "Download started",
+ "点下载链接后不弹出新建窗口，直接开始下载（单个视频还是会弹窗起名）": "Downloads start right away without the New task window (a single video still asks for a name)",
+ "已打开静默下载：浏览器里点下载会直接开始下载（单个视频还是会弹窗起名）": "Silent download on: browser downloads start right away (a single video still asks for a name)"
 }

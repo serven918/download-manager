@@ -228,10 +228,10 @@ async function redetectSniff(t, box) {
   drawSniff(box);
 }
 
-/** 全部交给 DM：一次交过去，DM 按列表从上到下依次下载，文件名“名字1、名字2、名字3…”（单个下载时就叫“名字”） */
+/** 全部交给 DM：一次交过去，DM 按列表从上到下依次下载，文件名“名字-第1集、名字-第2集…” */
 async function downloadAll(t, list) {
   const def = pageTitle(t) || '视频';
-  const r = await ask(`全部交给 DM（${list.length} 个）`, [{ key: 'name', label: '文件名：按列表从上到下依次是“名字1、名字2、名字3…”（已经有同名的就接着往后编号）', value: def }], '交给 DM');
+  const r = await ask(`全部交给 DM（${list.length} 个）`, [{ key: 'name', label: '文件名：按列表从上到下依次是“名字-第1集、名字-第2集、名字-第3集…”（已经有同名的就接着往后编）', value: def }], '交给 DM');
   if (!r) return;
   const base = (r.name || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
   const plan = NameSeq.plan(base, await usedNames()); // 已经有“小李5”就从第6集接着编
