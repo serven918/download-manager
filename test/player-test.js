@@ -377,7 +377,7 @@ app.whenReady().then(async () => {
     await shot('b-dd-downloads.png');
     await js(`closeDropdown()`);
 
-    // 15b. 全部交给 DM：一次交过去，文件名 DM1、DM2…
+    // 15b. 全部交给 DM：一次交过去，文件名 DM第1集、DM第2集…
     await js(`document.getElementById('btnSniff').click()`);
     await sleep(1500);
     const rowsExt = await js(`[...document.querySelectorAll('#dropdown .dd-media')].map(x => x.dataset.ext)`);
@@ -393,7 +393,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20 && toDM.length < dmBefore + 1; i++) await sleep(250);
     const batch = toDM.slice(dmBefore);
     const dmNames = batch.length === 1 && batch[0].items ? batch[0].items.map((x) => x.filename) : batch.map((x) => x.filename);
-    check(/全部交给 DM/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM${i + 1}.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
+    check(/全部交给 DM/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
 
     // 16. 浮在网页上的“下载 APP”推广被隐藏
     const appad = await js(`document.querySelector('.page.active webview').executeJavaScript("getComputedStyle(document.getElementById('appad')).display")`);
@@ -887,15 +887,15 @@ app.whenReady().then(async () => {
     await sleep(1200);
     const rnFiles = fs.readdirSync(rnDir).sort();
     const rnGroup = await js(`!![...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '西游记')`);
-    const rnPos = await js(`store.get('pos.' + ${JSON.stringify(dmUrl(path.join(rnDir, '西游记2.mp4')))}, 0)`);
+    const rnPos = await js(`store.get('pos.' + ${JSON.stringify(dmUrl(path.join(rnDir, '西游记-第2集.mp4')))}, 0)`);
     await shot('pl-rename-group.png');
-    check(JSON.stringify(rnFiles) === JSON.stringify(['西游记1.mp4', '西游记2.mp4']) && rnGroup, `整组改名：《西游记》1、2 → ${rnFiles.join('、')}，列表里的组也叫“西游记”了`);
+    check(JSON.stringify(rnFiles) === JSON.stringify(['西游记-第1集.mp4', '西游记-第2集.mp4']) && rnGroup, `整组改名：《西游记》1、2 → ${rnFiles.join('、')}，列表里的组也叫“西游记”了`);
     check(rnPos === 7, `改名后看到哪里跟着走（第 2 集还是从 ${rnPos} 秒接着看）`);
-    // 组名不变也整理：“小李 - 1、小李 - 2” 整组改名成“小李” → “小李1、小李2”
+    // 组名不变也整理：“小李 - 1、小李2” 整组改名成“小李” → “小李-第1集、小李-第2集”
     {
       const lDir = path.join(tmp, 'rename2');
       fs.mkdirSync(lDir, { recursive: true });
-      const ln = ['小李 - 1.mp4', '小李 - 2.mp4'];
+      const ln = ['小李 - 1.mp4', '小李2.mp4'];
       for (const n of ln) fs.copyFileSync(path.join(media, '第01集.mp4'), path.join(lDir, n));
       await js(`player.addItems(${JSON.stringify(ln.map((f) => ({ url: dmUrl(path.join(lDir, f)), name: f, path: path.join(lDir, f), size: 1000 })))}, false)`);
       await sleep(300);
@@ -904,7 +904,27 @@ app.whenReady().then(async () => {
       await js(`document.getElementById('mOk').click()`);
       await sleep(1200);
       const lf = fs.readdirSync(lDir).sort();
-      check(JSON.stringify(lf) === JSON.stringify(['小李1.mp4', '小李2.mp4']), `整组改名组名不变：小李 - 1、小李 - 2 → ${lf.join('、')}`);
+      check(JSON.stringify(lf) === JSON.stringify(['小李-第1集.mp4', '小李-第2集.mp4']), `整组改名组名不变：小李 - 1、小李2 → ${lf.join('、')}`);
+      // 新名字已经有同名的旧文件：问一下，同意后旧文件移到回收站再改名
+      const cDir = path.join(require('os').homedir(), '.dm-test-rename3'); // Linux 上 /tmp 没有回收站，放在用户目录里
+      fs.rmSync(cDir, { recursive: true, force: true });
+      fs.mkdirSync(cDir, { recursive: true });
+      const cn = ['阿强1.mp4', '阿强2.mp4', '阿强-第1集.mp4'];
+      for (const n of cn) fs.copyFileSync(path.join(media, '第01集.mp4'), path.join(cDir, n));
+      await js(`player.addItems(${JSON.stringify(cn.slice(0, 2).map((f) => ({ url: dmUrl(path.join(cDir, f)), name: f, path: path.join(cDir, f), size: 1000 })))}, false)`);
+      await sleep(300);
+      await js(`(() => { const g = [...document.querySelectorAll('#plItems .plg')].find((x) => x.querySelector('.m div').textContent === '阿强'); player.askRenameGroup('阿强', g.dataset.items.split(',').map(Number)); })()`);
+      await sleep(300);
+      await js(`document.getElementById('mOk').click()`);
+      await sleep(1200);
+      const askT = await js(`document.getElementById('mTitle').textContent`);
+      const hasBtn = await js(`!!document.querySelector('#modal [data-choose=replace]')`);
+      await shot('pl-rename-clash.png');
+      await js(`document.querySelector('#modal [data-choose=replace]').click()`);
+      await sleep(1500);
+      const cf = fs.readdirSync(cDir).sort();
+      check(/1 个新名字已经有同名的文件/.test(askT) && hasBtn && JSON.stringify(cf) === JSON.stringify(['阿强-第1集.mp4', '阿强-第2集.mp4']), `改名撞上同名的旧文件：先问“${askT}”，同意后旧文件移到回收站再改名 → ${cf.join('、')}`);
+      fs.rmSync(cDir, { recursive: true, force: true });
     }
 
     // 导出书签：存成 Chrome 格式的书签文件，清空后再导入回来，一个不少

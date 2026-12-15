@@ -1077,15 +1077,16 @@ const player = (() => {
   }
   // ================= 改名（和安卓 DM 播放器一样） =================
   /** 改一个视频的名字（同一个文件夹里；隐藏的只改记录）；看到哪里、最近播放跟着改。成功返回 null，失败返回原因 */
-  async function renameAt(i, newName) {
+  const CLASH = '已经有同名的文件';
+  async function renameAt(i, newName, replace = false) {
     const it = list[i];
     if (!it) return '找不到这个视频';
     const oldKey = pk(it), oldUrl = it.url;
     const playing = i === idx && !!it.path && !it.vid;
     const at = playing ? video.currentTime : 0;
     if (playing) { if (at > 5) store.set('pos.' + oldKey, Math.floor(at)); destroyEngines(); } // Windows 不让给正在打开的文件改名
-    const r = it.path || it.vid ? await window.dmp.renameMedia({ path: it.path, vid: it.vid, name: newName }) : { name: newName };
-    if (r.error) { if (playing) load(i); return r.error; }
+    const r = it.path || it.vid ? await window.dmp.renameMedia({ path: it.path, vid: it.vid, name: newName, replace }) : { name: newName };
+    if (r.error) { if (playing) load(i); return r.clash ? CLASH : r.error; }
     Object.assign(it, r);
     const newKey = pk(it);
     if (newKey !== oldKey) for (const k of ['pos.', 'dur.']) { const v = store.get(k + oldKey, 0); if (v) store.set(k + newKey, v); store.del(k + oldKey); }
@@ -1102,24 +1103,55 @@ const player = (() => {
     const [stem, ext] = splitExt(it.name);
     const r = await ask('改名', [{ key: 'name', label: ext ? `名字（扩展名 ${ext} 不变）` : '名字', value: stem }], '改名');
     if (!r || !(r.name || '').trim() || r.name.trim() === stem) return;
-    const err = await renameAt(i, r.name.trim() + ext);
+    let err = await renameAt(i, r.name.trim() + ext);
+    if (err === CLASH && await askReplace([r.name.trim() + ext], false) === 'replace') { err = await renameAt(i, r.name.trim() + ext, true); if (!err) dropShadowed([list[i]]); }
     toast(err || '已改名');
     if (view === 'list') saveList(); else await reloadView();
     renderList();
   }
-  /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记1、2…” */
+  /** 新名字已经有同名文件（多半是重复的旧文件）：问要不要把旧文件移到回收站再改名；返回 'replace' / 'skip' / 取消 */
+  async function askReplace(names, canSkip) {
+    const shown = names.slice(0, 12).join('\n') + (names.length > 12 ? '\n…' : '');
+    const btns = []; // “取消”按钮 choose 自己会加
+    if (canSkip) btns.push({ id: 'skip', label: '只改其他的' });
+    btns.push({ id: 'replace', label: '旧文件移到回收站并改名', primary: true });
+    const r = await choose(`${names.length} 个新名字已经有同名的文件`, `这些同名的文件多半是重复的旧文件。把它们移到回收站（还能找回来），再改名？\n\n${shown}`, btns);
+    return r && r.id;
+  }
+  /** 改名时顶掉的旧文件如果也在列表里，把那一项去掉（不然列表里会有两个同样的） */
+  function dropShadowed(renamed) {
+    const keep = new Set(renamed), paths = new Set(renamed.filter((x) => x && x.path).map((x) => x.path.toLowerCase()));
+    if (!paths.size) return;
+    for (let k = list.length - 1; k >= 0; k--) {
+      const x = list[k];
+      if (keep.has(x) || !x.path || !paths.has(x.path.toLowerCase())) continue;
+      if (k === idx) { destroyEngines(); idx = -1; showWelcome(); } else if (k < idx) idx--;
+      list.splice(k, 1);
+    }
+  }
+  /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记-第1集、西游记-第2集…” */
   async function askRenameGroup(key, items) {
-    const r = await ask(`整组改名（${items.length} 个）`, [{ key: 'name', label: '组名（集数紧跟在后面，例如 小李1、小李2）', value: key }], '改名');
+    const r = await ask(`整组改名（${items.length} 个）`, [{ key: 'name', label: '组名（后面自动接 -第1集、-第2集…）', value: key }], '改名');
     const nk = r && (r.name || '').trim();
-    if (!nk) return; // 组名不变也照样整理：“小李 - 1”→“小李1”
+    if (!nk) return; // 组名不变也照样整理：“小李 - 1”→“小李-第1集”
     let ok = 0;
-    const bad = [];
+    const bad = [], clash = [], done = [];
     for (const i of items) {
       const nn = renameInGroup(list[i].name, key, nk);
       if (!nn || nn === list[i].name) continue;
       const err = await renameAt(i, nn);
-      if (err) bad.push(`${list[i].name}：${err}`); else ok++;
+      if (err === CLASH) clash.push([i, nn]);
+      else if (err) bad.push(`${list[i].name}：${err}`); else { ok++; done.push(list[i]); }
     }
+    // 新名字已经有同名文件：问一下要不要把旧文件移到回收站再改名
+    if (clash.length) {
+      const c = await askReplace(clash.map((x) => x[1]), clash.length < ok + clash.length);
+      for (const [i, nn] of clash) {
+        const err = c === 'replace' ? await renameAt(i, nn, true) : CLASH;
+        if (err) bad.push(`${list[i].name}：${err}`); else { ok++; done.push(list[i]); }
+      }
+    }
+    dropShadowed(done);
     const open = new Set(store.get('plOpen', []));
     if (open.delete(key)) { open.add(nk); store.set('plOpen', [...open]); }
     if (curClosed.delete(key)) curClosed.add(nk);

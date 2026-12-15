@@ -1,36 +1,47 @@
 /**
  * 下载起名接着编号（和安卓版 com.dm.core.NameSeq 同样的规则）：
- * 名字填“小李”，先看已有的文件（全部 + 已隐藏）里有没有“小李”“小李5”“小李 - 5”这样的，
- * 有就从最大的号往后接（小李6 / 小李 - 6，写法跟着已有的走），没有就从 1 开始。单个下载也一律带编号（第一个是小李1）；
- * 标题本来就以集数结尾的（第3集）没重名就原样用。
+ * 名字填“小李”，下载成“小李第1集、小李第2集…”。先看已有的文件（全部 + 已隐藏）里有没有
+ * “小李5”“小李 - 5”“小李第5集”“小李-第5集”这样的，有就从最大的号往后接（小李第6集），没有就从第1集开始。
+ * 单个下载也一律带集数；标题本来就以集数结尾的（第3集）没重名就原样用，重名才接“ - 1”。
  * 电脑 DM（src/nameseq.js）用的是同一份。
  */
 (function (root) {
   const stem = (n) => String(n || '').replace(/\.[a-z0-9]{1,5}$/i, '').trim();
   const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function cnNum(t) {
+    const d = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+    let total = 0, cur = 0;
+    for (const ch of t) {
+      if (ch in d) cur = d[ch];
+      else if (ch === '十') { total += (cur || 1) * 10; cur = 0; } else if (ch === '百') { total += (cur || 1) * 100; cur = 0; }
+    }
+    return total + cur;
+  }
+  /** 已有文件里最大的号：max = 所有写法里最大的，plain = 只算“小李5 / 小李 - 5”这种 */
+  function scan(b, existing) {
+    const re = new RegExp('^' + escRe(b) + '(?:\\s*-?\\s*(\\d{1,6})|\\s*-?\\s*第\\s*(\\d{1,6}|[零一二两三四五六七八九十百]+)\\s*集)$', 'i');
+    let max = 0, plain = 0;
+    for (const n of existing || []) {
+      const m = re.exec(stem(n));
+      if (!m) continue;
+      const v = m[1] != null ? +m[1] : /\d/.test(m[2]) ? +m[2] : cnNum(m[2]);
+      max = Math.max(max, v);
+      if (m[1] != null) plain = Math.max(plain, v);
+    }
+    return { max, plain };
+  }
   function plan(base, existing) {
     const b = String(base).trim();
-    const re = new RegExp('^' + escRe(b) + '(\\s*-\\s*)?(\\d{1,6})$', 'i');
-    let max = 0, maxDash = -1, maxPlain = -1;
-    for (const n of existing || []) {
-      const s = stem(n);
-      const m = re.exec(s);
-      if (!m) continue;
-      const v = +m[2];
-      if (m[1] != null) maxDash = Math.max(maxDash, v); else maxPlain = Math.max(maxPlain, v);
-      max = Math.max(max, v);
-    }
-    const sep = maxDash >= 0 && maxDash >= maxPlain ? ' - ' : ''; // 写法跟着号最大的那种走
-    return { sep, start: max + 1, name: (bb, k) => String(bb).trim() + sep + (max + 1 + k) };
+    const start = scan(b, existing).max + 1;
+    return { start, name: (bb, k) => String(bb).trim() + '第' + (start + k) + '集' };
   }
-  /** 单个下载也一律带编号（第一个是小李1）；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
+  /** 单个下载也一律带集数（第一个是小李第1集）；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
   function single(base, existing) {
     const b = String(base).trim();
     if (/(\d|[集话話期回])\s*$/.test(b)) {
       const used = (existing || []).some((n) => stem(n).toLowerCase() === b.toLowerCase());
       if (!used) return b;
-      const p = plan(b, existing);
-      return p.sep || p.start > 1 ? p.name(b, 0) : b + ' - ' + p.start;
+      return b + ' - ' + (scan(b, existing).plain + 1);
     }
     return plan(b, existing).name(b, 0);
   }

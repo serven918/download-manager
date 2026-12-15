@@ -32,16 +32,17 @@ public class SeriesTest {
         System.out.println((ok3 ? "✓ " : "✗ ") + "中文集数也能排：" + g3.get(0).items);
         if (!ok3) fail++;
         // 整组改名：《西游记》1 → 西游记1（集数、扩展名不变）
-        boolean ok4 = "西游记1.ts".equals(Series.renameInGroup("《西游记》1.ts", "《西游记》", "西游记"))
-                && "西游记12.mp4".equals(Series.renameInGroup("《西游记》 - 12.mp4", "《西游记》", "西游记"))
-                && "小李1.mp4".equals(Series.renameInGroup("小李 - 1.mp4", "小李", "小李"))
-                && "小李第3集.mp4".equals(Series.renameInGroup("小李_第3集.mp4", "小李", "小李"))
+        boolean ok4 = "西游记-第1集.ts".equals(Series.renameInGroup("《西游记》1.ts", "《西游记》", "西游记"))
+                && "西游记-第12集.mp4".equals(Series.renameInGroup("《西游记》 - 12.mp4", "《西游记》", "西游记"))
+                && "小李-第1集.mp4".equals(Series.renameInGroup("小李 - 1.mp4", "小李", "小李"))
+                && "小李-第3集.mp4".equals(Series.renameInGroup("小李_第3集.mp4", "小李", "小李"))
                 && "小李.mp4".equals(Series.renameInGroup("小李.mp4", "小李", "小李"))
-                && "《小李》1.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "《小李》"))
-                && "李1.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "李"))
-                && "李-1.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "李-"))
+                && "《小李》-第1集.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "《小李》"))
+                && "李-第1集.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "李"))
+                && "李-第1集.mp4".equals(Series.renameInGroup("小李-1.mp4", "小李", "李-"))
+                && "小李-第4集.mp4".equals(Series.renameInGroup("小李第4集.mp4", "小李", "小李"))
                 && Series.renameInGroup("别的.mp4", "《西游记》", "西游记") == null;
-        System.out.println((ok4 ? "✓ " : "✗ ") + "整组改名：《西游记》1.ts → 西游记1.ts，别的不动");
+        System.out.println((ok4 ? "✓ " : "✗ ") + "整组改名：《西游记》1.ts → 西游记-第1集.ts，别的不动");
         if (!ok4) fail++;
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);

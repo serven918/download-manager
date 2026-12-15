@@ -732,7 +732,7 @@ ipcMain.handle('export-bookmarks', async (_e, html, defName) => {
   log.w('导出书签：', r.filePath);
   return r.filePath;
 });
-ipcMain.handle('rename-media', (_e, { path: p, vid, name }) => {
+ipcMain.handle('rename-media', async (_e, { path: p, vid, name, replace }) => {
   const n = String(name || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_');
   if (!n) return { error: '名字不能为空' };
   try {
@@ -743,7 +743,12 @@ ipcMain.handle('rename-media', (_e, { path: p, vid, name }) => {
       return { name: n, origUrl: toDmUrl(orig) };
     }
     const to = path.join(path.dirname(p), n);
-    if (to.toLowerCase() !== p.toLowerCase() && fs.existsSync(to)) return { error: '已经有同名的文件' };
+    if (to.toLowerCase() !== p.toLowerCase() && fs.existsSync(to)) {
+      if (!replace) return { error: '已经有同名的文件', clash: true };
+      // 用户同意了：同名的旧文件移到回收站（还能找回来），再改名
+      await shell.trashItem(to);
+      log.w('改名前把同名的旧文件移到回收站：', to);
+    }
     fs.renameSync(p, to);
     log.w('改名：', path.basename(p), '→', n);
     return { ...mediaInfo(to) };

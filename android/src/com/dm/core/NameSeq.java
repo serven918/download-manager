@@ -1,58 +1,53 @@
 package com.dm.core;
 
 import java.util.Collection;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * 下载起名接着编号（和电脑 DM-player 的 player/renderer/nameseq.js 同样的规则）：
- * 名字填“小李”，先看已有的文件（全部 + 已隐藏）里有没有“小李”“小李5”“小李 - 5”这样的，
- * 有就从最大的号往后接（小李6 / 小李 - 6，写法跟着已有的走），没有就从 1 开始。
+ * 名字填“小李”，下载成“小李第1集、小李第2集…”。先看已有的文件（全部 + 已隐藏）里有没有
+ * “小李5”“小李 - 5”“小李第5集”“小李-第5集”这样的，有就从最大的号往后接（小李第6集），没有就从第1集开始。
  */
 public final class NameSeq {
     private NameSeq() { }
 
-    /** 起名用的写法和第一个号 */
+    /** 起名用的第一个号 */
     public static final class Plan {
-        public final String sep; // "" → 小李6；" - " → 小李 - 6
         public final int start;
-        Plan(String sep, int start) { this.sep = sep; this.start = start; }
-        public String name(String base, int k) { return base + sep + (start + k); }
+        Plan(int start) { this.start = start; }
+        public String name(String base, int k) { return base.trim() + "第" + (start + k) + "集"; }
     }
 
     private static String stem(String name) { return name == null ? "" : name.replaceAll("(?i)\\.[a-z0-9]{1,5}$", "").trim(); }
 
-    public static Plan plan(String base, Collection<String> existing) {
-        String b = base.trim();
-        Pattern p = Pattern.compile("^" + Pattern.quote(b) + "(\\s*-\\s*)?(\\d{1,6})$", Pattern.CASE_INSENSITIVE);
-        int max = 0;
-        String sep = "";
-        int maxDash = -1, maxPlain = -1;
+    /** 已有文件里最大的号：[0] 所有写法里最大的，[1] 只算“小李5 / 小李 - 5”这种 */
+    private static int[] scan(String b, Collection<String> existing) {
+        Pattern p = Pattern.compile("^" + Pattern.quote(b) + "(?:\\s*-?\\s*(\\d{1,6})|\\s*-?\\s*第\\s*(\\d{1,6}|[零一二两三四五六七八九十百]+)\\s*集)$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        int max = 0, plain = 0;
         for (String n : existing) {
-            String s = stem(n);
-            if (s.equalsIgnoreCase(b)) { max = Math.max(max, 0); continue; }
-            Matcher m = p.matcher(s);
+            Matcher m = p.matcher(stem(n));
             if (!m.matches()) continue;
             int v;
-            try { v = Integer.parseInt(m.group(2)); } catch (NumberFormatException e) { continue; }
-            if (m.group(1) != null) maxDash = Math.max(maxDash, v); else maxPlain = Math.max(maxPlain, v);
+            try { v = m.group(1) != null ? Integer.parseInt(m.group(1)) : m.group(2).matches("\\d+") ? Integer.parseInt(m.group(2)) : Series.cnNum(m.group(2)); } catch (NumberFormatException e) { continue; }
             max = Math.max(max, v);
+            if (m.group(1) != null) plain = Math.max(plain, v);
         }
-        // 写法跟着号最大的那种走
-        if (maxDash >= 0 && maxDash >= maxPlain) sep = " - ";
-        return new Plan(sep, max + 1);
+        return new int[]{max, plain};
     }
 
-    /** 单个下载也一律带编号：第一个就是“小李1”，已经有的接着往后编；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
+    public static Plan plan(String base, Collection<String> existing) {
+        return new Plan(scan(base.trim(), existing)[0] + 1);
+    }
+
+    /** 单个下载也一律带集数：第一个就是“小李第1集”，已经有的接着往后编；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
     public static String single(String base, Collection<String> existing) {
         String b = base.trim();
         if (b.matches("(?s).*(\\d|[集话話期回])\\s*$")) {
             boolean used = false;
             for (String n : existing) if (stem(n).equalsIgnoreCase(b)) { used = true; break; }
             if (!used) return b;
-            Plan p = plan(b, existing);
-            return !p.sep.isEmpty() || p.start > 1 ? p.name(b, 0) : b + " - " + p.start;
+            return b + " - " + (scan(b, existing)[1] + 1);
         }
         return plan(b, existing).name(b, 0);
     }

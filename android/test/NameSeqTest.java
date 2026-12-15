@@ -7,13 +7,17 @@ public class NameSeqTest {
     static void eq(String got, String want, String msg) { boolean ok = got.equals(want); System.out.println((ok ? "✓ " : "✗ ") + msg + "：" + got + (ok ? "" : "（应该是 " + want + "）")); if (!ok) fail++; }
     public static void main(String[] a) {
         List<String> none = new ArrayList<>();
-        eq(NameSeq.plan("小李", none).name("小李", 0), "小李1", "一个都没有：从 1 开始");
-        eq(NameSeq.plan("小李", Arrays.asList("小李1.mp4", "小李5.ts", "小李3.mp4", "别的.mp4")).name("小李", 0), "小李6", "已有小李5：接着从 6");
-        eq(NameSeq.plan("小李", Arrays.asList("小李 - 5.mp4", "小李 - 2.mp4")).name("小李", 1), "小李 - 7", "已有“小李 - 5”：写法跟着走，第二个是 7");
-        eq(NameSeq.plan("小李", Arrays.asList("小李子1.mp4", "老小李9.mp4")).name("小李", 0), "小李1", "名字只是像（小李子、老小李）不算");
-        eq(NameSeq.single("小李", none), "小李1", "单个下载也带编号：第一个是小李1");
-        eq(NameSeq.single("小李", Arrays.asList("小李.mp4")), "小李1", "单个下载、已经有“小李”：变成小李1");
-        eq(NameSeq.single("小李", Arrays.asList("小李.mp4", "小李 - 5.ts")), "小李 - 6", "单个下载、已经有“小李 - 5”：变成小李 - 6");
+        eq(NameSeq.plan("小李", none).name("小李", 0), "小李第1集", "一个都没有：从第1集开始");
+        eq(NameSeq.plan("小李", Arrays.asList("小李1.mp4", "小李5.ts", "小李3.mp4", "别的.mp4")).name("小李", 0), "小李第6集", "已有小李5：接着从第6集");
+        eq(NameSeq.plan("小李", Arrays.asList("小李 - 5.mp4", "小李 - 2.mp4")).name("小李", 1), "小李第7集", "已有“小李 - 5”：第二个是第7集");
+        eq(NameSeq.plan("小李", Arrays.asList("小李第8集.mp4", "小李 第 九 集.ts")).name("小李", 0), "小李第10集", "已有“小李第8集”“小李 第 九 集”：接着从第10集");
+        eq(NameSeq.plan("小李", Arrays.asList("小李子1.mp4", "老小李9.mp4")).name("小李", 0), "小李第1集", "名字只是像（小李子、老小李）不算");
+        eq(NameSeq.single("小李", none), "小李第1集", "单个下载也带集数：第一个是小李第1集");
+        eq(NameSeq.single("小李", Arrays.asList("小李.mp4")), "小李第1集", "单个下载、已经有“小李”：变成小李第1集");
+        eq(NameSeq.single("小李", Arrays.asList("小李.mp4", "小李 - 5.ts")), "小李第6集", "单个下载、已经有“小李 - 5”：变成小李第6集");
+        eq(NameSeq.single("小李", Arrays.asList("小李第2集.mp4")), "小李第3集", "单个下载、已经有“小李第2集”：变成小李第3集");
+        eq(NameSeq.single("小李", Arrays.asList("小李-第7集.mp4")), "小李第8集", "已经有整组改名后的“小李-第7集”：接着变成小李第8集");
+        eq(NameSeq.single("小李", Arrays.asList("小李第5集.mp4", "小李第五集.ts")), "小李第6集", "已经有“小李第5集”“小李第五集”（中文数字也认）：变成小李第6集");
         eq(NameSeq.single("示例剧集 第3集", none), "示例剧集 第3集", "标题本来就带集数（第3集）：不再加 1");
         eq(NameSeq.single("示例剧集 第3集", Arrays.asList("示例剧集 第3集.mp4")), "示例剧集 第3集 - 1", "带集数的重名了：接“ - 1”");
         eq(NameSeq.single("示例剧集 第3集", Arrays.asList("示例剧集 第3集.mp4", "示例剧集 第3集 - 1.mp4")), "示例剧集 第3集 - 2", "再重名：接“ - 2”");

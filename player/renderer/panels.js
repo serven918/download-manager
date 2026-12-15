@@ -135,7 +135,7 @@ async function usedNames() {
   try { names = await window.dmp.existingNames(settings.downloadDir || await window.dmp.defaultDlDir()); } catch (_) { /* 读不到就只看播放列表 */ }
   return [...names, ...store.get('playlist', []).map((x) => x.name), ...reservedNames];
 }
-/** 视频起名：网页标题（去掉“短剧视频 在线观看”这类字）+ 编号，小李1、小李2…；已经有“小李5”就从 6 接着编（nameseq.js，和安卓一样） */
+/** 视频起名：网页标题（去掉“短剧视频 在线观看”这类字）+ 集数，小李第1集、小李第2集…；已经有“小李5”就从第6集接着编（nameseq.js，和安卓一样） */
 async function saveName(t, s, m) {
   const name = NameSeq.single(pageTitle(t), await usedNames()) + '.' + (m.hls ? 'mp4' : m.ext);
   reservedNames.add(name);
@@ -234,7 +234,7 @@ async function downloadAll(t, list) {
   const r = await ask(`全部交给 DM（${list.length} 个）`, [{ key: 'name', label: '文件名：按列表从上到下依次是“名字1、名字2、名字3…”（已经有同名的就接着往后编号）', value: def }], '交给 DM');
   if (!r) return;
   const base = (r.name || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
-  const plan = NameSeq.plan(base, await usedNames()); // 已经有“小李5”就从 6 接着编，写法跟着已有的走
+  const plan = NameSeq.plan(base, await usedNames()); // 已经有“小李5”就从第6集接着编
   const items = list.map((s, i) => { const m = mediaInfo(s); return { url: s.url, filename: `${plan.name(base, i)}.${m.hls ? 'mp4' : m.ext}`, kind: m.hls ? 'hls' : 'file' }; });
   for (const x of items) reservedNames.add(x.filename);
   toast('正在交给 DM…');

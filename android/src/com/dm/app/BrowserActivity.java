@@ -243,6 +243,11 @@ public final class BrowserActivity extends Activity {
         bottom.addView(nav);
         bottom.addView(Ui.sectionBar(this, 1)); // 下载 / 浏览器 / 播放器
         page.addView(bottom);
+        if (Ui.soft) {
+            // 系统导航栏（三条竖杠那一排）也用底部栏同样的颜色：有的手机上导航栏后面没有画到页面，会露出白色
+            getWindow().setNavigationBarColor(0xFFD3DFDC);
+            getWindow().getDecorView().setBackgroundColor(0xFFD3DFDC);
+        }
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
         buildSwitcher(root);
@@ -814,7 +819,7 @@ public final class BrowserActivity extends Activity {
         Bundle hb = new Bundle();
         for (Map.Entry<String, String> e : headersFor(url, referer).entrySet()) hb.putString(e.getKey(), e.getValue());
         Intent i = new Intent(this, AddActivity.class).putExtra(Intent.EXTRA_TEXT, url).putExtra("source", "browser").putExtra("headers", hb);
-        // 视频、音频用网页标题起名：小李1、小李2…，下载文件夹、已隐藏、下载列表里已经有的接着编号
+        // 视频、音频用网页标题起名：小李第1集、小李第2集…，下载文件夹、已隐藏、下载列表里已经有的接着编号
         String title = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
         String probe = filename != null ? filename : url.replaceAll("[?#].*$", "");
         if (!title.isEmpty() && PlayerActivity.isMedia(probe)) {
@@ -999,7 +1004,7 @@ public final class BrowserActivity extends Activity {
         final java.util.List<String> have = existingNames();
         Runnable upd = () -> {
             String n = com.dm.core.Util.sanitize(et.getText().toString().trim()); if (n.isEmpty()) n = def;
-            com.dm.core.NameSeq.Plan pl = com.dm.core.NameSeq.plan(n, have); // 已经有“小李5”就从 6 接着编
+            com.dm.core.NameSeq.Plan pl = com.dm.core.NameSeq.plan(n, have); // 已经有“小李5”就从第6集接着编
             hint.setText("按列表从上到下依次下载 " + list.size() + " 个，文件名：" + pl.name(n, 0) + "、" + pl.name(n, 1) + "、" + pl.name(n, 2) + "…");
         };
         upd.run();

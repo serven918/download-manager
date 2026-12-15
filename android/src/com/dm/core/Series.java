@@ -53,8 +53,8 @@ public final class Series {
     }
 
     /**
-     * 整组改名：“《西游记》1.ts”这一组从“《西游记》”改成“西游记” → “西游记1.ts”（集数、扩展名不变）。
-     * 组名和集数之间的“ - ”“-”“_”空格去掉，紧跟在一起：“小李 - 1.mp4” → “小李1.mp4”（组名不变也照样整理）。
+     * 整组改名：“《西游记》1.ts”这一组从“《西游记》”改成“西游记” → “西游记-第1集.ts”（集数、扩展名不变）。
+     * 组名和集数之间的“ - ”“-”“_”空格去掉，集数统一写成“-第N集”：“小李 - 1.mp4”“小李第1集.mp4” → “小李-第1集.mp4”（组名不变也照样整理）。
      * 文件名开头不是旧组名的（大小写不同也算是），原样返回 null。
      */
     public static String renameInGroup(String fileName, String oldKey, String newKey) {
@@ -62,7 +62,13 @@ public final class Series {
         if (!fileName.toLowerCase(Locale.ROOT).startsWith(oldKey.toLowerCase(Locale.ROOT))) return null;
         String rest = fileName.substring(oldKey.length());
         rest = rest.replaceFirst("^[\\s\\-_—–·~]+(?=[0-9０-９第零一二两三四五六七八九十百])", "");
-        return Util.sanitize(newKey.trim()) + rest;
+        // 光是数字的集数写成“第N集”：小李1 → 小李第1集（本来就是“第3集”这样的不动）
+        java.util.regex.Matcher d = Pattern.compile("^(\\d{1,6})(?![\\d集话話期回])").matcher(rest);
+        if (d.find()) rest = "第" + Integer.parseInt(d.group(1)) + "集" + rest.substring(d.end());
+        String nk = Util.sanitize(newKey.trim());
+        // 组名和集数之间用“-”连起来：小李-第1集（组名自己已经以“-”“_”结尾的就不再加）
+        if (rest.startsWith("第") && !nk.matches("(?s).*[\\-_—–·~]$")) rest = "-" + rest;
+        return nk + rest;
     }
 
     public static final class Group {

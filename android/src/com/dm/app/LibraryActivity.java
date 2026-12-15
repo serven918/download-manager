@@ -380,30 +380,66 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         String ext = Util.extOf(full);
         String stem = ext.isEmpty() ? full : full.substring(0, full.length() - ext.length() - 1);
         nameDialog("改名", stem, ext.isEmpty() ? "" : "." + ext, (n) -> {
-            String r = renameItem(it, n + (ext.isEmpty() ? "" : "." + ext));
-            if (r != null) Tr.toast(this, r, Toast.LENGTH_LONG).show(); else Tr.toast(this, "已改名", Toast.LENGTH_SHORT).show();
-            reload();
+            String nn = n + (ext.isEmpty() ? "" : "." + ext);
+            Runnable go = () -> {
+                String r = renameItem(it, nn, true);
+                if (r != null) Tr.toast(this, r, Toast.LENGTH_LONG).show(); else Tr.toast(this, "已改名", Toast.LENGTH_SHORT).show();
+                reload();
+            };
+            if (clash(it, nn)) askReplace(java.util.Collections.singletonList(nn), false, go, null); else go.run();
         });
     }
 
-    /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记1、2…” */
+    /** 整组改名：“《西游记》”改成“西游记”，组里的“《西游记》1、2…”都变成“西游记-第1集、西游记-第2集…” */
     private void askRenameGroup(String key, List<Item> members) {
-        // 组名不变也照样整理：“小李 - 1”→“小李1”
+        // 组名不变也照样整理：“小李 - 1”→“小李-第1集”
         nameDialog("整组改名（" + members.size() + " 个）", key, "", true, (n) -> {
-            int ok = 0;
-            List<String> bad = new ArrayList<>();
+            List<Item> todo = new ArrayList<>();
+            List<String> names = new ArrayList<>(), clashes = new ArrayList<>();
             for (Item it : members) {
                 String nn = com.dm.core.Series.renameInGroup(it.file.getName(), key, n);
                 if (nn == null || nn.equals(it.file.getName())) continue;
-                String r = renameItem(it, nn);
-                if (r == null) ok++; else bad.add(it.file.getName() + "：" + r);
+                todo.add(it);
+                names.add(nn);
+                if (clash(it, nn)) clashes.add(nn);
             }
-            if (openGroups.remove(key)) { openGroups.add(n); pos.edit().putStringSet("openGroups", new java.util.HashSet<>(openGroups)).apply(); }
-            com.dm.core.DmLog.w("整组改名：" + key + " → " + n + "，改了 " + ok + " 个" + (bad.isEmpty() ? "" : "，没改：" + bad));
-            if (bad.isEmpty()) Tr.toast(this, "已改名 " + ok + " 个", Toast.LENGTH_SHORT).show();
-            else new Tr.Builder(this).setTitle("有 " + bad.size() + " 个没改").setMessage(android.text.TextUtils.join("\n", bad)).setPositiveButton("知道了", null).show();
-            reload();
+            java.util.function.Consumer<Boolean> go = (replace) -> {
+                int ok = 0;
+                List<String> bad = new ArrayList<>();
+                for (int k = 0; k < todo.size(); k++) {
+                    String r = renameItem(todo.get(k), names.get(k), replace);
+                    if (r == null) ok++; else bad.add(todo.get(k).file.getName() + "：" + r);
+                }
+                if (openGroups.remove(key)) { openGroups.add(n); pos.edit().putStringSet("openGroups", new java.util.HashSet<>(openGroups)).apply(); }
+                com.dm.core.DmLog.w("整组改名：" + key + " → " + n + "，改了 " + ok + " 个" + (replace ? "（同名的旧文件删掉了）" : "") + (bad.isEmpty() ? "" : "，没改：" + bad));
+                if (bad.isEmpty()) Tr.toast(this, "已改名 " + ok + " 个", Toast.LENGTH_SHORT).show();
+                else new Tr.Builder(this).setTitle("有 " + bad.size() + " 个没改").setMessage(android.text.TextUtils.join("\n", bad)).setPositiveButton("知道了", null).show();
+                reload();
+            };
+            if (clashes.isEmpty()) go.accept(false);
+            else askReplace(clashes, clashes.size() < todo.size(), () -> go.accept(true), () -> go.accept(false));
         });
+    }
+
+    /** 新名字已经有别的文件占着（大小写不同的算同一个文件，不算） */
+    private boolean clash(Item it, String newName) {
+        if (newName.equalsIgnoreCase(it.file.getName())) return false;
+        return new File(it.file.getParentFile(), newName).exists();
+    }
+
+    /**
+     * 新名字已经有同名文件（多半是以前直接卸载 DM 时没删掉、重新安装后又显示出来的重复旧文件）：
+     * 问一下要不要删掉旧文件再改名。skipOthers 不为空时多一个“只改其他的”。
+     */
+    private void askReplace(List<String> names, boolean canSkip, Runnable replace, Runnable skipOthers) {
+        int show = Math.min(names.size(), 12);
+        String list = android.text.TextUtils.join("\n", names.subList(0, show)) + (names.size() > show ? "\n…" : "");
+        android.app.AlertDialog.Builder b = new Tr.Builder(this).setTitle(names.size() + Tr.t(" 个新名字已经有同名的文件"))
+                .setMessage(Tr.t("这些同名的文件多半是以前直接卸载 DM 时没删掉、重新安装后又显示出来的旧文件。删掉这些旧文件，再改名？删掉后不能恢复。") + "\n\n" + list)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删掉旧文件并改名", (d, w) -> replace.run());
+        if (canSkip && skipOthers != null) b.setNeutralButton("只改其他的", (d, w) -> skipOthers.run());
+        b.show();
     }
 
     /** 改名输入框：后面显示不能改的扩展名 */
@@ -438,10 +474,16 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
      * 改一个文件的名字（同一个文件夹里）：DM 下载的连下载列表一起改；看到哪里、已隐藏的原来位置都跟着改。
      * 成功返回 null，失败返回原因。
      */
-    private String renameItem(Item it, String newName) {
+    private String renameItem(Item it, String newName, boolean replace) {
         File src = it.file, dst = new File(src.getParentFile(), newName);
         if (dst.getName().equals(src.getName())) return null;
-        if (dst.exists()) return "已经有同名的文件";
+        if (clash(it, newName)) {
+            if (!replace) return "已经有同名的文件";
+            // 用户同意了：先删掉同名的旧文件（看到哪里、已隐藏的记录一起清掉）
+            if (!dst.delete()) return "同名的旧文件删不掉（DM 没有权限删除它）";
+            forget(dst);
+            com.dm.core.DmLog.w("改名前删掉同名的旧文件：" + dst.getAbsolutePath());
+        }
         try {
             if (it.task != null) DmApp.get().manager().rename(it.task.id, newName);
             else if (!src.renameTo(dst)) return "改名失败（可能是其他应用的视频，DM 没有权限）";
@@ -466,6 +508,16 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         }
         com.dm.core.DmLog.w("改名：" + src.getName() + " → " + newName);
         return null;
+    }
+
+    /** 删掉的文件：看到哪里、已隐藏的记录都清掉 */
+    private void forget(File f) {
+        String p = f.getAbsolutePath();
+        Set<String> hidden = new HashSet<>(pos.getStringSet("hidden", new HashSet<String>()));
+        SharedPreferences.Editor pe = pos.edit().remove("pos:" + p).remove("dur:" + p);
+        if (hidden.remove(p)) pe.putStringSet("hidden", hidden);
+        pe.apply();
+        if (f.getParentFile() != null && f.getParentFile().equals(hiddenDir())) getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(f.getName()).apply();
     }
 
     /** 按名字归组：“末世1、末世2、末世3”收成一行“末世”，点开才显示每一集（播放器设置里可以关掉） */
