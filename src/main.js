@@ -833,8 +833,7 @@ function startExtensionServer() {
           if ((manager.settings.silentDownload && !askName) || (manager.settings.silentBrowserAdd && payload.source === 'capture' && !isMedia)) {
             let last;
             for (const url of urls) last = manager.add({ url, filename: filename || undefined, headers, size: urls.length === 1 ? d.fileSize : undefined, kind });
-            log.w(`静默下载：直接开始 ${urls.length} 个（${payload.source}）`);
-            notify('已开始下载', urls.length === 1 ? last.filename : `${urls.length} 个文件`);
+            log.w(`静默下载：直接开始 ${urls.length} 个（${payload.source}）${last ? '：' + last.filename : ''}`); // 静默：开始、完成都不弹通知
           } else {
             promptAdd(payload);
           }
@@ -869,6 +868,7 @@ function notify(title, body, onClick) {
     // 自动化测试环境没有通知服务：打印出来，并把点击动作留给测试调用
     console.log('[通知]', title, '-', body);
     global.__idwLastNotifyClick = onClick || showWindow;
+    (global.__idwNotes = global.__idwNotes || []).push(title + '|' + body);
     return;
   }
   if (!Notification.isSupported()) return;
@@ -1154,7 +1154,8 @@ app.whenReady().then(() => {
   manager.on('completed', (t) => {
     if (onUpdateDownloaded(t)) return;
     sendToPlayerList(t);
-    if (manager.settings.notifyOnComplete) notify('下载完成', `${t.filename}\n点击这里打开文件或文件夹`, () => askOpenCompleted({ dir: t.dir, filename: t.filename }));
+    // 静默下载开着：下载完成也不弹通知（和安卓 DM 一样）
+    if (manager.settings.notifyOnComplete && !manager.settings.silentDownload) notify('下载完成', `${t.filename}\n点击这里打开文件或文件夹`, () => askOpenCompleted({ dir: t.dir, filename: t.filename }));
   });
   manager.on('schedule', (what) => notify('定时任务', what === 'start' ? '已开始全部下载' : '已暂停全部下载'));
 

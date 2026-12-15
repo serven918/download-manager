@@ -21,6 +21,8 @@ public final class NameSeq {
             String t = base.trim();
             return t + (t.matches("(?s).*[\\-_—–·~]$") ? "" : "-") + "第" + (start + k) + "集";
         }
+        /** 选了“无”（不要“第N集”）的批量下载：小李1、小李2…（好几个不能同名，只接数字） */
+        public String plain(String base, int k) { return base.trim() + (start + k); }
     }
 
     private static String stem(String name) { return name == null ? "" : name.replaceAll("(?i)\\.[a-z0-9]{1,5}$", "").trim(); }

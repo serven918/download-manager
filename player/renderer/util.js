@@ -85,13 +85,17 @@ function ask(title, fields, okText = '确定') {
     for (const f of fields) {
       const l = document.createElement('label');
       l.textContent = f.label || '';
-      const i = document.createElement('input');
-      i.value = f.value || '';
-      i.placeholder = f.placeholder || '';
+      // f.options：下拉菜单 [{ value, label }]
+      const i = document.createElement(f.options ? 'select' : 'input');
+      if (f.options) for (const o of f.options) { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label; i.appendChild(op); }
+      i.value = f.value || (f.options ? f.options[0].value : '');
+      if (!f.options) i.placeholder = f.placeholder || '';
       i.dataset.key = f.key;
+      if (f.onChange) i.addEventListener(f.options ? 'change' : 'input', () => f.onChange(body));
       l.appendChild(i);
       body.appendChild(l);
     }
+    for (const f of fields) if (f.onChange) f.onChange(body);
     $('#mOk').textContent = okText;
     $('#modal').hidden = false;
     const first = body.querySelector('input');
@@ -102,7 +106,7 @@ function ask(title, fields, okText = '确定') {
       body.onkeydown = null;
       if (!ok) return resolve(null);
       const r = {};
-      for (const i of body.querySelectorAll('input')) r[i.dataset.key] = i.value.trim();
+      for (const i of body.querySelectorAll('input, select')) r[i.dataset.key] = i.value.trim();
       resolve(r);
     };
     $('#mOk').onclick = () => done(true);

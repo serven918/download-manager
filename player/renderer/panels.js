@@ -228,18 +228,38 @@ async function redetectSniff(t, box) {
   drawSniff(box);
 }
 
-/** 全部交给 DM：一次交过去，DM 按列表从上到下依次下载，文件名“名字-第1集、名字-第2集…” */
+/** 全部交给 DM：一次交过去，DM 按列表从上到下依次下载，文件名“名字-第1集、名字-第2集…”，选“无”就是“名字1、名字2…” */
 async function downloadAll(t, list) {
   const def = pageTitle(t) || '视频';
-  const r = await ask(`全部交给 DM（${list.length} 个）`, [{ key: 'name', label: '文件名：按列表从上到下依次是“名字-第1集、名字-第2集、名字-第3集…”（已经有同名的就接着往后编）', value: def }], '交给 DM');
+  const used = await usedNames();
+  const clean = (v) => (v || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
+  // 下面的提示跟着名字和“第N集 / 无”变
+  const preview = (body) => {
+    const n = clean(body.querySelector('[data-key=name]').value), none = body.querySelector('[data-key=ep]').value === 'none';
+    const p = NameSeq.plan(n, used), f = none ? p.plain : p.name;
+    let h = body.querySelector('.ep-hint');
+    if (!h) { h = document.createElement('p'); h.className = 'm-text ep-hint'; body.appendChild(h); }
+    h.textContent = `按列表从上到下依次下载 ${list.length} 个，文件名：`;
+    const sp = document.createElement('span');
+    sp.dataset.noTr = ''; // 文件名不翻译
+    sp.textContent = [0, 1, 2].map((k) => f(n, k)).join('、') + '…';
+    h.appendChild(sp);
+  };
+  const r = await ask(`全部交给 DM（${list.length} 个）`, [
+    { key: 'name', label: '文件名（已经有同名的就接着往后编）', value: def, onChange: (b) => { if (b.querySelector('[data-key=ep]')) preview(b); } },
+    { key: 'ep', label: '名字后面', value: settings.epMode === 'none' ? 'none' : 'ep', options: [{ value: 'ep', label: '第N集（名字-第1集、名字-第2集…）' }, { value: 'none', label: '无（名字1、名字2…）' }], onChange: preview },
+  ], '交给 DM');
   if (!r) return;
-  const base = (r.name || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
+  const none = r.ep === 'none';
+  saveSettings({ epMode: none ? 'none' : 'ep' }); // 记住这次选的
+  const base = clean(r.name);
   const plan = NameSeq.plan(base, await usedNames()); // 已经有“小李5”就从第6集接着编
-  const items = list.map((s, i) => { const m = mediaInfo(s); return { url: s.url, filename: `${plan.name(base, i)}.${m.hls ? 'mp4' : m.ext}`, kind: m.hls ? 'hls' : 'file' }; });
+  const nm = (k) => (none ? plan.plain(base, k) : plan.name(base, k));
+  const items = list.map((s, i) => { const m = mediaInfo(s); return { url: s.url, filename: `${nm(i)}.${m.hls ? 'mp4' : m.ext}`, kind: m.hls ? 'hls' : 'file' }; });
   for (const x of items) reservedNames.add(x.filename);
   toast('正在交给 DM…');
   const ok = await window.dmp.sendBatchToDM({ items, referer: (list[0] && list[0].referer) || t.url });
-  toast(ok ? `已交给 DM ${items.length} 个，按顺序下载：${plan.name(base, 0)} ~ ${plan.name(base, items.length - 1)}` : '没能连上 DM，请先打开 DM 再试', 4000);
+  toast(ok ? `已交给 DM ${items.length} 个，按顺序下载：${nm(0)} ~ ${nm(items.length - 1)}` : '没能连上 DM，请先打开 DM 再试', 4000);
 }
 const dlWaiters = new Map();
 function waitDl(id) {

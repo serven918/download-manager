@@ -34,6 +34,10 @@ public final class AddActivity extends Activity {
     private TextView probe, ext, source;
     private LinearLayout nameRow;
     private Spinner threads;
+    /** 名字后面的“第N集 / 无”：名字是“小李-第1集”这样的才显示 */
+    private Spinner epSpin;
+    private String epSuffix = "";
+    private boolean epInit;
     private boolean nameTouched;
     private String lockedExt = "";
     private String kind;
@@ -108,6 +112,21 @@ public final class AddActivity extends Activity {
         nr.addView(name, Ui.lp(0, -2, 1));
         ext = Ui.text(this, "", 15, Ui.MUTED, false);
         nr.addView(ext);
+        // 第N集 / 无：选“无”就去掉名字后面的“-第1集”（记住上次选的）
+        epSpin = new Spinner(this);
+        ArrayAdapter<String> ea = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{Tr.t("第N集"), Tr.t("无")});
+        ea.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        epSpin.setAdapter(ea);
+        epSpin.setVisibility(View.GONE);
+        epSpin.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                if (epInit) { epInit = false; return; }
+                applyEp(pos == 1);
+                getSharedPreferences("browser", MODE_PRIVATE).edit().putString("epMode", pos == 1 ? "none" : "ep").apply();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
+        nr.addView(epSpin);
         nameRow.addView(nr);
         box.addView(nameRow);
 
@@ -230,6 +249,28 @@ public final class AddActivity extends Activity {
         }
         ext.setText(lockedExt);
         ext.setVisibility(lockedExt.isEmpty() ? View.GONE : View.VISIBLE);
+        // 名字是“小李-第1集”这样的：显示“第N集 / 无”，按上次选的
+        java.util.regex.Matcher em = java.util.regex.Pattern.compile("^(.+?)(-第\\d+集)$").matcher(name.getText().toString());
+        if (em.matches()) {
+            epSuffix = em.group(2);
+            boolean none = "none".equals(getSharedPreferences("browser", MODE_PRIVATE).getString("epMode", "ep"));
+            epInit = epSpin.getSelectedItemPosition() != (none ? 1 : 0);
+            epSpin.setSelection(none ? 1 : 0);
+            epSpin.setVisibility(View.VISIBLE);
+            if (none) applyEp(true);
+        } else {
+            epSuffix = "";
+            epSpin.setVisibility(View.GONE);
+        }
+    }
+
+    /** 选“无”：去掉名字后面的“-第1集”；选“第N集”：加回去 */
+    private void applyEp(boolean none) {
+        if (epSuffix.isEmpty()) return;
+        String n = name.getText().toString();
+        if (none && n.endsWith(epSuffix)) name.setText(n.substring(0, n.length() - epSuffix.length()));
+        else if (!none && !n.endsWith(epSuffix)) name.setText(n + epSuffix);
+        nameTouched = true;
     }
 
     private void onUrlsChanged() {

@@ -268,11 +268,18 @@ app.whenReady().then(async () => {
   const sdlg = await addState();
   const list2 = await js(`window.idw.list()`);
   check(sdOn === true && !sdlg.open && list2.length === before2 + 1 && list2.some((t) => t.filename === 'silent-tool.zip'), '左边栏打开“静默下载”：浏览器交来的普通文件直接开始，不弹新建窗口');
+  // 静默下载开着：下载完成也不弹通知
+  let sdDone = false;
+  for (let k = 0; k < 40 && !sdDone; k++) { await sleep(250); sdDone = (await js(`window.idw.list()`)).some((t) => t.filename === 'silent-tool.zip' && t.state === 'done'); }
+  const sdNote = (global.__idwNotes || []).filter((n) => n.includes('silent-tool.zip'));
+  check(sdDone && sdNote.length === 0, `开着“静默下载”：开始和下载完成都不弹通知（完成了：${sdDone}，通知：${sdNote.length} 个）`);
   await post({ urls: ['http://127.0.0.1:18998/files/v.mp4'], filename: '静默测试剧.mp4', source: 'video', referrer: 'http://x/' });
   await sleep(1500);
   const sdlg2 = await addState();
   const list3 = await js(`window.idw.list()`);
   check(sdlg2.open && list3.length === list2.length && /静默测试剧-第1集/.test(sdlg2.name || ''), `开着“静默下载”，单个网页视频还是弹出新建窗口起名（名字“${sdlg2.name}”）`);
+  const epUi = await ajs(`(() => { const s = document.getElementById('addEp'); const shown = !s.hidden; s.value = 'none'; s.dispatchEvent(new Event('change')); const a = document.getElementById('addName').value; s.value = 'ep'; s.dispatchEvent(new Event('change')); return { shown, none: a, ep: document.getElementById('addName').value }; })()`);
+  check(epUi.shown && epUi.none === '静默测试剧' && epUi.ep === '静默测试剧-第1集', `新建窗口名字后面有“第N集 / 无”：选“无”是“${epUi.none}”，选“第N集”是“${epUi.ep}”`);
   await ajs(`document.getElementById('addCancel').click()`); // 只看弹不弹窗，不加进列表（后面换语言的检查会把中文文件名当成没翻译）
   await sleep(500);
   await js(`document.getElementById('silentDl').click()`);

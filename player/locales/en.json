@@ -1468,5 +1468,10 @@
  "已添加：{0}": "Added: {0}",
  "要去掉的字，用逗号隔开，例如 原创，在线": "Text to remove, separated by commas, e.g. 原创，在线",
  "用网页标题给下载的视频起名时，去掉这些字。标题后面用 | - _ 隔开的一段里有这些字的，整段去掉（例如“| 某某短剧”）。词和词之间用逗号隔开，例如：原创，在线": "When naming downloaded videos from the page title, remove these words. A segment after | - _ that contains one of them is removed entirely (e.g. \"| Some site\"). Separate words with commas, e.g. 原创，在线",
- "文件名：按列表从上到下依次是“名字-第1集、名字-第2集、名字-第3集…”（已经有同名的就接着往后编）": "File names: from top to bottom of the list, \"name-第1集, name-第2集, name-第3集…\" (continues after existing ones with the same name)"
+ "文件名：按列表从上到下依次是“名字-第1集、名字-第2集、名字-第3集…”（已经有同名的就接着往后编）": "File names: from top to bottom of the list, \"name-第1集, name-第2集, name-第3集…\" (continues after existing ones with the same name)",
+ "文件名（已经有同名的就接着往后编）": "File name (continues after existing ones with the same name)",
+ "名字后面": "After the name",
+ "第N集（名字-第1集、名字-第2集…）": "Ep. N (name-第1集, name-第2集…)",
+ "无（名字1、名字2…）": "None (name1, name2…)",
+ "按列表从上到下依次下载 {0} 个，文件名：": "Downloads {0} from top to bottom, file names: "
 }

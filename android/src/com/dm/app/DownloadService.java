@@ -123,7 +123,8 @@ public final class DownloadService extends Service implements TaskManager.Listen
     @Override
     public void onCompleted(Task t) {
         main.post(() -> {
-            if (m.flag("notifyOnComplete")) {
+            // 静默下载开着：下载完成也不弹通知
+            if (m.flag("notifyOnComplete") && !m.flag("silentDownload")) {
                 File f = new File(t.dir, t.filename);
                 // 视频、音频：点通知用 DM 播放器播放；其他文件交给手机上的应用
                 Intent view = PlayerActivity.isMedia(f.getName())

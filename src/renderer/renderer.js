@@ -748,7 +748,7 @@ window.addEventListener('resize', renderDetail);
   sd.checked = !!settings.silentDownload;
   sd.onchange = async () => {
     settings = await api.setSettings({ silentDownload: sd.checked });
-    toast(sd.checked ? '已打开静默下载：浏览器里点下载会直接开始下载（单个视频还是会弹窗起名）' : '已关闭静默下载：下载前会弹出新建任务窗口确认');
+    toast(sd.checked ? '已打开静默下载：浏览器里点下载直接开始下载，下载完成也不弹通知（下载视频还是会先问名字）' : '已关闭静默下载：下载前会弹出新建任务窗口确认');
   };
   tasks = await api.list();
   renderStatus();

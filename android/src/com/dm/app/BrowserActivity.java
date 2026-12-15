@@ -990,7 +990,7 @@ public final class BrowserActivity extends Activity {
         }, 800);
     }
 
-    /** 全部下载：按列表从上到下依次下载，文件名是“名字1、名字2、名字3…”（单个下载时就叫“名字”） */
+    /** 全部下载：按列表从上到下依次下载，文件名是“名字-第1集、名字-第2集…”，选“无”就是“名字1、名字2…” */
     private void downloadAll(List<Map.Entry<String, String>> list) {
         String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
         String def = t.isEmpty() ? "视频" : t;
@@ -1001,15 +1001,27 @@ public final class BrowserActivity extends Activity {
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
         box.addView(et);
+        // 名字后面：第N集 / 无（记住上次选的，和新建窗口里的是同一个）
+        final android.widget.Spinner ep = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> ea = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{Tr.t("第N集"), Tr.t("无")});
+        ea.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ep.setAdapter(ea);
+        ep.setSelection("none".equals(prefs.getString("epMode", "ep")) ? 1 : 0);
+        box.addView(ep);
         final TextView hint = Ui.text(this, "", 13, Ui.MUTED, false);
         box.addView(hint, Ui.margins(Ui.lp(-1, -2), this, 4, 6, 0, 0));
         final java.util.List<String> have = existingNames();
         Runnable upd = () -> {
             String n = com.dm.core.Util.sanitize(et.getText().toString().trim()); if (n.isEmpty()) n = def;
             com.dm.core.NameSeq.Plan pl = com.dm.core.NameSeq.plan(n, have); // 已经有“小李5”就从第6集接着编
-            hint.setText("按列表从上到下依次下载 " + list.size() + " 个，文件名：" + pl.name(n, 0) + "、" + pl.name(n, 1) + "、" + pl.name(n, 2) + "…");
+            boolean none = ep.getSelectedItemPosition() == 1;
+            hint.setText("按列表从上到下依次下载 " + list.size() + " 个，文件名：" + (none ? pl.plain(n, 0) + "、" + pl.plain(n, 1) + "、" + pl.plain(n, 2) : pl.name(n, 0) + "、" + pl.name(n, 1) + "、" + pl.name(n, 2)) + "…");
         };
         upd.run();
+        ep.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) { upd.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
         et.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) { }
             @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { }
@@ -1021,6 +1033,8 @@ public final class BrowserActivity extends Activity {
                     String base = com.dm.core.Util.sanitize(et.getText().toString().trim());
                     if (base.isEmpty()) base = def;
                     com.dm.core.NameSeq.Plan plan = com.dm.core.NameSeq.plan(base, existingNames());
+                    final boolean none = ep.getSelectedItemPosition() == 1;
+                    prefs.edit().putString("epMode", none ? "none" : "ep").apply();
                     com.dm.core.TaskManager m = DmApp.get().manager();
                     int th = (int) Math.max(1, m.num("threads"));
                     int ok = 0;
@@ -1030,15 +1044,15 @@ public final class BrowserActivity extends Activity {
                         String path = u.replaceAll("[?#].*$", "");
                         boolean hls = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
                         String ext = com.dm.core.SiteFix.mediaExt(u);
-                        String fn = plan.name(base, i) + (ext.isEmpty() ? "" : "." + ext);
+                        String fn = (none ? plan.plain(base, i) : plan.name(base, i)) + (ext.isEmpty() ? "" : "." + ext);
                         try {
                             m.add(u, fn, null, th, headersFor(u, list.get(i).getValue()), hls ? "hls" : null, true);
                             ok++;
                         } catch (Exception e) { err = e.getMessage(); }
                     }
-                    com.dm.core.DmLog.w("全部下载：" + ok + " / " + list.size() + " 个，文件名 " + plan.name(base, 0) + "…" + (err == null ? "" : " 出错：" + err));
+                    com.dm.core.DmLog.w("全部下载：" + ok + " / " + list.size() + " 个，文件名 " + (none ? plan.plain(base, 0) : plan.name(base, 0)) + "…" + (err == null ? "" : " 出错：" + err));
                     DmApp.get().ensureService();
-                    Tr.toast(this, "已开始依次下载 " + ok + " 个：" + plan.name(base, 0) + " ~ " + plan.name(base, list.size() - 1) + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
+                    Tr.toast(this, "已开始依次下载 " + ok + " 个：" + (none ? plan.plain(base, 0) + " ~ " + plan.plain(base, list.size() - 1) : plan.name(base, 0) + " ~ " + plan.name(base, list.size() - 1)) + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
                 }).show();
     }
 

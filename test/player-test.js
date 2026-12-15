@@ -395,6 +395,24 @@ app.whenReady().then(async () => {
     const dmNames = batch.length === 1 && batch[0].items ? batch[0].items.map((x) => x.filename) : batch.map((x) => x.filename);
     check(/全部交给 DM/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM-第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
 
+    // 15c. 全部交给 DM 时名字后面选“无”：名字1、名字2…（接着已有的编），下面的提示跟着变
+    {
+      const before = toDM.length;
+      await js(`document.getElementById('btnSniff').click()`);
+      await sleep(1500);
+      await js(`document.querySelector('#dropdown [data-all=dm]').click()`);
+      await sleep(300);
+      await js(`(() => { const i = document.querySelector('#mBody [data-key=name]'); i.value = 'DM'; i.dispatchEvent(new Event('input')); const s = document.querySelector('#mBody [data-key=ep]'); s.value = 'none'; s.dispatchEvent(new Event('change')); })()`);
+      const hintT = await js(`(document.querySelector('#mBody .ep-hint') || {}).textContent || ''`);
+      await shot('b-dm-all-none.png');
+      await js(`document.getElementById('mOk').click()`);
+      for (let i = 0; i < 20 && toDM.length < before + 1; i++) await sleep(250);
+      const b2 = toDM.slice(before);
+      const n2 = b2.length === 1 && b2[0].items ? b2[0].items.map((x) => x.filename) : [];
+      check(n2.length === rowsExt.length && n2.every((f) => /^DM\d+\./.test(f)) && /DM\d+、DM\d+/.test(hintT), `“全部交给 DM”选“无”：文件名 ${n2.join('、')}（提示：${hintT.slice(-24)}）`);
+      await js(`saveSettings({ epMode: 'ep' })`);
+    }
+
     // 16. 浮在网页上的“下载 APP”推广被隐藏
     const appad = await js(`document.querySelector('.page.active webview').executeJavaScript("getComputedStyle(document.getElementById('appad')).display")`);
     check(appad === 'none', `网页右下角浮动的“下载 APP”推广被屏蔽（display: ${appad}）`);

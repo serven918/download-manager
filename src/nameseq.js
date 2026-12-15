@@ -34,7 +34,11 @@
     const b = String(base).trim();
     const start = scan(b, existing).max + 1;
     // 名字和集数之间用“-”连起来：小李-第1集（名字自己已经以“-”“_”结尾的就不再加）
-    return { start, name: (bb, k) => { const t = String(bb).trim(); return t + (/[\-_—–·~]$/.test(t) ? '' : '-') + '第' + (start + k) + '集'; } };
+    return {
+      start,
+      name: (bb, k) => { const t = String(bb).trim(); return t + (/[\-_—–·~]$/.test(t) ? '' : '-') + '第' + (start + k) + '集'; },
+      plain: (bb, k) => String(bb).trim() + (start + k), // 选了“无”（不要“第N集”）的批量下载：小李1、小李2…（好几个不能同名，只接数字）
+    };
   }
   /** 单个下载也一律带集数（第一个是小李-第1集）；标题结尾本来就是集数（第3集、EP03、05）的，没重名就原样用，重名才接“ - 1” */
   function single(base, existing) {

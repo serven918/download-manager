@@ -9,6 +9,7 @@ let ctx = { headers: {}, size: -1, kind: undefined };
 let probeTimer = null;
 let probeSeq = 0;
 let nameTouched = false;
+let epSuffix = ''; // 名字后面的“-第1集”（选“无”时去掉）
 let lockedExt = ''; // 锁定的扩展名（含点），为空表示可以直接改整个文件名
 
 function fmtBytes(n) {
@@ -40,6 +41,24 @@ function setName(full) {
   }
   $('#addExt').textContent = lockedExt;
   $('#addExt').style.display = lockedExt ? '' : 'none';
+  // 名字是“小李-第1集”这样的（网页视频）：名字后面显示“第N集 / 无”，按上次选的（和安卓 DM 一样）
+  const m = /^(.+?)(-第\d+集)$/.exec($('#addName').value);
+  epSuffix = m ? m[2] : '';
+  $('#addEp').hidden = !m;
+  if (m) {
+    let mode = 'ep';
+    try { mode = localStorage.getItem('dm.epMode') === 'none' ? 'none' : 'ep'; } catch (_) { /* ignore */ }
+    $('#addEp').value = mode;
+    if (mode === 'none') applyEp(true);
+  }
+}
+/** 选“无”：去掉名字后面的“-第1集”；选“第N集”：加回去 */
+function applyEp(none) {
+  if (!epSuffix) return;
+  const n = $('#addName').value;
+  if (none && n.endsWith(epSuffix)) $('#addName').value = n.slice(0, -epSuffix.length);
+  else if (!none && !n.endsWith(epSuffix)) $('#addName').value = n + epSuffix;
+  nameTouched = true;
 }
 function getName() {
   const v = $('#addName').value.trim();
@@ -147,6 +166,11 @@ function onUrlsChanged() {
 
 $('#addUrls').addEventListener('input', onUrlsChanged);
 $('#addName').addEventListener('input', () => { nameTouched = true; });
+$('#addEp').addEventListener('change', () => {
+  const none = $('#addEp').value === 'none';
+  applyEp(none);
+  try { localStorage.setItem('dm.epMode', none ? 'none' : 'ep'); } catch (_) { /* ignore */ }
+});
 $('#addBrowse').onclick = async () => {
   const d = await api.chooseDir($('#addDir').value);
   if (d) $('#addDir').value = d;

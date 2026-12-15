@@ -677,6 +677,8 @@
  "已打开静默下载：浏览器里点下载会直接开始下载": "Silent download on: downloads from the browser start right away",
  "已关闭静默下载：下载前会弹出新建任务窗口确认": "Silent download off: the new-task window will ask first",
  "已开始下载": "Download started",
- "点下载链接后不弹出新建窗口，直接开始下载（单个视频还是会弹窗起名）": "Downloads start right away without the New task window (a single video still asks for a name)",
- "已打开静默下载：浏览器里点下载会直接开始下载（单个视频还是会弹窗起名）": "Silent download on: browser downloads start right away (a single video still asks for a name)"
+ "点下载链接后不弹出新建窗口，直接开始下载，下载完成也不弹通知（下载视频还是会先问名字）": "Downloads start right away without the New task window, and no notification when finished (videos still ask for a name first)",
+ "已打开静默下载：浏览器里点下载直接开始下载，下载完成也不弹通知（下载视频还是会先问名字）": "Silent download on: browser downloads start right away with no notification when finished (videos still ask for a name first)",
+ "名字后面要不要“-第N集”": "Whether to add \"-第N集\" after the name",
+ "第N集": "Ep. N"
 }

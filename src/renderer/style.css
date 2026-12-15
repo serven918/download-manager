@@ -277,6 +277,7 @@ body.addwin { display: block; overflow: auto; background: var(--panel); user-sel
 /* 文件名 + 锁定的扩展名 */
 .namebox { display: flex; align-items: stretch; }
 .namebox input { flex: 1; min-width: 0; }
+#addEp { flex: none; margin-left: 6px; }
 .namebox input:has(+ .extfix:not([style*="none"])) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .extfix { flex: none; display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--line); border-left: 0;
   border-radius: 0 6px 6px 0; background: var(--row-hover); color: var(--muted); font-size: 13px; cursor: not-allowed; }
