@@ -239,15 +239,19 @@ public final class HlsDownloader implements Engine {
                             if (!done[i]) break;
                         }
                         try {
-                            byte[] b = fetchWithRetry(segs.get(i), true);
-                            if (stopped) return;
+                            // 边下边写进文件（加密的边下边解密）：不再把整个分片放进内存，好几集一起下也不会把手机内存撑爆
                             File tmp = new File(segFile(i).getPath() + ".tmp");
-                            writeFile(tmp, b);
+                            fetchToFile(segs.get(i), tmp);
+                            if (stopped) { tmp.delete(); return; }
                             if (!tmp.renameTo(segFile(i))) throw new IOException("无法保存分片");
                             done[i] = true;
                             synchronized (t) { t.hlsDone++; }
                         } catch (Exception e) {
                             if (!stopped && failed == null) { failed = e; disconnectAll(); }
+                            return;
+                        } catch (OutOfMemoryError e) {
+                            // 万一手机内存还是不够：只让这一集出错暂停，不让整个 DM 闪退（以前会一直闪退、重开、再闪退）
+                            if (!stopped && failed == null) { failed = new IOException("手机内存不够，这一集先暂停了，过一会儿点继续就行"); disconnectAll(); }
                             return;
                         }
                     }
@@ -356,6 +360,73 @@ public final class HlsDownloader implements Engine {
             } catch (Exception e) {
                 if (stopped || failed != null) throw e;
                 if (++attempts > MAX_RETRY) throw e;
+            }
+            Util.sleep(Math.min(8000, 800L * attempts));
+        }
+    }
+
+    /** 下载一个分片直接写进文件：边下边写，加密的边下边解密，内存里只有 64KB 的缓冲 */
+    private void fetchToFile(Seg s, File out) throws Exception {
+        int attempts = 0;
+        while (true) {
+            long got = 0;
+            try {
+                HttpURLConnection c = Http.open(s.url, t.headers, s.rStart >= 0 ? "bytes=" + s.rStart + "-" + s.rEnd : null);
+                conns.add(c);
+                try {
+                    InputStream in = c.getInputStream();
+                    long limit = -1;
+                    if (s.rStart >= 0) {
+                        limit = s.rEnd - s.rStart + 1;
+                        // 服务器没按范围给（返回整个文件）：先跳过前面不要的部分
+                        if (c.getResponseCode() == 200 && s.rStart > 0) {
+                            long skip = s.rStart;
+                            while (skip > 0) {
+                                if (stopped) throw new IOException("stopped");
+                                long k = in.skip(skip);
+                                if (k <= 0) { if (in.read() < 0) throw new IOException("分片读取失败"); k = 1; }
+                                skip -= k;
+                            }
+                        }
+                    }
+                    Cipher cipher = null;
+                    if (s.key != null) {
+                        byte[] iv = new byte[16];
+                        if (s.key.iv != null) {
+                            String hex = s.key.iv.replaceFirst("(?i)^0x", "");
+                            while (hex.length() < 32) hex = "0" + hex;
+                            for (int i = 0; i < 16; i++) iv[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+                        } else {
+                            long q = s.seq;
+                            for (int i = 15; i >= 8; i--) { iv[i] = (byte) (q & 0xff); q >>= 8; }
+                        }
+                        cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key(s.key.uri), "AES"), new IvParameterSpec(iv));
+                    }
+                    byte[] buf = new byte[64 * 1024];
+                    try (OutputStream os = new java.io.BufferedOutputStream(new FileOutputStream(out), 64 * 1024)) {
+                        int n;
+                        while ((n = in.read(buf, 0, limit >= 0 ? (int) Math.min(buf.length, limit - got) : buf.length)) > 0) {
+                            if (stopped) throw new IOException("stopped");
+                            if (limiter != null) limiter.consume(n);
+                            if (cipher != null) { byte[] p = cipher.update(buf, 0, n); if (p != null) os.write(p); } else os.write(buf, 0, n);
+                            got += n;
+                            synchronized (t) { t.downloaded += n; }
+                        }
+                        if (cipher != null) os.write(cipher.doFinal());
+                    }
+                } finally {
+                    conns.remove(c);
+                    c.disconnect();
+                }
+                if (got == 0) throw new IOException("分片为空");
+                return;
+            } catch (Exception e) {
+                if (got > 0) synchronized (t) { t.downloaded -= got; } // 没下完的分片不计入
+                out.delete();
+                if (e instanceof Fatal) throw e;
+                if (e instanceof Http.HttpError && (((Http.HttpError) e).fatal() || ++attempts > MAX_RETRY)) throw e;
+                if (!(e instanceof Http.HttpError) && (stopped || failed != null || ++attempts > MAX_RETRY)) throw e;
             }
             Util.sleep(Math.min(8000, 800L * attempts));
         }
