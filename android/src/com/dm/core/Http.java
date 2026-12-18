@@ -15,8 +15,15 @@ public final class Http {
     public static class HttpError extends IOException {
         public final int status;
         public HttpError(int status) {
-            super("服务器返回 HTTP " + status);
+            super(message(status));
             this.status = status;
+        }
+        /** 出错说明：被拒绝、找不到时说清楚原因和怎么办（电脑 DM 的 downloader.js 里是同样的话） */
+        public static String message(int status) {
+            String m = "服务器返回 HTTP " + status;
+            if (status == 401 || status == 403) return m + "：网站拒绝了下载。下载链接可能已经过期，或者网站只允许在它自己的页面里下载：回到网页重新点一次下载链接试试";
+            if (status == 404 || status == 410) return m + "：文件不存在或已被删除";
+            return m;
         }
         public boolean fatal() { return status == 401 || status == 403 || status == 404 || status == 410; }
     }

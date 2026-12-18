@@ -1,5 +1,13 @@
 'use strict';
 
+/** 出错说明：被拒绝、找不到时说清楚原因和怎么办（安卓 DM 的 Http.java 里是同样的话） */
+function httpMsg(status) {
+  const m = `服务器返回 HTTP ${status}`;
+  if (status === 401 || status === 403) return m + '：网站拒绝了下载。下载链接可能已经过期，或者网站只允许在它自己的页面里下载：回到网页重新点一次下载链接试试';
+  if (status === 404 || status === 410) return m + '：文件不存在或已被删除';
+  return m;
+}
+
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -26,7 +34,7 @@ async function probeUrl(url, headers, timeoutMs = 20000) {
       signal: ctrl.signal,
       redirect: 'follow',
     });
-    if (!res.ok) throw new Error(`服务器返回 HTTP ${res.status}`);
+    if (!res.ok) throw new Error(httpMsg(res.status));
     let size = -1;
     let resumable = false;
     if (res.status === 206) {
@@ -240,7 +248,7 @@ class Download {
         throw e;
       }
       if (res.status !== 206 && res.status !== 200) {
-        const e = new Error(`服务器返回 HTTP ${res.status}`);
+        const e = new Error(httpMsg(res.status));
         e.fatal = res.status === 404 || res.status === 410 || res.status === 403 || res.status === 401;
         throw e;
       }
@@ -299,7 +307,7 @@ class Download {
     try {
       const res = await netFetch(t.finalUrl || t.url, { headers: buildHeaders(t.headers), signal: ctrl.signal, redirect: 'follow' });
       if (!res.ok) {
-        const e = new Error(`服务器返回 HTTP ${res.status}`);
+        const e = new Error(httpMsg(res.status));
         e.fatal = res.status >= 400 && res.status < 500;
         throw e;
       }
