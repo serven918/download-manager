@@ -14,7 +14,9 @@
 function dmEpisodes() {
   var NUM = /^(?:第)?\s*(\d{1,4})\s*(?:集|话|話|期)?$/;
   var RANGE = /^(\d{1,4})\s*[-~～－—至]\s*(\d{1,4})(?:集)?$/;
-  var TOTAL = /(?:全集|共|全|更新至第?|更新到第?)\s*(\d{1,4})\s*集/g;
+  var TOTAL = /(?:全集|共|全|更新至第?|更新到第?)\s*(\d{1,4})\s*集|(\d{1,4})\s*集\s*全/g; // “共 60 集”“60集全”
+  // 只列出一部分集数、要点一下才显示全部的按钮（芒果TV：先显示 20 集，点“更多选集”出来 60 集）
+  var MORE = /^(?:更多选集|查看更多选集|展开全部|展开更多|展开选集|全部选集|查看全部|查看全部选集|更多剧集|全部剧集|显示全部)[>›»]?$/;
   var LOCK = /lock|suo|vip|pay(?!er)|charge|unpaid|need-?buy/i;
   var CUR = /(^|[\s_-])(active|cur|current|on|selected|select|playing|now)($|[\s_-])/i;
   function txt(e) { return (e.textContent || '').replace(/\s+/g, ''); }
@@ -119,20 +121,32 @@ function dmEpisodes() {
     rs.forEach(function (r) { total = Math.max(total, r.b); });
     // 网页上有集数按钮或分页：就按它们算（网页别处推荐的别的剧写着“共 48 集”，不能算进来）
     if (!total) total = textTotal();
+    else {
+      // 选集旁边写着“60集全”、按钮却只列出 20 集：后面的要点“更多选集”才出来，总集数按写着的算
+      var lt = labelTotal();
+      if (lt > total) total = lt;
+    }
     return { total: total, eps: eps, ranges: rs.map(function (r) { return [r.a, r.b]; }), title: document.title || '' };
   }
-  /** 没有集数按钮时：先找“选集 · 全集 17 集”这样写在“选集”旁边的；没有再用网页上第一个“共 N 集 / 全集 N 集” */
-  function textTotal() {
+  function totalOf(m) { return +(m[1] || m[2]); }
+  /** 写在“选集”旁边的总集数：“选集 · 全集 17 集”“选集 60集全” */
+  function labelTotal() {
     var m, els = document.querySelectorAll('a,div,span,button,p,h1,h2,h3,li');
     for (var i = 0; i < els.length; i++) {
       var s = (els[i].textContent || '').replace(/\s+/g, '');
       if (s.length > 40 || s.indexOf('选集') < 0) continue;
       TOTAL.lastIndex = 0;
-      if ((m = TOTAL.exec(s)) && +m[1] > 1 && +m[1] < 3000) return +m[1];
+      if ((m = TOTAL.exec(s)) && totalOf(m) > 1 && totalOf(m) < 3000) return totalOf(m);
     }
-    var body = document.body ? (document.body.textContent || '').replace(/\s+/g, ' ') : '';
+    return 0;
+  }
+  /** 没有集数按钮时：先找写在“选集”旁边的；没有再用网页上第一个“共 N 集 / 全集 N 集” */
+  function textTotal() {
+    var lt = labelTotal();
+    if (lt) return lt;
+    var m, body = document.body ? (document.body.textContent || '').replace(/\s+/g, ' ') : '';
     TOTAL.lastIndex = 0;
-    while ((m = TOTAL.exec(body))) { var v = +m[1]; if (v > 1 && v < 3000) return v; }
+    while ((m = TOTAL.exec(body))) { var v = totalOf(m); if (v > 1 && v < 3000) return v; }
     return 0;
   }
   function click(e) {
@@ -159,12 +173,23 @@ function dmEpisodes() {
     // 不在当前这一页：点包含它的分页（例如 26-50）
     var rs = ranges();
     for (var k = 0; k < rs.length; k++) if (n >= rs[k].a && n <= rs[k].b) { click(rs[k].el); return 'retry'; }
-    // 选集在面板里：点一下“选集”打开（只点一次）
+    // 只列出了一部分：点“更多选集”把后面的也显示出来（有的网站要点几次）
+    if ((window.__dmEpMore || 0) < 4) {
+      var ms = document.querySelectorAll('a,div,span,button,p');
+      for (var w = 0; w < ms.length; w++) {
+        var t2 = txt(ms[w]);
+        if (t2.length > 12 || !MORE.test(t2) || !ms[w].getClientRects().length) continue;
+        window.__dmEpMore = (window.__dmEpMore || 0) + 1;
+        click(ms[w]);
+        return 'retry';
+      }
+    }
+    // 选集在面板里：点一下“选集”或“60集全”打开（只点一次）
     if (!window.__dmEpPanel) {
       var els = document.querySelectorAll('a,div,span,button,p');
       for (var q = 0; q < els.length; q++) {
         var s = txt(els[q]);
-        if (s.length <= 24 && /^(?:☰|三)?选集/.test(s)) { window.__dmEpPanel = 1; click(els[q]); return 'retry'; }
+        if (s.length <= 24 && (/^(?:☰|三)?选集/.test(s) || /^(?:\d{1,4}集全|全\d{1,4}集)[>›»]?$/.test(s))) { window.__dmEpPanel = 1; click(els[q]); return 'retry'; }
       }
     }
     return 'notfound';

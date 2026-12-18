@@ -1035,6 +1035,29 @@ function registerIpc() {
     if (!process.env.IDW_TEST) shell.showItemInFolder(f);
     return f;
   });
+  // 上传日志：只在用户点了才传，传到用户自己设置的 GitHub 私有仓库的 dm-logs 分支（见 logupload.js，和 DM-player、安卓 DM 一样）
+  const logup = require('./logupload');
+  if (process.env.DM_LOGUP_API) logup.setApi(process.env.DM_LOGUP_API);
+  const logStore = logup.store(app.getPath('userData'), require('electron').safeStorage);
+  ipcMain.handle('app:logupConfig', () => logStore.get());
+  ipcMain.handle('app:logupSet', (_e, o) => logStore.set(o || {}));
+  ipcMain.handle('app:logupUpload', async () => {
+    const tok = logStore.token();
+    if (!tok) return { needSetup: true };
+    const p = logup.pathFor('pc', require('os').hostname());
+    try {
+      const tasks = manager.tasks.map((t) => `[${t.id}] ${t.filename} 状态=${t.state} 类型=${t.kind} 已下=${t.downloaded} 大小=${t.size} 网站=${log.host(t.url)}${t.error ? ' 错误=' + t.error : ''}`).join('\n');
+      const f = log.exportTo(app.getPath('temp'), '== 现在的任务 ==\n' + (tasks || '（没有任务）'));
+      const data = fs.readFileSync(f);
+      fs.rm(f, { force: true }, () => {});
+      log.w('上传日志：', p);
+      await logup.upload({ repo: logStore.get().repo, token: tok, filePath: p, data });
+      return { ok: true, path: p };
+    } catch (e) {
+      log.w('上传日志失败：', e.message);
+      return { ok: false, error: e.message };
+    }
+  });
   ipcMain.handle('app:uninstallInfo', () => {
     const done = manager.tasks.filter((t) => t.state === 'done' && fs.existsSync(path.join(t.dir, t.filename)));
     const recent = Object.keys(extBrowsers).filter((b) => Date.now() - extBrowsers[b] < 3 * 60 * 1000);

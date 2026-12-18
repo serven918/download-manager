@@ -91,6 +91,10 @@ def main():
     # 5. 自检：清单里声明的每个组件都必须在代码里存在（否则一打开就闪退）
     tree = run([os.path.join(BT, 'aapt2'), 'dump', 'xmltree', '--file', 'AndroidManifest.xml', aligned])
     comps = set(re.findall(r'A: http://schemas.android.com/apk/res/android:name\(0x01010003\)="(com\.dm\.[A-Za-z0-9_.$]+)"', tree))
+    # 别名入口（activity-alias，例如“DM浏览器”“DM播放器”）不是代码里的类：检查它指向的那个界面（targetActivity）
+    aliases = set(re.findall(r'E: activity-alias[\s\S]*?android:name\(0x01010003\)="(com\.dm\.[A-Za-z0-9_.$]+)"', tree))
+    comps -= aliases
+    comps |= set(re.findall(r'android:targetActivity\(0x[0-9a-f]+\)="(com\.dm\.[A-Za-z0-9_.$]+)"', tree))
     dex = run([os.path.join(BT, 'dexdump'), os.path.join(OUT, 'classes.dex')])
     have = set(m.replace('/', '.') for m in re.findall(r"Class descriptor\s*:\s*'L([^;]+);'", dex))
     missing = [c for c in comps if c not in have and not c.startswith('com.dm.downloader.files')]

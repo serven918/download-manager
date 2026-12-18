@@ -21,6 +21,10 @@ public final class TaskManager {
     /** 下载完以后还要做的事（安卓那边设置：画面和声音分开的视频，把声音合进去）。抛出异常就算这个任务出错 */
     public interface PostProcess { void run(Task t) throws Exception; }
     public volatile PostProcess postProcess;
+    /** 文件删掉了、改名了：告诉手机的媒体库（“我的文件”、相册靠它显示），不然会留下已经没了的旧记录 */
+    public interface MediaChanged { void paths(String... paths); }
+    public volatile MediaChanged mediaChanged;
+    private void media(String... paths) { MediaChanged m = mediaChanged; if (m != null) try { m.paths(paths); } catch (Exception ignored) { } }
 
     public interface Listener {
         void onUpdate();
@@ -229,7 +233,7 @@ public final class TaskManager {
         for (Task t : gone) {
             new File(t.dir, t.filename + ".dm").delete();
             HlsDownloader.deleteDir(new File(t.dir, t.filename + ".dm.parts"));
-            if (deleteFiles && Task.DONE.equals(t.state)) new File(t.dir, t.filename).delete();
+            if (deleteFiles && Task.DONE.equals(t.state)) { File f = new File(t.dir, t.filename); f.delete(); media(f.getAbsolutePath()); }
         }
     }
 
@@ -245,7 +249,7 @@ public final class TaskManager {
         }
         fire();
         save();
-        if (deleteFiles) for (Task t : done) new File(t.dir, t.filename).delete();
+        if (deleteFiles) for (Task t : done) { File f = new File(t.dir, t.filename); f.delete(); media(f.getAbsolutePath()); }
     }
 
     /** 重命名：已完成的改磁盘上的文件；没完成的连临时文件一起改 */
@@ -263,6 +267,7 @@ public final class TaskManager {
         if (Task.DONE.equals(t.state)) {
             File old = new File(t.dir, t.filename);
             if (old.exists() && !old.renameTo(target)) throw new IOException("重命名失败");
+            media(old.getAbsolutePath(), target.getAbsolutePath());
         } else {
             for (String suffix : new String[]{".dm", ".dm.parts"}) {
                 File old = new File(t.dir, t.filename + suffix);

@@ -1,5 +1,5 @@
 'use strict';
-/* global $, $$, store, settings, saveSettings, fmtSize, esc, toast, confirmBox, tabs, active, isWeb, navigate, makeTab, openSpecial,
+/* global dmTrBall, $, $$, store, settings, saveSettings, fmtSize, esc, toast, confirmBox, tabs, active, isWeb, navigate, makeTab, openSpecial,
    bookmarks, setBookmarks, toggleStar, clearData, playSniffed, HISTORY, BOOKMARKS, NTP */
 // DM-player 工具栏的下拉面板：历史记录、书签、本页视频和音频、下载；打开 DM；检查更新
 
@@ -605,6 +605,7 @@ async function showAbout() {
     <div class="about-rows">
       <div class="about-row"><div class="grow">检查更新<span class="sub updmsg">打开软件时会自动检查，也可以立即检查</span></div><button class="btn primary" data-a="update">检查更新</button></div>
       <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
+      <div class="about-row"><div class="grow">上传日志<span class="sub">出了问题点这里：把日志传到你自己设置的 GitHub 私有仓库（点了才传）</span></div><button class="btn" data-a="logset">设置</button><button class="btn" data-a="logup">上传日志</button></div>
     </div>
     </div>`;
   box.hidden = false;
@@ -616,6 +617,8 @@ async function showAbout() {
     try { await navigator.clipboard.writeText(text); toast('已复制分享内容，粘贴到微信、QQ 发给朋友就行'); } catch (e) { toast('复制失败：' + e.message); }
   };
 
+  $('[data-a=logup]', box).onclick = () => uploadLog();
+  $('[data-a=logset]', box).onclick = () => logUploadSetup(null);
   $('[data-a=log]', box).onclick = async () => { try { toast('日志已保存到：' + await window.dmp.exportLog()); } catch (e) { toast('导出日志失败：' + e.message); } };
   $('[data-a=update]', box).onclick = async (e) => {
     const btn = e.currentTarget, msg = $('.updmsg', box);
@@ -659,6 +662,36 @@ window.dmp.onUpdateProgress((p) => {
 });
 // 打开软件时发现新版本：提醒并更新（和 DM 一样，需要先更新才能继续用）
 window.dmp.onUpdateAvailable((r) => showUpdate(r, true));
+// ---- 上传日志（点了才传，传到用户自己的 GitHub 私有仓库的 dm-logs 分支；和电脑 DM、安卓 DM 一样） ----
+async function uploadLog() {
+  toast('正在上传日志…');
+  const r = await window.dmp.logupUpload();
+  if (r.needSetup) return logUploadSetup(uploadLog);
+  if (r.ok) return toast(`日志已上传：${r.path.split('/').pop()}。跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方`, 7000);
+  toast('上传失败：' + r.error, 6000);
+}
+async function logUploadSetup(then) {
+  const cfg = await window.dmp.logupConfig();
+  let box = $('#logupBox');
+  if (!box) { box = document.createElement('div'); box.id = 'logupBox'; box.className = 'logup-mask'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 6px">上传日志的设置</h3>
+    <div class="muted small">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 → Settings → Developer settings → Fine-grained tokens → Generate new token：Repository access 选这个仓库，Permissions 里 Contents 选 Read and write。密钥加密存在这台电脑上。</div>
+    <input class="logup-in" data-k="repo" placeholder="仓库，例如 serven918/download-manager" value="${esc(cfg.repo)}">
+    <input class="logup-in" data-k="token" type="password" placeholder="${cfg.hasToken ? '已经填过；不改就留空' : 'GitHub 密钥（github_pat_ 开头）'}">
+    <div class="actions"><button class="btn" data-a="clear">清除密钥</button><span class="grow"></span><button class="btn" data-a="cancel">取消</button><button class="btn primary" data-a="ok">保存</button></div></div>`;
+  box.hidden = false;
+  $('[data-a=cancel]', box).onclick = () => { box.hidden = true; };
+  $('[data-a=clear]', box).onclick = async () => { await window.dmp.logupSet({ clear: true }); box.hidden = true; toast('已清除密钥'); };
+  $('[data-a=ok]', box).onclick = async () => {
+    const repo = $('[data-k=repo]', box).value.trim(), token = $('[data-k=token]', box).value.trim();
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('仓库要写成“用户名/仓库名”');
+    const c = await window.dmp.logupSet({ repo, token });
+    box.hidden = true;
+    if (!c.hasToken) return toast('还没有填密钥');
+    if (then) then(); else toast('已保存');
+  };
+}
+window.__dmpLogup = { uploadLog, logUploadSetup };
 window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, showAbout, showApps, downloadAll, downloadMedia, openDM, mediaInfo, get updInfo() { return updInfo; } };
 void NTP;
 
@@ -679,7 +712,28 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
   const trOn = !!(active && active.trOn);
   trRow.innerHTML = `<span class="dd-fav big tr-ic">译</span><div class="dd-main"><div class="dd-t">双语翻译（翻成中文）</div><div class="dd-u">${trOn ? '已打开：点一下关掉，网页恢复原样' : '每段原文下面显示中文，往下滑新出来的也会翻'}</div></div>`;
   trRow.onclick = () => { closeDropdown(); toggleTranslate(active); };
+  const trPin = document.createElement('button');
+  trPin.className = 'ib small ext-pin' + (settings.trPinned ? ' on' : '');
+  trPin.title = settings.trPinned ? '从工具栏取消固定' : '固定到工具栏';
+  trPin.innerHTML = PIN_SVG;
+  trPin.onclick = (e) => { e.stopPropagation(); saveSettings({ trPinned: !settings.trPinned }); trPin.classList.toggle('on', !!settings.trPinned); trPin.title = settings.trPinned ? '从工具栏取消固定' : '固定到工具栏'; renderExtPins(); };
+  trRow.appendChild(trPin);
   el.appendChild(trRow);
+  // 网页边上的“译”悬浮按钮：开 / 关
+  const ballRow = document.createElement('div');
+  ballRow.className = 'dd-row';
+  const ballOn = settings.trBall !== false;
+  ballRow.innerHTML = `<span class="dd-fav big tr-ic">⇆</span><div class="dd-main"><div class="dd-t">网页边上的“译”按钮</div><div class="dd-u">${ballOn ? '已显示：在网页右边点“译”就能翻译，点这里隐藏' : '已隐藏：点这里重新显示'}</div></div>`;
+  ballRow.onclick = () => {
+    closeDropdown();
+    saveSettings({ trBall: !ballOn });
+    for (const x of tabs) if (x.wv && isWeb(x)) {
+      if (ballOn) x.wv.executeJavaScript("document.querySelectorAll('[data-dm-tr]').forEach(function(e){e.remove()});window.__dmTrBall=0", true).catch(() => {});
+      else x.wv.executeJavaScript('(' + dmTrBall.toString() + ')(function(){console.log("__DMTR__")},' + !!x.trOn + ')', true).catch(() => {});
+    }
+    toast(ballOn ? '已隐藏网页边上的“译”按钮' : '已显示网页边上的“译”按钮');
+  };
+  el.appendChild(ballRow);
   // 内置的 DM 扩展功能
   const dmRow = document.createElement('div');
   dmRow.className = 'dd-row';
@@ -718,6 +772,7 @@ async function toggleTranslate(t) {
   if (t.trOn) {
     t.trOn = false;
     t.wv.executeJavaScript(TR_CODE + '.clear()', true).catch(() => {});
+    trShow(t);
     return toast('已关掉双语翻译');
   }
   if (!settings.trNotice) {
@@ -725,8 +780,15 @@ async function toggleTranslate(t) {
     saveSettings({ trNotice: true });
   }
   t.trOn = true;
+  trShow(t);
   toast('双语翻译已打开：每段下面显示中文');
   trTick(t);
+}
+/** 开 / 关以后：网页边上的“译”和工具栏上的“译”一起变颜色 */
+function trShow(t) {
+  if (t.wv) t.wv.executeJavaScript('window.__dmTrBallSet&&window.__dmTrBallSet(' + !!t.trOn + ')', true).catch(() => {});
+  const b = $('#extPins .tr-tb');
+  if (b && t === active) b.classList.toggle('on', !!t.trOn);
 }
 async function trTick(t) {
   if (!t.trOn || t.trBusy || !t.wv || !tabs.includes(t)) return;
@@ -745,7 +807,7 @@ async function trTick(t) {
   }
   if (t.trOn) setTimeout(() => trTick(t), 1500);
 }
-window.__dmpTr = { toggleTranslate, TR_CODE };
+window.__dmpTr = { toggleTranslate, TR_CODE, trShow };
 
 /** 点扩展：有弹窗就弹出（在 anchor 下面），没有就打开侧边栏 / 选项 */
 async function runExt(x, anchor) {
@@ -764,8 +826,33 @@ async function renderExtPins() {
   const box = $('#extPins');
   if (!box) return;
   let list = [];
-  try { list = (await window.dmp.extList()).filter((x) => x.enabled && !x.error && extPinned(x)); } catch (_) { /* ignore */ }
+  try {
+    const all = await window.dmp.extList();
+    // 新装的扩展：自动固定到工具栏（以前就有的不动）
+    const known = settings.extKnown;
+    if (!Array.isArray(known)) saveSettings({ extKnown: all.map((x) => x.key) });
+    else {
+      const fresh = all.filter((x) => !known.includes(x.key));
+      if (fresh.length) {
+        const pins = Object.assign({}, settings.extPinned || {});
+        for (const x of fresh) pins[x.key] = true;
+        saveSettings({ extKnown: known.concat(fresh.map((x) => x.key)), extPinned: pins });
+      }
+    }
+    list = all.filter((x) => x.enabled && !x.error && extPinned(x));
+  } catch (_) { /* ignore */ }
   box.innerHTML = '';
+  // 双语翻译固定到工具栏：点一下翻译 / 恢复原文（开着时变绿）
+  if (settings.trPinned) {
+    const b = document.createElement('button');
+    b.className = 'ib ext-tb tr-tb' + (active && active.trOn ? ' on' : '');
+    b.title = '双语翻译（翻成中文）';
+    b.dataset.noTr = '1';
+    b.innerHTML = '<span class="tr-ic">译</span>';
+    b.onclick = () => toggleTranslate(active);
+    b.oncontextmenu = (e) => { e.preventDefault(); saveSettings({ trPinned: false }); renderExtPins(); toast('已从工具栏取消固定“双语翻译”，可以在扩展程序里重新固定'); };
+    box.appendChild(b);
+  }
   for (const x of list) {
     const b = document.createElement('button');
     b.className = 'ib ext-tb';

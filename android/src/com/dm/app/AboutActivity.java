@@ -119,6 +119,8 @@ public final class AboutActivity extends Activity {
 
         card = section(box, "遇到问题");
         row(card, "导出日志", "记录了下载、删除等操作和出错，只存在手机上；发给开发者方便查原因", null, 0, v -> exportLog());
+        row(card, "上传日志", "出了问题点这里：把日志传到你自己设置的 GitHub 私有仓库（点了才传）", null, 0, v -> uploadLog());
+        row(card, "上传日志的设置", "GitHub 仓库和密钥", null, 0, v -> logUploadSetup(null));
         row(card, "卸载 DM", "任务记录和设置会一起删除，可选择是否删除已下载的文件", null, 0xFFC0392B, v -> Actions.uninstall(this));
 
         TextView foot = Ui.text(this, "Download Manager · 开发者 serven918", 12, Ui.MUTED, false);
@@ -128,8 +130,8 @@ public final class AboutActivity extends Activity {
     }
 
     /** 导出日志：把日志和当前任务列表存到“下载/DM/DM日志.txt”，再选一个应用发出去 */
-    private void exportLog() {
-        try {
+    /** 日志全文：手机信息、现在的任务、日志 */
+    private byte[] buildLog() throws java.io.IOException {
             StringBuilder sb = new StringBuilder();
             sb.append("DM 安卓版 v").append(BuildInfo.VERSION).append(" · Android ").append(android.os.Build.VERSION.RELEASE)
               .append(" · ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append("\n\n== 现在的任务 ==\n");
@@ -146,7 +148,12 @@ public final class AboutActivity extends Activity {
                     sb.append(new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
                 }
             }
-            byte[] data = sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private void exportLog() {
+        try {
+            byte[] data = buildLog();
             java.io.File outDir = DmApp.downloadDir();
             outDir.mkdirs();
             // 原来的 DM日志.txt 可能是以前装的 DM 建的（卸载重装后没有权限覆盖），就删掉重写、换个名字，
@@ -174,6 +181,66 @@ public final class AboutActivity extends Activity {
         } catch (Exception e) {
             Tr.toast(this, "导出日志失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
         }
+    }
+
+    // ================= 上传日志（点了才传，传到用户自己的 GitHub 私有仓库） =================
+    private android.content.SharedPreferences logPrefs() { return getSharedPreferences("logup", MODE_PRIVATE); }
+
+    private void uploadLog() {
+        if (logPrefs().getString("token", "").isEmpty()) { logUploadSetup(this::uploadLog); return; }
+        android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, null, Tr.t("正在上传日志…"), true, false);
+        new Thread(() -> {
+            String msg, path = com.dm.core.LogUpload.pathFor("android", android.os.Build.MODEL, new java.util.Date());
+            boolean ok = false;
+            try {
+                com.dm.core.DmLog.w("上传日志：" + path);
+                com.dm.core.LogUpload.upload(logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO), logPrefs().getString("token", ""), path, buildLog());
+                msg = Tr.t("日志已上传：") + path.substring(path.lastIndexOf('/') + 1) + "\n\n" + Tr.t("跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。");
+                ok = true;
+            } catch (Exception e) {
+                msg = Tr.t("上传失败：") + e.getMessage();
+                com.dm.core.DmLog.w("上传日志失败：" + e.getMessage());
+            }
+            final String m = msg;
+            final boolean fOk = ok;
+            runOnUiThread(() -> {
+                pd.dismiss();
+                android.app.AlertDialog.Builder b = new Tr.Builder(this).setTitle(fOk ? "上传好了" : "没有上传").setMessage(m).setPositiveButton("知道了", null);
+                if (!fOk) b.setNeutralButton("改设置", (d, w) -> logUploadSetup(this::uploadLog));
+                b.show();
+            });
+        }, "DM-上传日志").start();
+    }
+
+    /** 填 GitHub 仓库和密钥（只存在这台手机上）；done 不是 null 时填好后接着上传 */
+    private void logUploadSetup(Runnable done) {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), 0);
+        box.addView(Ui.text(this, Tr.t("日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。\n\n密钥这样建：GitHub 网页 → 右上角头像 → Settings → Developer settings → Fine-grained tokens → Generate new token：Repository access 选这个仓库，Permissions 里 Contents 选 Read and write。密钥只存在这台手机上。"), 12.5f, Ui.MUTED, false));
+        android.widget.EditText repo = new android.widget.EditText(this);
+        repo.setHint(Tr.t("仓库，例如 serven918/download-manager"));
+        repo.setSingleLine(true);
+        repo.setText(logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO));
+        box.addView(repo, Ui.margins(Ui.lp(-1, -2), this, 0, 10, 0, 0));
+        android.widget.EditText tok = new android.widget.EditText(this);
+        tok.setHint(Tr.t("GitHub 密钥（github_pat_ 开头）"));
+        tok.setSingleLine(true);
+        tok.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (!logPrefs().getString("token", "").isEmpty()) tok.setHint(Tr.t("已经填过；不改就留空"));
+        box.addView(tok, Ui.lp(-1, -2));
+        new Tr.Builder(this).setTitle("上传日志的设置").setView(box)
+                .setNegativeButton("取消", null)
+                .setNeutralButton("清除密钥", (d, w) -> { logPrefs().edit().remove("token").apply(); Tr.toast(this, "已清除密钥", android.widget.Toast.LENGTH_SHORT).show(); })
+                .setPositiveButton("保存", (d, w) -> {
+                    String r = repo.getText().toString().trim(), t = tok.getText().toString().trim();
+                    if (!r.matches("[\\w.-]+/[\\w.-]+")) { Tr.toast(this, "仓库要写成“用户名/仓库名”", android.widget.Toast.LENGTH_LONG).show(); return; }
+                    android.content.SharedPreferences.Editor e = logPrefs().edit().putString("repo", r);
+                    if (!t.isEmpty()) e.putString("token", t);
+                    e.apply();
+                    if (logPrefs().getString("token", "").isEmpty()) { Tr.toast(this, "还没有填密钥", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                    if (done != null) done.run(); else Tr.toast(this, "已保存", android.widget.Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     /** 写文件，写不了返回 false；deleteFirst：先删掉原来的再写 */

@@ -37,3 +37,23 @@
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
   addEventListener('scroll', later, { passive: true });
 })();
+
+// YouTube 视频前面、中间插的广告：自动跳过（静音快进到广告结尾，能点“跳过”就点），广告完了恢复声音
+(function () {
+  if (window.__dmYtAd || !/(^|\.)youtube\.com$/i.test(location.hostname)) return;
+  window.__dmYtAd = 1;
+  var muted = false;
+  setInterval(function () {
+    try {
+      var p = document.querySelector('#movie_player, .html5-video-player');
+      var v = p && p.querySelector('video');
+      if (!v) return;
+      if (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')) {
+        if (!v.muted) { v.muted = true; muted = true; }
+        if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.3) v.currentTime = v.duration - 0.1;
+        var sk = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, button[class*="skip-button"], [id^="skip-button"] button');
+        if (sk) sk.click();
+      } else if (muted) { v.muted = false; muted = false; }
+    } catch (e) { /* ignore */ }
+  }, 400);
+})();

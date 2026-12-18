@@ -680,5 +680,14 @@
  "点下载链接后不弹出新建窗口，直接开始下载，下载完成也不弹通知（下载视频还是会先问名字）": "Downloads start right away without the New task window, and no notification when finished (videos still ask for a name first)",
  "已打开静默下载：浏览器里点下载直接开始下载，下载完成也不弹通知（下载视频还是会先问名字）": "Silent download on: browser downloads start right away with no notification when finished (videos still ask for a name first)",
  "名字后面要不要“-第N集”": "Whether to add \"-第N集\" after the name",
- "第N集": "Ep. N"
+ "第N集": "Ep. N",
+ "上传日志": "Upload log",
+ "出了问题点这里：把日志传到你自己设置的 GitHub 私有仓库（点了才传）": "Having problems? Upload the log to your own private GitHub repository (only when you click)",
+ "上传日志的设置": "Log upload settings",
+ "清除密钥": "Clear key",
+ "正在上传日志…": "Uploading log…",
+ "已清除密钥": "Key cleared",
+ "还没有填密钥": "No key entered yet",
+ "已保存": "Saved",
+ "仓库要写成“用户名/仓库名”": "Write the repository as “user/repo”"
 }

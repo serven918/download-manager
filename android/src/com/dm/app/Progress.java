@@ -61,6 +61,12 @@ final class Progress {
     static long seen(SharedPreferences sp, File f) { return seen(sp, f.getAbsolutePath()); }
 
     /** 看过了（播放超过 5 秒或看完） */
+    /** 列表上显示的进度：看到 02:08 / 05:56；看完了（离结尾不到 5 秒）显示“看完了 · 07:00” */
+    static String label(int pos, int dur) {
+        if (dur > 0 && pos >= dur - 5000) return Tr.t("看完了") + " · " + PlayerActivity.fmt(dur);
+        return Tr.t("看到 ") + PlayerActivity.fmt(pos) + (dur > 0 ? " / " + PlayerActivity.fmt(dur) : "");
+    }
+
     static void markSeen(SharedPreferences.Editor e, String key) {
         long now = System.currentTimeMillis();
         e.putLong("seen:" + key, now);

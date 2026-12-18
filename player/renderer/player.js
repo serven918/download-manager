@@ -17,6 +17,8 @@ const player = (() => {
   let loadedFor = null; // 现在 <video> 里放的是哪一项（加载好了才算），没加载好不记进度
   const fps = new Map(); // 文件路径 → 指纹
   const fpOf = (it) => (it && it.path ? fps.get(it.path) : null);
+  /** 列表上显示的进度：看到 02:08 / 05:56；看完了（离结尾不到 5 秒）显示“看完了 · 07:00”（和安卓 DM 一样） */
+  const progLabel = (pos, dur) => (dur && pos >= dur - 5 ? '看完了 · ' + fmtTime(dur) : '看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : ''));
   const prog = {
     // 先按文件本身（指纹）找：同一个位置以前放过别的视频（删了重下、改成了以前用过的名字），按位置找会拿到那个视频的进度
     // 这个位置记的是不是现在这个文件：记的时候存了文件指纹（pfp），对不上就是换成了别的视频，不用位置上的旧记录
@@ -99,7 +101,7 @@ const player = (() => {
     const items = await window.dmp.expandFiles(paths);
     if (!items.length) return toast('没有可以播放的视频或音频');
     // 只打开一个文件时，把同一个文件夹里的其他视频也放进列表（方便连续看）
-    if (items.length === 1 && settings.autoFolder && items[0].path) {
+    if (items.length === 1 && settings.autoFolder && items[0].path && playFirst) {
       const sib = await window.dmp.siblings(items[0].path);
       if (sib.length > 1) return addItems(sib, true, sib.findIndex((s) => s.path === items[0].path));
     }
@@ -238,7 +240,7 @@ const player = (() => {
   video.addEventListener('canplay', () => { $('#spinner').hidden = true; });
   video.addEventListener('pause', () => { updatePlayIcon(); if (idx >= 0 && !video.ended) $('#bigPlay').hidden = false; savePos(); });
   video.addEventListener('play', updatePlayIcon);
-  video.addEventListener('ended', () => { const it = list[idx]; if (!it || it !== loadedFor) return; /* 上一个视频留下的“播完了”，不是这一个 */ prog.delPos(it); prog.markSeen(it); onEnded(); });
+  video.addEventListener('ended', () => { const it = list[idx]; if (!it || it !== loadedFor) return; /* 上一个视频留下的“播完了”，不是这一个 */ if (video.duration) { prog.setDur(it, Math.floor(video.duration)); prog.setPos(it, Math.floor(video.duration)); } prog.markSeen(it); onEnded(); }); // 看完了：记成看到结尾
   video.addEventListener('timeupdate', () => {
     updateTime();
     if (abA != null && abB != null && video.currentTime >= abB) video.currentTime = abA; // A-B 循环
@@ -287,8 +289,8 @@ const player = (() => {
     const it = list[idx];
     if (!it || it !== loadedFor || !settings.resume || !video.duration) return;
     const t = video.currentTime;
-    if (t > 5) prog.markSeen(it); // 播放超过 5 秒就算看过（看完了也一直算）
-    if (t > 5 && t < video.duration - 5) prog.setPos(it, Math.floor(t)); else prog.delPos(it);
+    // 只看了一两秒也记下来；快看完、看完了的也记着（列表上显示“看完了”，下次从头播）（和安卓 DM 一样）
+    if (t >= 1) { prog.markSeen(it); prog.setPos(it, Math.floor(t)); }
     prog.setDur(it, Math.floor(video.duration));
   }
   setInterval(() => { if (!video.paused) savePos(); }, 2000); // 每 2 秒记一次
@@ -313,7 +315,7 @@ const player = (() => {
     for (const x of r) {
       const d = document.createElement('div');
       const pos = prog.pos(x);
-      d.innerHTML = `<span data-no-tr>${esc(x.name)}</span><small>${pos ? '看到 ' + fmtTime(pos) : ''}</small><button class="rx" title="从最近播放里去掉（不删除文件）">✕</button>`;
+      d.innerHTML = `<span data-no-tr>${esc(x.name)}</span><small>${pos ? progLabel(pos, prog.dur(x)) : ''}</small><button class="rx" title="从最近播放里去掉（不删除文件）">✕</button>`;
       d.onclick = () => addItems([x], true);
       d.querySelector('.rx').onclick = (e) => { e.stopPropagation(); store.set('recent', store.get('recent', []).filter((y) => y.url !== x.url)); renderRecent(); };
       box.appendChild(d);
@@ -1100,7 +1102,7 @@ const player = (() => {
   function updateFold() {
     const hs = $$('#plItems .plg');
     const anyOpen = hs.some((d) => d.classList.contains('open'));
-    $('#plFold').textContent = anyOpen ? '▴' : '▾'; // 播放列表很窄，用小箭头；鼠标放上去有说明
+    $('#plFold').textContent = anyOpen ? '收起' : '展开';
     $('#plFold').title = anyOpen ? '收起列表里所有的组' : '展开列表里所有的组';
     $('#plFold').classList.toggle('dim', !hs.length);
   }
@@ -1111,7 +1113,7 @@ const player = (() => {
       d.dataset.i = i;
       const pos = prog.pos(it), dur = prog.dur(it);
       const info = view === 'hidden' ? `${fmtSize(it.size)} · 隐藏中${it.missing ? ' · 文件找不到了' : ''}` : (it.remote ? '网络视频' : fmtSize(it.size));
-      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : num}</span><div class="m"><div title="${esc(it.name)}" data-no-tr>${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : prog.seen(it) > 1 ? '<i class="sep"> · </i><span>看过</span>' : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
+      d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : num}</span><div class="m"><div title="${esc(it.name)}" data-no-tr>${esc(it.name)}</div><small>${info}${pos ? ' · ' + progLabel(pos, dur) : prog.seen(it) > 1 ? '<i class="sep"> · </i><span>看过</span>' : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
       d.onclick = (e) => {
         // 点左边的勾选框：只选中 / 取消选中这一项，不播放
         if (e.target.closest('.ck')) { if (sel.has(it.url)) sel.delete(it.url); else sel.add(it.url); anchor = i; paintSel(); return; }

@@ -27,6 +27,7 @@ public final class DmApp extends Application {
         super.onCreate();
         instance = this;
         com.dm.core.DmLog.init(new java.io.File(getFilesDir(), "log"));
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> cleanMediaGhosts(this), 5000); // 媒体库里已经没了的文件的旧记录清掉
         android.content.SharedPreferences bp = getSharedPreferences("browser", MODE_PRIVATE);
         // 新加的默认过滤词：自己改过过滤词的也补进去（每个词只补一次，补过以后删掉也不会再加回来）
         java.util.Set<String> added = new java.util.HashSet<>(bp.getStringSet("titleJunkAdded", new java.util.HashSet<String>()));
@@ -88,6 +89,7 @@ public final class DmApp extends Application {
             manager = new TaskManager(new File(getFilesDir(), "data"), downloadDir().getAbsolutePath());
             // 画面和声音分开的视频（Instagram 等）：画面下完后把声音合进去
             manager.postProcess = t -> AvMerge.addAudio(new File(t.dir, t.filename), t.audioUrl, t.headers, getCacheDir());
+            manager.mediaChanged = paths -> mediaChanged(this, paths);
             manager.addListener(new TaskManager.Listener() {
                 @Override public void onUpdate() { }
                 @Override public void onCompleted(Task t) {
@@ -112,4 +114,29 @@ public final class DmApp extends Application {
     }
 
     public static float dp(Context c, float v) { return v * c.getResources().getDisplayMetrics().density; }
+
+    /** 文件删掉了、改名了、新加了：让手机的媒体库（“我的文件”、相册）更新。扫一个已经不存在的路径，媒体库就把它的旧记录去掉 */
+    public static void mediaChanged(android.content.Context c, String... paths) {
+        if (paths == null || paths.length == 0) return;
+        try { android.media.MediaScannerConnection.scanFile(c.getApplicationContext(), paths, null, null); } catch (Exception ignored) { }
+    }
+
+    /** 媒体库里 DM 文件夹下“文件已经没了”的旧记录：清掉（以前删除、改名时没告诉媒体库留下的） */
+    public static void cleanMediaGhosts(android.content.Context c) {
+        new Thread(() -> {
+            java.util.List<String> gone = new java.util.ArrayList<>();
+            String dir = downloadDir().getAbsolutePath();
+            try (android.database.Cursor cur = c.getContentResolver().query(android.provider.MediaStore.Files.getContentUri("external"),
+                    new String[]{android.provider.MediaStore.MediaColumns.DATA}, android.provider.MediaStore.MediaColumns.DATA + " LIKE ?", new String[]{dir + "/%"}, null)) {
+                while (cur != null && cur.moveToNext()) {
+                    String p = cur.getString(0);
+                    if (p != null && !new File(p).exists()) gone.add(p);
+                }
+            } catch (Exception e) { com.dm.core.DmLog.w("整理媒体库出错（不影响使用）：" + e); }
+            if (!gone.isEmpty()) {
+                com.dm.core.DmLog.w("媒体库里已经没了的旧记录：清掉 " + gone.size() + " 个");
+                mediaChanged(c, gone.toArray(new String[0]));
+            }
+        }, "DM-整理媒体库").start();
+    }
 }

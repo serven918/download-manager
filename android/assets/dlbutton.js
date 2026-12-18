@@ -6,6 +6,8 @@
 function dmDlButton(send) {
   if (window.__dmdl) return;
   window.__dmdl = 1;
+  // YouTube 的视频 DM 不下载，不放下载图标（免得点了也下不了）
+  if (/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(location.hostname)) return;
   var NS = 'http://www.w3.org/2000/svg';
   var btns = [];
   function make(v) {
@@ -62,7 +64,7 @@ function dmDlButton(send) {
           && cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0' && !document.fullscreenElement;
         x.b.style.display = ok ? 'flex' : 'none';
         if (ok) {
-          x.b.style.left = Math.round(Math.min(innerWidth - 46, Math.max(4, r.right - 46))) + 'px';
+          x.b.style.left = Math.round(Math.min(innerWidth - 92, Math.max(4, r.right - 92))) + 'px'; // 比右上角再往左一格，免得挡住网页自己右上角的按钮
           x.b.style.top = Math.round(Math.min(innerHeight - 46, Math.max(4, r.top + 8))) + 'px';
         }
         if (!x.b.isConnected) (document.body || document.documentElement).appendChild(x.b);

@@ -619,6 +619,7 @@ ipcMain.handle('install-update', async (_e, info) => {
 
 // 网页里的右键菜单、快捷键、新窗口
 const FEED_ADS_JS = fs.readFileSync(path.join(__dirname, 'feedads.js'), 'utf8'); // 和安卓 DM 同一份
+const APP_NAG_JS = fs.readFileSync(path.join(__dirname, 'appnag.js'), 'utf8'); // TikTok、抖音网页里催你“打开 App”的弹窗（和安卓 DM 同一份）
 const epWorkers = new Set(); // 全集下载在后台打开的网页：不弹新标签页
 ipcMain.on('ep-worker', (_e, id, on) => { if (on) epWorkers.add(id); else epWorkers.delete(id); });
 app.on('web-contents-created', (_e, wc) => {
@@ -632,6 +633,7 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('dom-ready', () => {
     extBridge.injectUserScripts(wc); // 扩展注册的用户脚本（例如 AdGuard 的去广告脚本）
     const host = (() => { try { return new URL(wc.getURL()).hostname; } catch (_) { return ''; } })();
+    wc.executeJavaScript((process.env.DMP_TEST ? 'window.__dmNagAll=1;' : '') + APP_NAG_JS, true).catch(() => {});
     if (settings.adblock && !adAllowed(host)) {
       wc.insertCSS(adblock.CSS).catch(() => {});
       wc.executeJavaScript(adblock.CLEAN_JS, true).catch(() => {}); // 去掉浮动的“下载 APP”之类的推广
@@ -791,6 +793,47 @@ ipcMain.handle('rename-media', async (_e, { path: p, vid, name, replace }) => {
 ipcMain.handle('vault-hide', (_e, items) => { const r = vault.hide(items); log.w(`隐藏视频 ${r.ok} 个，跳过 ${r.skipped} 个`); return r; });
 ipcMain.handle('vault-unhide', (_e, ids) => { const back = vault.unhide(ids); log.w(`恢复隐藏的视频 ${back.length} 个`); return back.map(mediaInfo); });
 ipcMain.handle('vault-delete-hidden', async (_e, ids) => { const r = await vault.deleteHidden(ids); forgetInDM(r.origs); log.w(`删除隐藏的视频 ${r.count} 个（${r.files} 个文件移到回收站）`); return r; });
+// ---------- 内网快传（和安卓 DM 播放器互相传文件，见 quicktransfer.js） ----------
+const qt = require('./quicktransfer');
+let qtSvc = null, qtSender = null, qtAskN = 0;
+const qtAsks = new Map();
+const qtSend = (ch, x) => { try { if (qtSender && !qtSender.isDestroyed()) qtSender.send(ch, x); } catch (_) { /* 窗口关了 */ } };
+const qtName = () => require('os').hostname() || '电脑';
+const qtDir = () => path.join(app.getPath('downloads'), 'DM快传');
+ipcMain.handle('qt-open', async (e) => {
+  qtSender = e.sender;
+  if (!qtSvc) {
+    qtSvc = await qt.start({
+      name: qtName(), kind: 'pc', dir: qtDir(), log: (...a) => log.w(...a),
+      // 对方要发文件过来：问一声（页面里弹框），2 分钟没回答就算不接收
+      ask: (o) => new Promise((resolve) => { const id = ++qtAskN; qtAsks.set(id, resolve); qtSend('qt-ask', { id, from: o.from, files: o.files }); }),
+      onProgress: (p) => qtSend('qt-recv-progress', p),
+      onFile: (f) => qtSend('qt-file', f),
+      onDone: (d) => qtSend('qt-recv-done', d),
+    });
+  }
+  return { name: qtName(), port: qtSvc.port, ips: qt.lanIPs(), udpOk: qtSvc.udpOk, dir: qtDir() };
+});
+ipcMain.handle('qt-answer', (_e, id, yes) => { const r = qtAsks.get(id); qtAsks.delete(id); if (r) r(!!yes); });
+ipcMain.handle('qt-close', () => { if (qtSvc) { qtSvc.stop(); qtSvc = null; log.w('快传：停止等待'); } for (const r of qtAsks.values()) r(false); qtAsks.clear(); });
+ipcMain.handle('qt-find', async () => (await qt.find({ timeout: 1200 })).filter((d) => !(d.self && qtSvc && d.port === qtSvc.port)));
+ipcMain.handle('qt-pick', async () => {
+  const r = await dialog.showOpenDialog(win, { title: '选择要发给对方的文件', properties: ['openFile', 'multiSelections'],
+    filters: [{ name: '视频和音频', extensions: ['mp4', 'm4v', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'srt', 'ass', 'vtt'] }, { name: '所有文件', extensions: ['*'] }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('qt-send', async (e, target, files) => {
+  try {
+    const r = await qt.send({ host: target.host, port: target.port, files, from: qtName(), onProgress: (p) => { try { e.sender.send('qt-send-progress', p); } catch (_) { /* */ } } });
+    log.w('快传：发给', target.host, r.ok ? `${r.sent} 个文件` : '对方没接收');
+    return r;
+  } catch (err) {
+    log.w('快传：发送失败', err.message);
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('qt-show-dir', () => { fs.mkdirSync(qtDir(), { recursive: true }); shell.openPath(qtDir()); });
+
 // ---------- 书签局域网同步（和安卓 DM 浏览器） ----------
 const bmsync = require('./bmsync');
 // 书签同步服务：配对过的手机随时能同步（DM-player 开着就行，缩在托盘里也行）；点“和手机同步…”时再打开配对码
@@ -953,6 +996,30 @@ ipcMain.handle('export-log', () => {
   const f = log.exportTo(app.getPath('downloads'), '== 扩展程序 ==\n' + (ex || '（没有）'));
   if (!process.env.DMP_TEST) shell.showItemInFolder(f);
   return f;
+});
+
+// 上传日志：只在用户点了才传，传到用户自己设置的 GitHub 私有仓库的 dm-logs 分支（见 logupload.js）
+const logup = require('./logupload');
+if (process.env.DM_LOGUP_API) logup.setApi(process.env.DM_LOGUP_API);
+let logStore = null;
+const logStoreOf = () => logStore || (logStore = logup.store(app.getPath('userData'), require('electron').safeStorage));
+ipcMain.handle('logup-config', () => logStoreOf().get());
+ipcMain.handle('logup-set', (_e, o) => logStoreOf().set(o || {}));
+ipcMain.handle('logup-upload', async () => {
+  const tok = logStoreOf().token();
+  if (!tok) return { needSetup: true };
+  const p = logup.pathFor('player', require('os').hostname());
+  try {
+    const f = log.exportTo(app.getPath('temp'), '== 扩展程序 ==\n' + (exts.info().map((x) => `${x.name} v${x.version} ${x.enabled ? '开' : '关'}`).join('\n') || '（没有）'));
+    const data = fs.readFileSync(f);
+    fs.rm(f, { force: true }, () => {});
+    log.w('上传日志：', p);
+    await logup.upload({ repo: logStoreOf().get().repo, token: tok, filePath: p, data });
+    return { ok: true, path: p };
+  } catch (e) {
+    log.w('上传日志失败：', e.message);
+    return { ok: false, error: e.message };
+  }
 });
 ipcMain.handle('clear-browser-data', async (_e, what) => {
   const ses = session.fromPartition(PARTITION);

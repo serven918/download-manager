@@ -84,6 +84,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         subtitle = Ui.text(this, "", 12, 0xCCFFFFFF, false);
         titles.addView(subtitle);
         bar.addView(titles, Ui.lp(0, -2, 1));
+        bar.addView(barBtn("快传", v -> startActivity(new Intent(this, QuickActivity.class)))); // 内网快传：和电脑互相传视频
         bar.addView(barBtn("导入", v -> askImport()));
         bar.addView(barBtn("多选", v -> setSelecting(true)));
         bar.addView(barBtn("设置", v -> startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "player"))));
@@ -108,6 +109,13 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             if ("hidden".equals(filter)) restore(l); else askHide(l);
         });
         sb.addView(hideBtn);
+        sb.addView(barBtn("快传", v -> {
+            ArrayList<String> l = new ArrayList<>();
+            for (Item it : shown) if (selected.contains(it.file.getAbsolutePath())) l.add(it.file.getAbsolutePath());
+            if (l.isEmpty()) { Tr.toast(this, "请先勾选要发的视频", Toast.LENGTH_SHORT).show(); return; }
+            startActivity(new Intent(this, QuickActivity.class).putStringArrayListExtra(QuickActivity.EXTRA_FILES, l));
+            setSelecting(false);
+        }));
         sb.addView(barBtn("删除", v -> {
             List<Item> l = new ArrayList<>();
             for (Item it : shown) if (selected.contains(it.file.getAbsolutePath())) l.add(it);
@@ -329,7 +337,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                         if (it.hid) {
                             // 隐藏的视频：文件已经挪进隐藏文件夹，自己删文件；下载列表里的任务一起去掉；马上从隐藏列表里消失
                             if (delFiles) {
-                                if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); }
+                                if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); } else DmApp.mediaChanged(this, path);
                                 getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(it.file.getName()).apply();
                             } else hidden.add(path);
                             if (tid != null) keepFileIds.add(tid);
@@ -338,7 +346,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                         else if (tid != null) ids.add(tid);
                         else if (delFiles) {
                             // 手机里其他应用的视频（“加入手机里所有视频”）：安卓 11 以上 DM 没权限删，改成只从列表去掉
-                            if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); }
+                            if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); } else DmApp.mediaChanged(this, path);
                         }
                         else hidden.add(path); // 文件夹里的文件：只是不在列表里显示
                         Progress.forget(ed, path);
@@ -514,6 +522,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             if (!replace) return "已经有同名的文件";
             // 用户同意了：先删掉同名的旧文件（看到哪里、已隐藏的记录一起清掉）
             if (!dst.delete()) return "同名的旧文件删不掉（DM 没有权限删除它）";
+            DmApp.mediaChanged(this, dst.getAbsolutePath());
             forget(dst);
             com.dm.core.DmLog.w("改名前删掉同名的旧文件：" + dst.getAbsolutePath());
         }
@@ -522,6 +531,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             else if (!src.renameTo(dst)) return "改名失败（可能是其他应用的视频，DM 没有权限）";
         } catch (Exception e) { return e.getMessage(); }
         String sp = src.getAbsolutePath(), dp = dst.getAbsolutePath();
+        if (it.task == null) DmApp.mediaChanged(this, sp, dp); // 下载器里的任务改名时下载器自己会通知
         SharedPreferences.Editor pe = pos.edit();
         for (String k : new String[]{"pos:", "dur:"}) {
             int v = pos.getInt(k + sp, 0);
@@ -1082,7 +1092,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             String date = new java.text.SimpleDateFormat("M月d日", java.util.Locale.CHINA).format(new java.util.Date(it.file.lastModified()));
             mid.addView(Ui.text(a, ext + " · " + Util.fmtBytes(it.file.length()) + " · " + date, 11, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), a, 0, 4, 0, 0));
             if (p > 0) {
-                TextView seen = Ui.text(a, "看到 " + PlayerActivity.fmt(p) + (total > 0 ? " / " + PlayerActivity.fmt(total) : ""), 11, Ui.ACCENT, true);
+                TextView seen = Ui.text(a, Progress.label(p, (int) total), 11, Ui.ACCENT, true);
                 seen.setPadding(Ui.dp(a, 7), Ui.dp(a, 1), Ui.dp(a, 7), Ui.dp(a, 1));
                 seen.setBackground(Ui.pill(Ui.soft ? 0x1F3D8A7E : 0xFFEAF1FF, 0, a));
                 mid.addView(seen, Ui.margins(Ui.lp(-2, -2), a, 0, 5, 0, 0));

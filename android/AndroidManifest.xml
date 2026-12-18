@@ -74,6 +74,14 @@
                 <data android:mimeType="application/*" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+            <!-- 微信等“更多打开方式”：网页地址也能选“DM+”（打开下载，网页里的视频会自动找出来） -->
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
             <!-- 浏览器把“以文件结尾的链接”交给其他 App 打开时（例如 Firefox 的“外部下载管理器”），DM 出现在可选列表里 -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.VIEW" />
@@ -155,6 +163,49 @@
             </intent-filter>
         </activity>
 
+        <!-- “更多打开方式”、分享里的“DM浏览器”“DM播放器”：先到 OpenWithActivity，再打开浏览器 / 播放器 -->
+        <activity
+            android:name="com.dm.app.OpenWithActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity-alias
+            android:name="com.dm.app.OpenBrowser"
+            android:targetActivity="com.dm.app.OpenWithActivity"
+            android:exported="true"
+            android:label="DM浏览器">
+                <intent-filter>
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:scheme="http" />
+                    <data android:scheme="https" />
+                </intent-filter>
+                <intent-filter>
+                    <action android:name="android.intent.action.SEND" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <data android:mimeType="text/plain" />
+                </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="com.dm.app.OpenPlayer"
+            android:targetActivity="com.dm.app.OpenWithActivity"
+            android:exported="true"
+            android:label="DM播放器">
+                <intent-filter>
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <category android:name="android.intent.category.BROWSABLE" />
+                    <data android:scheme="http" />
+                    <data android:scheme="https" />
+                </intent-filter>
+                <intent-filter>
+                    <action android:name="android.intent.action.SEND" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <data android:mimeType="text/plain" />
+                </intent-filter>
+        </activity-alias>
         <activity android:name="com.dm.app.SettingsActivity" android:exported="false" android:label="设置" />
         <activity android:name="com.dm.app.HelpActivity" android:exported="false" android:label="使用说明" />
         <activity android:name="com.dm.app.AboutActivity" android:exported="false" android:label="关于 DM" />
@@ -177,6 +228,12 @@
             android:exported="false"
             android:label="DM 播放器"
             android:launchMode="singleTop"
+            android:theme="@style/AppTheme" />
+        <!-- 内网快传：和电脑 DM-player 互相传视频 -->
+        <activity
+            android:name="com.dm.app.QuickActivity"
+            android:exported="false"
+            android:label="内网快传"
             android:theme="@style/AppTheme" />
         <!-- DM 浏览器 -->
         <activity

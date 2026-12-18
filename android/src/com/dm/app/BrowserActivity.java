@@ -277,28 +277,90 @@ public final class BrowserActivity extends Activity {
     }
 
     /** 工具栏上的“扩展”：手机网页组件不能运行 Chrome 扩展，这里放能用的：广告拦截扩展（拦截规则）和翻译网页 */
+    /** “扩展”：一行一个功能，能开关的右边带开关，一眼看出现在开着哪个 */
     private void showExtensions() {
+        final Tab t = cur;
+        final boolean page = t.url != null && t.url.startsWith("http");
         List<com.dm.core.ExtRules.Set> ers = com.dm.core.ExtRules.list();
         int on = 0;
         for (com.dm.core.ExtRules.Set s : ers) if (s.enabled) on++;
-        String[] items = {
-                Tr.t(cur.trOn ? "关掉双语翻译（网页恢复原样）" : "双语翻译（每段下面显示中文，和沉浸式翻译一样）"),
-                Tr.t("用谷歌翻译打开这个网页（整页换成中文）"),
-                Tr.t("广告拦截扩展") + (ers.isEmpty() ? Tr.t("（导入 AdGuard 等 .crx）") : "（" + on + " / " + ers.size() + Tr.t(" 个启用）")),
-        };
-        // 注意：对话框同时设了说明文字的话，列表不显示，所以说明放在标题里
-        new Tr.Builder(this).setTitle("扩展（DM 浏览器自带的）")
-                .setItems(items, (d, w) -> {
-                    if (w == 0) toggleTranslate(cur);
-                    else if (w == 1) {
-                        String u = cur.url;
-                        if (u == null || !u.startsWith("http")) { Tr.toast(this, "先打开一个网页", Toast.LENGTH_SHORT).show(); return; }
-                        com.dm.core.DmLog.w("翻译网页：" + u);
-                        cur.web.loadUrl("https://translate.google.com/translate?sl=auto&tl=zh-CN&u=" + Uri.encode(u));
-                    } else startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "browser").putExtra("openExt", true));
-                })
-                .setPositiveButton("关闭", null)
-                .show();
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
+        final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+        // 双语翻译
+        extRow(box, Tr.t("双语翻译"), Tr.t(t.trOn ? "已打开：每段下面显示中文" : "每段下面显示中文（和沉浸式翻译一样）"), page ? Boolean.valueOf(t.trOn) : null,
+                () -> { dlg[0].dismiss(); toggleTranslate(t); });
+        // 网页边上的“译”悬浮按钮
+        final boolean ball = prefs.getBoolean("trBall", true);
+        extRow(box, Tr.t("网页边上的“译”按钮"), Tr.t(ball ? "已显示：在网页右边点“译”就能翻译，可以上下拖" : "已隐藏"), Boolean.valueOf(ball), () -> {
+            dlg[0].dismiss();
+            prefs.edit().putBoolean("trBall", !ball).apply();
+            for (Tab x : tabs) if (x.url != null && x.url.startsWith("http")) {
+                if (ball) x.web.evaluateJavascript("document.querySelectorAll('[data-dm-tr]').forEach(function(e){e.remove()});window.__dmTrBall=0", null);
+                else if (assetJs("trball.js") != null) x.web.evaluateJavascript(assetJs("trball.js") + ";dmTrBall(function(){DM.trToggle()}," + x.trOn + ");", null);
+            }
+            Tr.toast(this, ball ? "已隐藏网页边上的“译”按钮" : "已显示网页边上的“译”按钮", Toast.LENGTH_SHORT).show();
+        });
+        // 整页翻译
+        extRow(box, Tr.t("整页翻译成中文"), Tr.t("用谷歌翻译打开这个网页"), null, () -> {
+            dlg[0].dismiss();
+            if (!page) { Tr.toast(this, "先打开一个网页", Toast.LENGTH_SHORT).show(); return; }
+            com.dm.core.DmLog.w("翻译网页：" + t.url);
+            t.web.loadUrl("https://translate.google.com/translate?sl=auto&tl=zh-CN&u=" + Uri.encode(t.url));
+        });
+        // 广告拦截（这个网站）
+        final boolean all = prefs.getBoolean("adblock", true);
+        final String host = page ? hostOf(t.url) : "";
+        final boolean siteOn = all && page && !adAllowed(host);
+        String adSub = !all ? Tr.t("已在浏览器设置里关掉，打开开关重新开启")
+                : !page ? Tr.t("打开网页后可以单独设置每个网站")
+                : siteOn ? Tr.t("本页已拦截 ") + t.blocked + Tr.t(" 个广告") : host + Tr.t(" 不拦截广告");
+        extRow(box, Tr.t("广告拦截"), adSub, all && !page ? null : Boolean.valueOf(siteOn), () -> {
+            dlg[0].dismiss();
+            if (!all) { prefs.edit().putBoolean("adblock", true).apply(); Tr.toast(this, "广告拦截已打开", Toast.LENGTH_SHORT).show(); }
+            else if (page) {
+                java.util.Set<String> st = new java.util.HashSet<>(prefs.getStringSet("adAllow", new java.util.HashSet<String>()));
+                if (siteOn) st.add(host); else st.remove(host);
+                prefs.edit().putStringSet("adAllow", st).apply();
+                Tr.toast(this, siteOn ? host + Tr.t(" 不再拦截广告") : Tr.t("已对 ") + host + Tr.t(" 恢复拦截广告"), Toast.LENGTH_SHORT).show();
+            }
+            if (page) t.web.reload();
+        });
+        // 导入的扩展
+        extRow(box, Tr.t("管理扩展"), ers.isEmpty() ? Tr.t("导入 AdGuard 等广告拦截扩展（.crx）") : Tr.t("已导入 ") + ers.size() + Tr.t(" 个，启用 ") + on + Tr.t(" 个"), null, () -> {
+            dlg[0].dismiss();
+            startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "browser").putExtra("openExt", true));
+        });
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        dlg[0] = new Tr.Builder(this).setTitle("扩展").setView(sv).setPositiveButton("关闭", null).create();
+        dlg[0].show();
+    }
+
+    /** 扩展菜单的一行：名字 + 下面一行小字说明；sw 不是 null 时右边显示开关（开 / 关），点整行或开关都执行 run */
+    private void extRow(LinearLayout box, String name, String sub, Boolean sw, Runnable run) {
+        LinearLayout r = Ui.row(this);
+        r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        r.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12));
+        r.setBackground(Ui.ripple(this));
+        LinearLayout tx = Ui.col(this);
+        tx.addView(Ui.text(this, name, 16, Ui.TEXT, true));
+        TextView st = Ui.text(this, sub, 12.5f, Ui.MUTED, false);
+        st.setPadding(0, Ui.dp(this, 2), 0, 0);
+        tx.addView(st);
+        r.addView(tx, Ui.lp(0, -2, 1));
+        if (sw != null) {
+            android.widget.Switch s = new android.widget.Switch(this);
+            s.setChecked(sw);
+            Ui.styleSwitch(s);
+            s.setOnClickListener(v -> run.run());
+            r.addView(s, Ui.lp(-2, -2));
+        } else {
+            TextView arrow = Ui.text(this, "›", 22, Ui.MUTED, false);
+            r.addView(arrow, Ui.lp(-2, -2));
+        }
+        r.setOnClickListener(v -> run.run());
+        box.addView(r, Ui.lp(-1, -2));
     }
 
     // ================= 双语翻译 =================
@@ -317,16 +379,21 @@ public final class BrowserActivity extends Activity {
         return trJsCode.isEmpty() ? null : trJsCode;
     }
 
+    /** 开 / 关以后网页边上的“译”变颜色（开着是绿的） */
+    private void trShow(Tab t) { t.web.evaluateJavascript("window.__dmTrBallSet&&window.__dmTrBallSet(" + t.trOn + ")", null); }
+
     private void toggleTranslate(Tab t) {
         if (t == null || t.url == null || !t.url.startsWith("http") || trJs() == null) { Tr.toast(this, "先打开一个网页", Toast.LENGTH_SHORT).show(); return; }
         if (t.trOn) {
             t.trOn = false;
             t.web.evaluateJavascript(trJs() + "().clear()", null);
+            trShow(t);
             Tr.toast(this, "已关掉双语翻译", Toast.LENGTH_SHORT).show();
             return;
         }
         Runnable start = () -> {
             t.trOn = true;
+            trShow(t);
             com.dm.core.DmLog.w("双语翻译：打开 " + t.url);
             Tr.toast(this, "双语翻译已打开：每段下面显示中文", Toast.LENGTH_SHORT).show();
             trTick(t);
@@ -406,7 +473,7 @@ public final class BrowserActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                return handleScheme(t, r.getUrl().toString());
+                return handleScheme(t, r.getUrl().toString(), r.hasGesture());
             }
 
             @Override
@@ -433,6 +500,10 @@ public final class BrowserActivity extends Activity {
                         v.evaluateJavascript(VIDEO_JS, null);
                     }
                     if (adBlockOn(u)) { v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); } // 隐藏网页里的广告位、信息流里的广告帖子
+                    // 网页右边的“译”悬浮按钮（和沉浸式翻译一样，assets/trball.js 和电脑 DM-player 同一份）
+                    if (prefs.getBoolean("trBall", true) && u != null && u.startsWith("http") && assetJs("trball.js") != null)
+                        v.evaluateJavascript(assetJs("trball.js") + ";dmTrBall(function(){DM.trToggle()}," + t.trOn + ");", null);
+                    String nag = assetJs("appnag.js"); if (nag != null) v.evaluateJavascript(nag, null); // TikTok、抖音网页里催你“打开 App”的弹窗
                     if (prefs.getBoolean("sniff", true)) v.evaluateJavascript(com.dm.core.SiteFix.MEDIA_JS, null); // 读正在播放的视频地址
                     // 网页里的视频右上角放下载图标：点一下只下载这一个（和电脑 DM-player 用同一份脚本 assets/dlbutton.js）
                     if (prefs.getBoolean("dlIcon", true) && u != null && u.startsWith("http") && dlButtonJs() != null)
@@ -800,7 +871,10 @@ public final class BrowserActivity extends Activity {
     }
 
     /** 非 http 链接（打开某个 App 的链接）：问一下再打开，不让网页偷偷跳走 */
-    private boolean handleScheme(Tab t, String url) {
+    /** 这次打开 DM 期间，点过“不打开”的网站：同一个网站再想打开应用就不再问 */
+    private final java.util.Set<String> noAppSites = new java.util.HashSet<>();
+
+    private boolean handleScheme(Tab t, String url, boolean gesture) {
         if (url.startsWith("http://") || url.startsWith("https://")) return false;
         // DM 主页上的按钮（添加、编辑常用网站，管理书签）：用链接触发，所有手机都可靠
         if (url.startsWith("dmact:")) {
@@ -816,6 +890,15 @@ public final class BrowserActivity extends Activity {
             return true;
         }
         if (t != cur) return true; // 后台标签页里的网页不弹提示
+        String site = "";
+        try { site = Uri.parse(t.url).getHost(); } catch (Exception ignored) { }
+        if (site == null) site = "";
+        // 不是你点出来的（网页自己偷偷要打开 App，例如 TikTok、百度一打开就跳）：直接拦下，不弹框
+        if (!gesture || noAppSites.contains(site)) {
+            com.dm.core.DmLog.w("网页自己想打开其他应用，已拦下（" + (gesture ? "这个网站点过不打开" : "不是点出来的") + "）：" + (url.length() > 120 ? url.substring(0, 120) + "…" : url));
+            return true;
+        }
+        final String fSite = site;
         Intent open;
         try { open = url.startsWith("intent:") ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(url)); }
         catch (Exception e) { return true; }
@@ -838,7 +921,7 @@ public final class BrowserActivity extends Activity {
         android.app.AlertDialog.Builder b = new Tr.Builder(this)
                 .setTitle(app != null ? Tr.t("网页想打开“") + app + Tr.t("”应用") : Tr.t("网页想打开其他应用（") + info.scheme + "）")
                 .setMessage(msg.toString())
-                .setNegativeButton("不打开", null);
+                .setNegativeButton("不打开", (d, w) -> { if (!fSite.isEmpty()) noAppSites.add(fSite); });
         Runnable openApp = () -> {
             try { startActivity(fOpen); }
             catch (Exception e) {
@@ -894,6 +977,10 @@ public final class BrowserActivity extends Activity {
         }
 
         /** 网页里视频右上角的下载图标：只下载这一个视频 */
+        /** 点了网页边上的“译” */
+        @JavascriptInterface
+        public void trToggle() { h.post(() -> { if (t == cur) toggleTranslate(t); }); }
+
         @JavascriptInterface
         public void dlThis(String src, double dur) { h.post(() -> { if (t == cur) downloadThis(src, dur); }); }
 
@@ -1236,7 +1323,7 @@ public final class BrowserActivity extends Activity {
                 .setNegativeButton("关闭", null);
         final org.json.JSONObject ser = curSeries;
         // 三个按钮要排成一排：字短一点（太长了安卓会把按钮一个一个竖着排）
-        if (ser != null) b.setPositiveButton(Tr.t("全集") + " " + ser.optInt("total") + " " + Tr.t("集"), (d, w) -> downloadSeries(ser));
+        if (ser != null) b.setPositiveButton(Tr.t("全集下载"), (d, w) -> downloadSeries(ser)); // 一共几集写在标题和下一步的对话框里
         else if (list.size() > 1) b.setPositiveButton(Tr.t("全部") + " " + list.size() + " " + Tr.t("个"), (d, w) -> downloadAll(entries)); // 不是连续剧：不叫“全集”
         b.setNeutralButton("重新检测", (d, w) -> clearSniffed());
         b.show();
@@ -1302,6 +1389,21 @@ public final class BrowserActivity extends Activity {
     // 网页上有选集时，“全集下载”一集一集在后台打开（和你自己点第 2 集、第 3 集一样），等网页开始放这一集，就把视频交给 DM。
     // 带锁的（付费、会员）不打开，已经下过的跳过。找集数的网页脚本 assets/episodes.js 和电脑 DM-player 是同一份。
 
+    private static final java.util.Map<String, String> assetCache = new java.util.HashMap<>();
+    /** 读 assets 里的网页脚本（读一次就记住） */
+    private String assetJs(String name) {
+        String s = assetCache.get(name);
+        if (s == null) {
+            try (java.io.InputStream in = getAssets().open(name)) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                s = bo.toString("UTF-8");
+            } catch (Exception e) { s = ""; }
+            assetCache.put(name, s);
+        }
+        return s.isEmpty() ? null : s;
+    }
     private static String feedJs;
     /** Instagram 等信息流里标着“광고 / Sponsored / 广告”的帖子（assets/feedads.js，和电脑 DM-player 同一份） */
     private String feedAdsJs() {
@@ -2624,11 +2726,16 @@ public final class BrowserActivity extends Activity {
         }
     }
 
+    private long lastBack;
     @Override
     public void onBackPressed() {
         if (fullView != null) { exitFull(); return; }
         if (switcher.getVisibility() == View.VISIBLE) { hideSwitcher(); return; }
-        if (cur.web.canGoBack()) { cur.web.goBack(); return; }
+        // 手机的返回键：按一次是网页后退；连着很快再按一次（1.5 秒内）就离开浏览器，回到上一个界面
+        long now = System.currentTimeMillis();
+        if (now - lastBack < 1500) { lastBack = 0; super.onBackPressed(); return; }
+        lastBack = now;
+        if (cur.web.canGoBack()) { cur.web.goBack(); Tr.toast(this, "已后退；再按一次返回键离开浏览器", Toast.LENGTH_SHORT).show(); return; }
         boolean atCustomHome = "custom".equals(prefs.getString("homeMode", "dm")) && cur.url != null && cur.url.equals(prefs.getString("homeUrl", ""));
         if (!isHome(cur.url) && !atCustomHome) { showHome(cur); return; }
         super.onBackPressed();

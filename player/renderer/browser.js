@@ -1,5 +1,5 @@
 'use strict';
-/* global $, $$, store, settings, saveSettings, SEARCH, fmtTime, fmtSize, esc, toast, ask, confirmBox, player */
+/* global dmTrBall, $, $$, store, settings, saveSettings, SEARCH, fmtTime, fmtSize, esc, toast, ask, confirmBox, player */
 // DM-player 浏览器：仿 Chrome 的标签页、地址栏、书签、历史，网页视频一键用 DM-player 播放或交给 DM 下载
 
 const content = $('#content');
@@ -77,6 +77,8 @@ function hookWebview(t) {
     if (!t.wcId) { try { t.wcId = wv.getWebContentsId(); if (t === active && window.dmp.extActiveTab) window.dmp.extActiveTab(t.wcId); } catch (_) { /* ignore */ } }
     // 网页里的视频右上角放下载图标：点一下只下载这一个（见 dlbutton.js）
     if (settings.dlIcon !== false && /^https?:/i.test(wv.getURL())) wv.executeJavaScript('(' + dmDlButton.toString() + ')(function(s,d){console.log("__DMDL__"+JSON.stringify({s:s,d:d}))})').catch(() => {});
+    // 网页右边的“译”悬浮按钮（和沉浸式翻译一样，见 trball.js）
+    if (settings.trBall !== false && /^https?:/i.test(wv.getURL())) wv.executeJavaScript('(' + dmTrBall.toString() + ')(function(){console.log("__DMTR__")},' + !!t.trOn + ')').catch(() => {});
     if (t.zoom !== 1) wv.setZoomFactor(t.zoom);
   });
   wv.addEventListener('did-start-loading', () => { t.loading = true; renderTabs(); if (t === active) updateBar(); });
@@ -95,6 +97,7 @@ function hookWebview(t) {
   // 网页不刷新整页就换了网址（例如选集）：地址栏一起更新
   wv.addEventListener('did-navigate-in-page', (e) => { if (!e.isMainFrame) return; t.url = e.url; if (t === active) updateBar(); addHistory(t); });
   wv.addEventListener('console-message', (e) => {
+    if (e.message === '__DMTR__') { if (window.__dmpTr) window.__dmpTr.toggleTranslate(t); return; } // 点了网页边上的“译”
     if (typeof e.message !== 'string' || !e.message.startsWith('__DMDL__')) return;
     let m = {};
     try { m = JSON.parse(e.message.slice(8)); } catch (_) { return; }
@@ -117,6 +120,7 @@ function activate(t) {
   if (!t) return;
   active = t;
   if (t.wcId && window.dmp.extActiveTab) window.dmp.extActiveTab(t.wcId);
+  { const tb = $('#extPins .tr-tb'); if (tb) tb.classList.toggle('on', !!t.trOn); } // 工具栏上的“译”跟着这个标签页变颜色
   for (const x of tabs) x.el.classList.toggle('active', x === t);
   renderTabs();
   updateBar();

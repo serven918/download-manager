@@ -13,6 +13,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dmp-test-'));
 app.setPath('userData', path.join(tmp, 'user'));
 app.setPath('pictures', path.join(tmp, 'pics'));
 process.env.DMP_TEST = '1';
+// 假的 GitHub：收“上传日志”
+const ghGot = [];
+const ghSrv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { ghGot.push({ m: req.method, u: req.url, auth: req.headers.authorization, body: b }); res.writeHead(201, { 'Content-Type': 'application/json' }); res.end('{"content":{"html_url":"x"}}'); }); });
+const ghPort = 47000 + Math.floor(Math.random() * 900);
+ghSrv.listen(ghPort, '127.0.0.1');
+ghSrv.unref();
+process.env.DM_LOGUP_API = 'http://127.0.0.1:' + ghPort;
 
 // 假的 Chrome：装了一个扩展（往网页里加标记，带弹出窗口）
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
@@ -125,9 +132,20 @@ const site = http.createServer((req, res) => {
     const post = (id, label, body) => `<article id="${id}" style="display:block;height:400px"><div><span>someone</span>${label ? '<div><span>' + label + '</span></div>' : ''}</div><div style="height:300px">${body}</div><p style="margin-top:20px"><span>광고</span></p></article>`;
     return res.end('<!doctype html><meta charset="utf-8"><title>feed</title>' + post('p1', '', 'hello friends') + post('p2', '광고', 'buy now buy now') + post('p3', '', 'normal post'));
   }
+  // 像 TikTok 网页：视频上面盖着“打开 App”的弹窗 + 半透明遮罩，还锁住了滚动；顶上的“앱 열기”小按钮不算弹窗
+  if (u.startsWith('/nag')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('<!doctype html><meta charset="utf-8"><title>nag</title><style>html,body{overflow:hidden;margin:0}</style><div id="top"><button>앱 열기</button></div><div id="player" style="position:fixed;inset:0"><video id="v" muted src="/media/a.mp4" style="width:320px;height:180px"></video></div><div id="mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"></div><div id="dlg" style="position:fixed;left:20px;right:20px;top:30%"><div><b>TikTok</b><h3>모든 앱 경험을 해보세요</h3><button>TikTok 열기</button></div></div>');
+  }
   if (u.startsWith('/english')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end('<!doctype html><meta charset="utf-8"><title>English page</title><h1>Hello world</h1><p>The quick brown fox jumps over the lazy dog.</p><p>这一段本来就是中文，不用翻译。</p><ul><li>First item</li><li>Second item</li></ul><pre>code stays</pre>');
+  }
+  // 像芒果TV：选集只列出 1~20，写着“60集全”，点“更多选集”后才出来 21~60
+  if (u.startsWith('/more60')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>更多选集</title><div class="hd"><b>选集</b><span>60集全 ›</span></div><div id="g"></div><button id="more">更多选集</button>
+<script>function draw(n){var g=document.getElementById('g');g.innerHTML='';for(var i=1;i<=n;i++){var d=document.createElement('div');d.className='ep';d.textContent=i;g.appendChild(d);}}draw(20);document.getElementById('more').onclick=function(){draw(60);this.remove();};</script>`);
   }
   if (u.startsWith('/series')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -497,6 +515,22 @@ app.whenReady().then(async () => {
       await sleep(800);
     }
 
+    // 15e2. 芒果TV 那样只列出 20 集、写着“60集全”：总集数算 60；要第 25 集时先点“更多选集”
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/more60')`);
+      await sleep(2000);
+      const wjs = (code) => js(`active.wv.executeJavaScript(${JSON.stringify(code)})`);
+      const epc = require('fs').readFileSync(require('path').join(__dirname, '../player/renderer/episodes.js'), 'utf8').replace(/^'use strict';/, '').replace(/if \(typeof module[\s\S]*$/, '');
+      await wjs(epc + ';window.__epc=1');
+      const sc = JSON.parse(await wjs('dmEpScan()'));
+      const g1 = await wjs('dmEpGo(25)');
+      await sleep(300);
+      const g2 = await wjs('dmEpGo(25)');
+      check(sc.total === 60 && sc.eps.length === 20 && g1 === 'retry' && g2 === 'clicked', `只列出 20 集、写着“60集全”：全集按 60 集算；要第 25 集时先点“更多选集”再点（${sc.total}、${g1}、${g2}）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(500);
+    }
+
     // 15f. 双语翻译（和沉浸式翻译一样）：每段原文下面显示中文；中文的、代码不翻；再点一次恢复原样
     {
       await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/english')`);
@@ -511,6 +545,25 @@ app.whenReady().then(async () => {
       await sleep(500);
       const left = await wjs(`document.querySelectorAll('[data-dmtr-out]').length`);
       check(left === 0, `再点一次双语翻译：译文全部去掉，网页恢复原样（剩 ${left} 个）`);
+      // 网页右边的“译”悬浮按钮：点一下打开（按钮变绿），再点一下关掉
+      const tap = `(function(){var b=document.querySelector('[data-dm-tr]');if(!b)return 'none';b.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));return 'ok'})()`;
+      const t1 = await wjs(tap);
+      await sleep(600);
+      const on1 = await js('!!active.trOn');
+      const col1 = await wjs(`getComputedStyle(document.querySelector('[data-dm-tr]')).backgroundColor`);
+      await wjs(tap);
+      await sleep(600);
+      const on2 = await js('!!active.trOn');
+      check(t1 === 'ok' && on1 && /22, 163, 74/.test(col1) && !on2, `网页右边的“译”悬浮按钮：点一下打开双语翻译并变绿，再点一下关掉（${t1}、${on1}、${col1}、${on2}）`);
+      // 固定到工具栏：工具栏出现“译”，点一下打开
+      await js(`saveSettings({ trPinned: true }); renderExtPins()`);
+      await sleep(400);
+      await js(`document.querySelector('#extPins .tr-tb').click()`);
+      await sleep(400);
+      const tb = await js(`({ on: !!active.trOn, cls: document.querySelector('#extPins .tr-tb').className })`);
+      check(tb.on && /\bon\b/.test(tb.cls), `“双语翻译”固定到工具栏：点工具栏上的“译”打开翻译，按钮变绿（${tb.cls}）`);
+      await js(`__dmpTr.toggleTranslate(active); saveSettings({ trPinned: false }); renderExtPins()`);
+      await sleep(300);
       await js(`closeTab(active); activate(window.__prevTab)`);
       await sleep(800);
     }
@@ -521,6 +574,16 @@ app.whenReady().then(async () => {
       await sleep(2500);
       const vis = await js(`active.wv.executeJavaScript("['p1','p2','p3'].map(function(i){return getComputedStyle(document.getElementById(i)).display})")`);
       check(JSON.stringify(vis) === '["block","none","block"]', `信息流里标着“광고”的广告帖子被隐藏，普通帖子还在（${vis.join('、')}）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(600);
+    }
+
+    // 15h. TikTok 网页里催你“打开 App”的弹窗和遮罩去掉，视频和顶上的小按钮还在，滚动放开
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/nag')`);
+      await sleep(2500);
+      const r = await js(`active.wv.executeJavaScript("['dlg','mask','player','top'].map(function(i){return getComputedStyle(document.getElementById(i)).display}).concat([getComputedStyle(document.body).overflow])")`);
+      check(JSON.stringify(r) === '["none","none","block","block","auto"]', `TikTok 网页里“TikTok 열기”弹窗和遮罩去掉了，视频还在（${r.join('、')}）`);
       await js(`closeTab(active); activate(window.__prevTab)`);
       await sleep(600);
     }
@@ -536,13 +599,56 @@ app.whenReady().then(async () => {
     await sleep(800);
     check(dmPaths.includes('/show'), `菜单“打开 DM 下载器”：通知 DM 显示主窗口（DM 收到 ${dmPaths.join(', ') || '没有请求'}）`);
 
+    // 17b. 内网快传：顶部工具栏“快传”打开窗口；手机发来文件时问一声，点“接收”后收到、加进播放列表
+    {
+      const qtm = require('../player/quicktransfer');
+      await js(`document.getElementById('tbQuick').click()`);
+      await sleep(1500);
+      const me = await js(`document.querySelector('#qtBox .qt-me') ? document.querySelector('#qtBox .qt-me').textContent : ''`);
+      const port = Number((/:(\d+)/.exec(me) || [])[1]);
+      const fsx = require('fs'), osx = require('os'), pathx = require('path');
+      const src = pathx.join(osx.tmpdir(), 'qt-手机视频.mp4');
+      fsx.copyFileSync(pathx.join(media, fsx.readdirSync(media).find((f) => /\.mp4$/.test(f))), src);
+      const sendP = qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机' });
+      let asked = '';
+      for (let i = 0; i < 20 && !asked; i++) { await sleep(300); asked = await js(`!document.getElementById('modal').hidden ? document.getElementById('mTitle').textContent : ''`); }
+      await shot('p-quick-ask.png');
+      await js(`document.getElementById('mOk').click()`);
+      const sr = await sendP;
+      await sleep(1200);
+      const rv = await js(`({ n: __dmpQuick.recvd.length, path: __dmpQuick.recvd[0] && __dmpQuick.recvd[0].path, rows: document.querySelectorAll('#qtRecv .qt-row').length })`);
+      await shot('p-quick.png');
+      const inList = await js(`[...document.querySelectorAll('#plItems .pli .m div')].some((d) => /qt-手机视频/.test(d.textContent)) || [...document.querySelectorAll('#plItems .plg')].length > 0`);
+      check(port > 0 && /测试手机/.test(asked) && sr.ok && rv.n === 1 && rv.rows === 1 && fsx.existsSync(rv.path) && inList,
+        `内网快传：工具栏“快传”打开窗口，手机发来文件先问一声，点“接收”后收到并加进播放列表（端口 ${port}，问：${asked.split('\n')[0]}，收到 ${rv.n} 个）`);
+      await js(`__dmpQuick.close()`);
+      try { fsx.rmSync(rv.path, { force: true }); fsx.rmSync(src, { force: true }); } catch (_) { /* ignore */ }
+      await sleep(300);
+    }
+
+    // 17c. 上传日志：没填密钥先弹设置；填好后传到仓库的 dm-logs 分支，内容是日志
+    {
+      await js(`__dmpLogup.uploadLog()`);
+      await sleep(600);
+      const setupShown = await js(`!!document.getElementById('logupBox') && !document.getElementById('logupBox').hidden`);
+      await js(`document.querySelector('#logupBox [data-k=repo]').value = 'serven918/download-manager'; document.querySelector('#logupBox [data-k=token]').value = 'github_pat_test'; document.querySelector('#logupBox [data-a=ok]').click()`);
+      for (let i = 0; i < 20 && !ghGot.length; i++) await sleep(300);
+      const g = ghGot[0] || {};
+      let body = {};
+      try { body = JSON.parse(g.body); } catch (_) { /* */ }
+      const txt = body.content ? Buffer.from(body.content, 'base64').toString('utf8') : '';
+      check(setupShown && g.m === 'PUT' && /^\/repos\/serven918\/download-manager\/contents\/logs\/player\//.test(g.u) && g.auth === 'Bearer github_pat_test' && body.branch === 'dm-logs' && /== 日志 ==/.test(txt),
+        `上传日志：第一次先填仓库和密钥，填好后传到 dm-logs 分支（${g.m} ${g.u}）`);
+    }
+
     // 18. 播放列表：Ctrl 逐个多选、圈选、批量移除
     await js(`activate(tabs.find(x => x.pinned))`);
     await js(`player.addItems(${JSON.stringify(['第01集.mp4', '第02集.ts', '第03集.flv', '歌曲.mp3'].map((f) => ({ url: 'file:///' + f, name: f, path: path.join(media, f), size: 1000 })))}, false)`);
     await sleep(400);
     await js(`document.querySelector('#plTabs [data-v=video]').click()`);
     await sleep(200);
-    const before = await js(`document.querySelectorAll('#plItems .pli').length`);
+    // 收起的组里的也算上
+    const before = await js(`(() => { let n = document.querySelectorAll('#plItems .pli').length; for (const g of document.querySelectorAll('#plItems .plg:not(.open)')) n += g.dataset.items.split(',').length; return n; })()`);
     // 单击：直接播放这一项，不进入多选
     // 先暂停（前面的视频按列表一个接一个在自动播放），点一个不是正在播放的
     await js(`document.getElementById('video').pause()`);
@@ -828,9 +934,9 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('btnExt').click()`);
     await sleep(500);
     const exRows = await js(`[...document.querySelectorAll('#dropdown .dd-row .dd-t')].map(x => x.textContent)`);
-    check(exRows.length === 4 && /双语翻译/.test(exRows[0]), `工具栏“扩展程序”按钮：下拉列出 ${exRows.join('、')}`);
+    check(exRows.length === 5 && /双语翻译/.test(exRows[0]) && /“译”按钮/.test(exRows[1]), `工具栏“扩展程序”按钮：下拉列出 ${exRows.join('、')}`);
     await shot('b-dd-ext.png');
-    await js(`[...document.querySelectorAll('#dropdown .dd-row')][2].click()`);
+    await js(`[...document.querySelectorAll('#dropdown .dd-row')][3].click()`);
     await sleep(1500);
     const { BrowserWindow } = require('electron');
     const pop = BrowserWindow.getAllWindows().find((w) => w !== win && /chrome-extension:\/\/.+\/popup\.html/.test(w.webContents.getURL()));

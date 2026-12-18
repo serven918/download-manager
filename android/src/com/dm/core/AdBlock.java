@@ -56,7 +56,9 @@ public final class AdBlock {
             + "[class*='popup-ad'],[class*='float-ad'],[class*='floatad'],[id*='floatad'],[class*='gg-box'],[class*='guanggao'],[id*='guanggao'],"
             + "iframe[src*='googlesyndication'],iframe[src*='doubleclick'],iframe[src*='/ads/'],iframe[id*='google_ads'],"
             + "a[href*='doubleclick.net'],a[href*='googleadservices'],[data-ad],[data-ad-slot],[data-adunit]"
-            + "{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important}";
+            + "{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important}"
+            // 视频播放器不能藏：YouTube 放广告时播放器的名字里带“ad-showing”，会被上面按“ad-”找的规则误藏，视频就不显示了（和电脑 DM-player 一样）
+            + "#movie_player,.html5-video-player,ytd-player#ytd-player,#player-container-outer,#player-container,#player-container-inner,#player-container-id,.player-container,[class*='video-player'],[class*='VideoPlayer']{display:revert!important;visibility:visible!important;height:revert!important;min-height:revert!important}";
 
     /** 注入网页的脚本：加上隐藏广告的样式，并持续清理后来插入的广告 iframe */
     public static final String JS = "(function(){if(window.__dmab)return;window.__dmab=1;"

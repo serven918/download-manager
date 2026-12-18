@@ -359,7 +359,7 @@ public final class PlayerActivity extends Activity {
             showControls();
         });
         video.setOnCompletionListener(p -> {
-            if (curKey != null) { SharedPreferences.Editor ce = prefs.edit(); Progress.clearPos(ce, curKey); Progress.markSeen(ce, curKey); ce.apply(); }
+            if (curKey != null) { SharedPreferences.Editor ce = prefs.edit(); int d = video.getDuration(); if (d > 0) { Progress.putDur(ce, curKey, d); Progress.putPos(ce, curKey, d); } Progress.markSeen(ce, curKey); ce.apply(); } // 看完了：记成看到结尾
             playBtn.setImageResource(R.drawable.ic_pl_play);
             if (prefs.getBoolean("autoNext", true) && index >= 0 && index + 1 < playlist.size()) playAt(index + 1);
             else showControls();
@@ -522,7 +522,7 @@ public final class PlayerActivity extends Activity {
                     Progress.forget(ed, path); // 删文件之前算指纹
                     if (taskId != null && inHidden) {
                         // 隐藏的视频：自己删文件，下载列表里的任务一起去掉
-                        if (delFiles) { if (!f.delete() && f.exists()) com.dm.core.DmLog.w("播放器里删除文件失败：" + path); else getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(f.getName()).apply(); }
+                        if (delFiles) { if (!f.delete() && f.exists()) com.dm.core.DmLog.w("播放器里删除文件失败：" + path); else DmApp.mediaChanged(this, path); if (!f.exists()) getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(f.getName()).apply(); }
                         final List<String> ids = java.util.Collections.singletonList(taskId);
                         Actions.bg(() -> DmApp.get().manager().remove(ids, false));
                     } else if (taskId != null) {
@@ -530,6 +530,7 @@ public final class PlayerActivity extends Activity {
                         Actions.bg(() -> DmApp.get().manager().remove(ids, delFiles));
                     } else if (delFiles) {
                         if (!f.delete() && f.exists()) com.dm.core.DmLog.w("播放器里删除文件失败：" + path);
+                        else DmApp.mediaChanged(this, path);
                     } else {
                         java.util.Set<String> hidden = new java.util.HashSet<>(prefs.getStringSet("hidden", new java.util.HashSet<String>()));
                         hidden.add(path);
@@ -575,7 +576,7 @@ public final class PlayerActivity extends Activity {
         int pos = Progress.pos(prefs, path), dur = Progress.dur(prefs, path);
         String sub = com.dm.core.Util.fmtBytes(f.length());
         if (playing) sub += " · 正在播放";
-        else if (pos > 0) sub += " · 看到 " + fmt(pos) + (dur > 0 ? " / " + fmt(dur) : "");
+        else if (pos > 0) sub += " · " + Progress.label(pos, dur);
         mid.addView(Ui.text(this, sub, 12, playing ? 0xCC8FB0FF : 0x88FFFFFF, false), Ui.margins(Ui.lp(-2, -2), this, 0, 3, 0, 0));
         if (!playing && pos > 0 && dur > 0) {
             android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -1083,9 +1084,8 @@ public final class PlayerActivity extends Activity {
             int pos = seekBusy && pendingSeek >= 0 ? pendingSeek : video.getCurrentPosition(), dur = video.getDuration();
             SharedPreferences.Editor e = prefs.edit();
             if (dur > 0) Progress.putDur(e, curKey, dur);
-            if (pos > 5000) Progress.markSeen(e, curKey); // 播放超过 5 秒：放进“看过”（看完了也一直在）
-            if (pos > 5000 && dur > 0 && pos < dur - 5000) Progress.putPos(e, curKey, pos);
-            else if (dur > 0 && pos >= dur - 5000) Progress.clearPos(e, curKey); // 快看完了：下次从头播
+            // 只看了一两秒也记下来；快看完、看完了的也记着（列表上显示“看完了”，下次从头播）
+            if (pos >= 1000) { Progress.markSeen(e, curKey); Progress.putPos(e, curKey, pos); }
             e.apply();
         }
     }
