@@ -172,12 +172,15 @@ async function downloadThis(t, src, dur) {
     const items = DMRedetect.arrange(raw, infos, dur);
     const hit = items.find((x) => x.playing) || (items.length === 1 ? items[0] : null);
     if (!hit) {
-      if (t === active) { toast('认不出是哪一个，请在列表里选', 3200); openDropdown($('#btnSniff'), (box) => drawSniff(box), 460); }
-      return;
-    }
-    s = hit.s;
+      // 认不出是哪一个：只让你选这一个（没有“全集”，最近检测到的排在最前面）
+      if (t !== active) return;
+      const opts = [...items].reverse().map((it, i) => ({ it, label: (i === 0 ? '最近在播放 · ' : '') + mediaInfo(it.s).ext.toUpperCase() + ' · ' + ((mediaInfo(it.s).name || '').slice(0, 30) || hostOf(it.s.url)) + (DMRedetect.label(it).length ? ' · ' + DMRedetect.label(it).join(' · ') : '') }));
+      const id = await window.dmp.popupMenu([{ id: 'title', label: '下载哪一个？', enabled: false }, ...opts.map((o, i) => ({ id: 'm' + i, label: o.label }))]);
+      if (!id || !/^m\d+$/.test(id)) return;
+      s = opts[Number(id.slice(1))].it.s;
+    } else s = hit.s;
   }
-  downloadWithDM(t, s, 0);
+  if (s) downloadWithDM(t, s, 0);
 }
 
 /** 网页里正在播放的视频有多长（秒），用来认出列表里哪个是它 */
@@ -198,15 +201,16 @@ async function drawSniff(box) {
   const raw = t && isWeb(t) ? [...t.sniffed] : [];
   const infos = raw.length ? await window.dmp.sniffInfo(t.wcId, raw.map((s) => s.url)) : {};
   const sec = raw.length ? await playingSeconds(t) : 0;
+  const ser = t && isWeb(t) ? await scanEpisodes(t) : null; // 网页上的选集（共 N 集）
   if (ddOwner !== $('#btnSniff') || dd.hidden || t !== active) return; // 等的时候关掉了
   const items = DMRedetect.arrange(raw, infos, sec);
   const list = items.map((x) => x.s);
-  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频${list.length > 1 ? '（全集）' : ''}</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
+  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频${ser ? '（全集）' : ''}</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
     ${t && isWeb(t) && (t.seenAll || []).length ? '<button class="btn small" data-a="redetect" title="清空列表，马上重新找出网页里正在播放的视频（不用重新播放）">清除重新检测</button>' : ''}
-    ${list.length > 1 ? '<button class="btn small" data-all="dm" title="列表从上到下就是第 1 集到第 N 集，一次交给 DM 按顺序下载；已经下过的集跳过">全集下载</button>' : ''}</div><div class="dd-list media"></div>
-    <div class="dd-foot muted small">“DM 下载”只下这一个（网页里视频右上角的下载图标也是）；“全集下载”按第 1 集到第 N 集的顺序下载，已经下过的集跳过</div>`;
+    ${ser ? `<button class="btn small" data-all="series" title="网页上列出的每一集都在后台打开、找到视频后交给 DM 下载；带锁的（要付费或会员）和已经下过的跳过">全集下载（共 ${ser.total} 集）</button>` : list.length > 1 ? `<button class="btn small" data-all="dm" title="列表从上到下一个一个交给 DM 下载；已经下过的跳过">全部下载（${list.length} 个）</button>` : ''}</div><div class="dd-list media"></div>
+    <div class="dd-foot muted small">“DM 下载”只下这一个（网页里视频右上角的下载图标也是）；${ser ? `“全集下载”下载网页上列出的全部 ${ser.total} 集，一集一集在后台打开找视频；带锁的和已经下过的跳过` : '“全部下载”按顺序一个一个下载，已经下过的跳过'}</div>`;
   const el = $('.dd-list', box);
-  box.querySelectorAll('[data-all]').forEach((b) => { b.onclick = () => { closeDropdown(); downloadAll(t, list); }; });
+  box.querySelectorAll('[data-all]').forEach((b) => { b.onclick = () => { closeDropdown(); if (b.dataset.all === 'series') downloadSeries(t, ser); else downloadAll(t, list); }; });
   const rd = $('[data-a=redetect]', box);
   if (rd) rd.onclick = () => redetectSniff(t, box);
   if (!list.length) {
@@ -273,7 +277,7 @@ async function downloadAll(t, list) {
     sp.textContent = todo.slice(0, 3).map((x) => x.name).join('、') + (todo.length > 3 ? '…' : '');
     h.appendChild(sp);
   };
-  const r = await ask(`全集下载（${list.length} 集）`, [
+  const r = await ask(`全部下载（${list.length} 个）`, [
     { key: 'name', label: '文件名（第几集按列表从上到下：第 1 集到第 ' + list.length + ' 集）', value: def, onChange: (b) => { if (b.querySelector('[data-key=ep]')) preview(b); } },
     { key: 'ep', label: '名字后面', value: settings.epMode === 'none' ? 'none' : 'ep', options: [{ value: 'ep', label: '第N集（名字-第1集、名字-第2集…）' }, { value: 'none', label: '无（名字1、名字2…）' }], onChange: preview },
   ], '交给 DM');
@@ -290,6 +294,148 @@ async function downloadAll(t, list) {
   const ok = await window.dmp.sendBatchToDM({ items, referer: (list[0] && list[0].referer) || t.url });
   toast(ok ? `已交给 DM ${items.length} 集，按顺序下载${skipped ? `（跳过已经下过的 ${skipped} 集）` : ''}` : '没能连上 DM，请先打开 DM 再试', 4000);
 }
+// ================= 全集下载：网页上列出的所有集 =================
+// 网页上有选集（1、2、3…，分页 1-25 / 26-50，“选集 · 全集 21 集”）时，“全集下载”一集一集在后台打开，
+// 和你自己点第 2 集、第 3 集一样，等网页开始放这一集就把视频交给 DM。带锁的（付费、会员）不打开，已经下过的跳过。
+// 找集数的网页脚本 episodes.js 和安卓 DM 浏览器是同一份。
+const EP_CODE = '(' + dmEpisodes.toString() + ')()';
+async function scanEpisodes(t) {
+  try {
+    const r = await t.wv.executeJavaScript(EP_CODE + '.scan()', true);
+    return r && r.total >= 2 ? r : null;
+  } catch (_) { return null; }
+}
+async function downloadSeries(t, ser) {
+  if (epJob && !epJob.over) return toast('上一个全集下载还没完，请等它做完或先停止', 3200);
+  const def = pageTitle(t) || '视频';
+  const total = ser.total;
+  const lockedSet = new Set(ser.eps.filter((e) => e.locked).map((e) => e.n));
+  const clean = (v) => (v || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
+  const used = await usedNames();
+  const preview = (body) => {
+    const sr = NameSeq.series(clean(body.querySelector('[data-key=name]').value), total, used, body.querySelector('[data-key=ep]').value === 'none');
+    const skip = sr.filter((x) => !x.name).map((x) => x.ep);
+    const lk = sr.filter((x) => x.name && lockedSet.has(x.ep)).map((x) => x.ep);
+    const todo = sr.filter((x) => x.name && !lockedSet.has(x.ep));
+    let h = body.querySelector('.ep-hint');
+    if (!h) { h = document.createElement('p'); h.className = 'm-text ep-hint'; body.appendChild(h); }
+    h.textContent = (skip.length ? `第 ${eps(skip)} 集已经下过，跳过；` : '') + (lk.length ? `第 ${eps(lk)} 集带锁（要付费或会员），跳过；` : '');
+    h.append(todo.length ? `一集一集打开找视频，下载 ${todo.length} 集：` : '没有要下载的集');
+    const sp = document.createElement('span');
+    sp.dataset.noTr = '';
+    sp.textContent = todo.slice(0, 3).map((x) => x.name).join('、') + (todo.length > 3 ? '…' : '');
+    h.appendChild(sp);
+  };
+  const r = await ask(`全集下载（共 ${total} 集）`, [
+    { key: 'name', label: '文件名', value: def, onChange: (b) => { if (b.querySelector('[data-key=ep]')) preview(b); } },
+    { key: 'ep', label: '名字后面', value: settings.epMode === 'none' ? 'none' : 'ep', options: [{ value: 'ep', label: '第N集（名字-第1集、名字-第2集…）' }, { value: 'none', label: '无（名字1、名字2…）' }], onChange: preview },
+  ], '开始下载');
+  if (!r) return;
+  const none = r.ep === 'none';
+  saveSettings({ epMode: none ? 'none' : 'ep' });
+  const sr = NameSeq.series(clean(r.name), total, await usedNames(), none);
+  const todo = sr.filter((x) => x.name && !lockedSet.has(x.ep));
+  const job = { url: t.wv.getURL(), referer: t.url, todo, done: [], locked: sr.filter((x) => x.name && lockedSet.has(x.ep)).map((x) => x.ep), missing: [], skipped: sr.filter((x) => !x.name).map((x) => x.ep), total, stop: false, over: false };
+  if (!todo.length) return toast('没有要下载的集（都已经下过了或带锁）', 3600);
+  for (const x of todo) reservedNames.add(x.name);
+  runEpJob(job);
+}
+let epJob = null;
+function epStatus(job, text) {
+  let el = $('#epJob');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'epJob';
+    el.innerHTML = '<div class="ej-t"></div><button class="btn small" data-a="stop">停止</button>';
+    document.body.appendChild(el);
+  }
+  $('.ej-t', el).textContent = text;
+  const b = $('[data-a=stop]', el);
+  b.textContent = job.over ? '关闭' : '停止';
+  b.onclick = () => { if (job.over) el.remove(); else { job.stop = true; b.disabled = true; b.textContent = '正在停止…'; } };
+}
+async function runEpJob(job) {
+  epJob = job;
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  const media = []; // 后台网页检测到的视频：{ s, at }
+  const usedUrls = new Set();
+  const wv = document.createElement('webview');
+  wv.setAttribute('partition', 'persist:browser');
+  wv.setAttribute('webpreferences', 'contextIsolation=yes, javascript=yes');
+  wv.className = 'ep-worker';
+  let wcId = null;
+  window.__epSniff = (s) => { if (wcId == null || s.wcId !== wcId) return false; media.push({ s, at: Date.now() }); return true; };
+  let loadAt = 0;
+  const load = (url) => new Promise((res) => {
+    let done = false;
+    const fin = () => { if (done) return; done = true; wv.removeEventListener('did-stop-loading', fin); setTimeout(res, 1200); };
+    wv.addEventListener('did-stop-loading', fin);
+    setTimeout(fin, 20000);
+    loadAt = Date.now();
+    if (wv.src) wv.loadURL(url).catch(() => {}); else wv.src = url;
+  });
+  const exec = (code) => wv.executeJavaScript(code, true).catch(() => null);
+  try {
+    epStatus(job, '全集下载：正在打开网页…');
+    const first = load(job.url);
+    document.body.appendChild(wv);
+    await new Promise((res) => wv.addEventListener('dom-ready', res, { once: true }));
+    wcId = wv.getWebContentsId();
+    window.dmp.epWorker(wcId, true);
+    wv.setAudioMuted(true);
+    await first;
+    let i = 0;
+    for (const x of job.todo) {
+      if (job.stop) break;
+      i++;
+      epStatus(job, `全集下载：正在找第 ${x.ep} 集的视频（${i} / ${job.todo.length}）· 已交给 DM ${job.done.length} 集`);
+      const mark = media.length;
+      let r = null;
+      for (let tries = 0; tries < 2 && !job.stop; tries++) {
+        for (let k = 0; k < 6; k++) { r = await exec(EP_CODE + '.go(' + x.ep + ')'); if (r !== 'retry') break; await sleep(800); }
+        if (r && r !== 'notfound' && r !== 'retry') break;
+        await load(job.url); // 网页变了（例如跳到了别的集）：回到选集网页再找
+      }
+      if (r === 'locked') { job.locked.push(x.ep); continue; }
+      if (!r || r === 'notfound' || r === 'retry') { job.missing.push(x.ep); continue; }
+      if (r.startsWith('href:')) await load(r.slice(5));
+      // 等网页开始放这一集（最多 20 秒），再多等一下把画质列表等一起收齐
+      const t0 = Date.now();
+      const fresh = () => media.slice(mark).filter((m) => !usedUrls.has(m.s.url));
+      while (!job.stop && !fresh().length && Date.now() - t0 < 20000) await sleep(300);
+      if (fresh().length) await sleep(1500);
+      let cands = fresh();
+      // 点的就是正在放的这一集，网页没再加载新的视频：用打开网页时已经在放的
+      if (!cands.length && r === 'clicked-cur') cands = media.filter((m) => m.at >= loadAt && !usedUrls.has(m.s.url));
+      if (!cands.length) { job.missing.push(x.ep); continue; }
+      const raw = cands.map((m) => m.s);
+      const infos = await window.dmp.sniffInfo(wcId, raw.map((s) => s.url)).catch(() => ({}));
+      const sec = await exec("(function(){var b=0;document.querySelectorAll('video,audio').forEach(function(v){if(isFinite(v.duration)&&v.duration>0&&(!v.paused||b===0))b=v.duration;});return b;})()") || 0;
+      const items = DMRedetect.arrange(raw, infos || {}, sec);
+      const hit = (items.find((it) => it.playing) || items[0]).s;
+      raw.forEach((s) => usedUrls.add(s.url));
+      const m = mediaInfo(hit);
+      const filename = `${x.name}.${m.hls ? 'mp4' : m.ext}`;
+      const ok = await window.dmp.sendToDM({ url: hit.url, referer: hit.referer || wv.getURL(), filename, kind: m.hls ? 'hls' : 'file' });
+      if (!ok) await window.dmp.mediaDownload({ url: hit.url, referer: hit.referer || wv.getURL(), name: filename, isHls: m.hls });
+      job.done.push(x.ep);
+    }
+  } catch (e) {
+    console.warn('全集下载出错', e);
+  } finally {
+    window.__epSniff = null;
+    if (wcId != null) window.dmp.epWorker(wcId, false);
+    wv.remove();
+    job.over = true;
+    const parts = [`全集下载${job.stop ? '已停止' : '完成'}：交给 DM ${job.done.length} 集`];
+    if (job.skipped.length) parts.push(`已经下过的第 ${eps(job.skipped)} 集跳过`);
+    if (job.locked.length) parts.push(`带锁的第 ${eps(job.locked.sort((a, b) => a - b))} 集要付费或会员才能看，跳过`);
+    if (job.missing.length) parts.push(`第 ${eps(job.missing)} 集没找到视频（可能要登录）`);
+    epStatus(job, parts.join('；'));
+  }
+}
+window.__dmpEp = { scanEpisodes, downloadSeries, runEpJob, get job() { return epJob; } };
+
 /** [1,2,3,5] → “1~3、5” */
 function eps(a) {
   const out = [];
@@ -481,6 +627,13 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
   const el = $('.dd-list', box);
   const list = (await window.dmp.extList()).filter((x) => x.enabled);
   renderExtPins();
+  // 内置：双语翻译（和沉浸式翻译一样，每段原文下面显示中文）
+  const trRow = document.createElement('div');
+  trRow.className = 'dd-row';
+  const trOn = !!(active && active.trOn);
+  trRow.innerHTML = `<span class="dd-fav big tr-ic">译</span><div class="dd-main"><div class="dd-t">双语翻译（翻成中文）</div><div class="dd-u">${trOn ? '已打开：点一下关掉，网页恢复原样' : '每段原文下面显示中文，往下滑新出来的也会翻'}</div></div>`;
+  trRow.onclick = () => { closeDropdown(); toggleTranslate(active); };
+  el.appendChild(trRow);
   // 内置的 DM 扩展功能
   const dmRow = document.createElement('div');
   dmRow.className = 'dd-row';
@@ -509,6 +662,44 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
     el.appendChild(e);
   }
 }, 340);
+
+// ================= 双语翻译 =================
+// 和沉浸式翻译一样：每段原文下面显示中文译文；往下滑、网页新出来的内容也会翻。网页里找段落、放译文用 bitrans.js（和安卓同一份），
+// 翻译由 DM-player 去请求（先谷歌，连不上用微软）。只有打开了才会把网页文字发给翻译服务。
+const TR_CODE = '(' + dmTrans.toString() + ')()';
+async function toggleTranslate(t) {
+  if (!t || !isWeb(t) || !t.wv) return toast('先打开一个网页');
+  if (t.trOn) {
+    t.trOn = false;
+    t.wv.executeJavaScript(TR_CODE + '.clear()', true).catch(() => {});
+    return toast('已关掉双语翻译');
+  }
+  if (!settings.trNotice) {
+    if (!await confirmBox('双语翻译要把这个网页上的文字发给翻译服务（谷歌翻译，连不上时用微软翻译）才能翻译。只在你打开双语翻译的网页上才会发送。要打开吗？', '打开')) return;
+    saveSettings({ trNotice: true });
+  }
+  t.trOn = true;
+  toast('双语翻译已打开：每段下面显示中文');
+  trTick(t);
+}
+async function trTick(t) {
+  if (!t.trOn || t.trBusy || !t.wv || !tabs.includes(t)) return;
+  t.trBusy = true;
+  try {
+    const list = await t.wv.executeJavaScript(TR_CODE + '.collect(30)', true).catch(() => null);
+    if (list && list.length && t.trOn) {
+      const out = await window.dmp.translate(list.map((x) => x.text), 'zh-CN').catch(() => []);
+      const ok = [], bad = [];
+      list.forEach((x, i) => { if (out[i] != null) ok.push({ id: x.id, text: out[i] }); else bad.push(x.id); });
+      if (t.trOn) await t.wv.executeJavaScript(TR_CODE + '.put(' + JSON.stringify(ok) + ');' + TR_CODE + '.fail(' + JSON.stringify(bad) + ')', true).catch(() => {});
+      if (!ok.length && bad.length && !t.trWarned) { t.trWarned = true; toast('翻译服务连不上，过一会儿会再试', 3200); }
+    }
+  } finally {
+    t.trBusy = false;
+  }
+  if (t.trOn) setTimeout(() => trTick(t), 1500);
+}
+window.__dmpTr = { toggleTranslate, TR_CODE };
 
 /** 点扩展：有弹窗就弹出（在 anchor 下面），没有就打开侧边栏 / 选项 */
 async function runExt(x, anchor) {

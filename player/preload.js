@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('dmp', {
   extPopup: call('ext-popup'),
   extAction: call('ext-action'),
   extActiveTab: (id) => ipcRenderer.send('ext-active-tab', id),
+  epWorker: (id, on) => ipcRenderer.send('ep-worker', id, on),
+  translate: call('translate'),
   onExtOpenTab: on('ext-open-tab'),
   exportLog: call('export-log'),
   sendBatchToDM: call('send-batch-to-dm'),

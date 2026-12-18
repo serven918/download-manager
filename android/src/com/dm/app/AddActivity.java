@@ -45,7 +45,9 @@ public final class AddActivity extends Activity {
     private boolean replacingUrl;
     private String pendingName;
     private String pageTitle;   // 从网页里找到视频时，用网页标题命名
-    private boolean silent;     // 静默下载：不显示这个窗口，读完文件信息直接开始下载
+    private boolean silent;
+    private boolean submitted;           // 点了下载（日志用）
+    private String closeWhy = "返回键或点了窗口外面";     // 静默下载：不显示这个窗口，读完文件信息直接开始下载
     private float dim = -1;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, String> headers = new LinkedHashMap<>();
@@ -143,7 +145,7 @@ public final class AddActivity extends Activity {
         LinearLayout btns = Ui.row(this);
         btns.setGravity(android.view.Gravity.END);
         Button cancel = Ui.button(this, "取消", false);
-        cancel.setOnClickListener(v -> finish());
+        cancel.setOnClickListener(v -> { closeWhy = "点了取消"; finish(); });
         Button later = Ui.button(this, "稍后下载", false);
         later.setOnClickListener(v -> submit(false));
         Button now = Ui.button(this, "开始下载", true);
@@ -197,6 +199,9 @@ public final class AddActivity extends Activity {
         boolean askName = intent.getBooleanExtra("askName", false) && list.size() == 1;
         silent = m.flag("silentDownload") && !list.isEmpty() && !"update".equals(src) && !askName;
         if (silent) hideSelf(); else showSelf();
+        // 浏览器交过来的：点到窗口外面不关掉（以前点外面会悄悄关掉，像是没反应）
+        setFinishOnTouchOutside(!"browser".equals(src));
+        com.dm.core.DmLog.w("新建下载窗口：" + (src == null ? "手动" : src) + "，" + list.size() + " 个链接" + (askName ? "，确认名字" : "") + (silent ? "，静默下载" : ""));
         onUrlsChanged();
         if (silent && parse().size() > 1) submit(true);
     }
@@ -375,6 +380,7 @@ public final class AddActivity extends Activity {
     }
 
     private void submit(boolean start) {
+        submitted = true;
         List<String> list = parse();
         if (list.isEmpty()) {
             probe.setTextColor(Ui.ERR);
@@ -395,5 +401,11 @@ public final class AddActivity extends Activity {
         if (silent) { String nm = filename != null ? filename : (name.getText().toString().trim() + lockedExt); Toast.makeText(this, Tr.t("已开始下载") + "：" + nm, Toast.LENGTH_SHORT).show(); }
         else Tr.toast(this, start ? "已开始下载" : "已加入列表", Toast.LENGTH_SHORT).show();
         finish();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (!submitted) com.dm.core.DmLog.w("新建下载窗口关掉了，没有下载（" + closeWhy + "）");
+        super.onDestroy();
     }
 }

@@ -833,6 +833,7 @@ async function clearData() {
 
 // ================= 视频检测 =================
 window.dmp.onSniffed((s) => {
+  if (window.__epSniff && window.__epSniff(s)) return; // 全集下载在后台打开的网页
   const t = tabs.find((x) => x.wcId === s.wcId);
   if (!t) return;
   // seenAll：这个网页加载过的全部（清除后也留着，“清除重新检测”从里面挑正在播放的）

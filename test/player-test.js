@@ -112,6 +112,30 @@ const site = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'image/png' });
     return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
   }
+  // 像河马剧场的连续剧网页：分页 1-6 / 7-12，正在放的那一集是图标，第 10 集起带锁；点一集换视频
+  // 假的谷歌翻译：返回“【译】原文”
+  if (u.startsWith('/tr?')) {
+    const q = new URL(u, 'http://x').searchParams.get('q') || '';
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    return res.end(JSON.stringify([[['【译】' + q, q]], null, 'en']));
+  }
+  // 像 Instagram 的信息流：第二条帖子账号名旁边写着“광고”（广告），第三条正文里提到“광고”不是广告
+  if (u.startsWith('/feed')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    const post = (id, label, body) => `<article id="${id}" style="display:block;height:400px"><div><span>someone</span>${label ? '<div><span>' + label + '</span></div>' : ''}</div><div style="height:300px">${body}</div><p style="margin-top:20px"><span>광고</span></p></article>`;
+    return res.end('<!doctype html><meta charset="utf-8"><title>feed</title>' + post('p1', '', 'hello friends') + post('p2', '광고', 'buy now buy now') + post('p3', '', 'normal post'));
+  }
+  if (u.startsWith('/english')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end('<!doctype html><meta charset="utf-8"><title>English page</title><h1>Hello world</h1><p>The quick brown fox jumps over the lazy dog.</p><p>这一段本来就是中文，不用翻译。</p><ul><li>First item</li><li>Second item</li></ul><pre>code stays</pre>');
+  }
+  if (u.startsWith('/series')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>测试连续剧</title><video id="v" muted autoplay src="/media/ser-1.mp4" style="width:320px;height:180px"></video>
+<div><span class="tab">1-6</span> | <span class="tab">7-12</span></div><div id="g"></div>
+<script>var cur=1,pg=0,R=[[1,6],[7,12]];function draw(){var g=document.getElementById('g');g.innerHTML='';for(var n=R[pg][0];n<=R[pg][1];n++){var d=document.createElement('div');d.className='ep'+(n===cur?' active':'');d.innerHTML=n===cur?'<i class="bars"></i>':'<span>'+n+'</span>'+(n>=10?'<i class="icon-lock"></i>':'');(function(n){d.onclick=function(){if(n>=10)return;cur=n;document.getElementById('v').src='/media/ser-'+n+'.mp4';draw();};})(n);g.appendChild(d);}}
+document.querySelectorAll('.tab').forEach(function(t,i){t.onclick=function(){pg=i;draw();};});draw();</script>`);
+  }
   if (u.startsWith('/media/')) {
     const buf = fs.readFileSync(path.join(media, '第01集.mp4'));
     const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
@@ -154,6 +178,7 @@ site.on('listening', () => {
   process.env.DMP_UPDATE_RAW = `http://127.0.0.1:${site.address().port}/upd`;
   process.env.DMP_UPDATE_DL = `http://127.0.0.1:${site.address().port}/dl`;
   process.env.DMP_CRX_URL = `http://127.0.0.1:${site.address().port}/crx`;
+  process.env.DMP_TR_GOOGLE = `http://127.0.0.1:${site.address().port}/tr`; // 假的翻译服务
 });
 require(path.join(__dirname, '..', 'player', 'main.js'));
 
@@ -397,7 +422,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20 && toDM.length < dmBefore + 1; i++) await sleep(250);
     const batch = toDM.slice(dmBefore);
     const dmNames = batch.length === 1 && batch[0].items ? batch[0].items.map((x) => x.filename) : batch.map((x) => x.filename);
-    check(/全集下载/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM-第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
+    check(/全部下载/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM-第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
 
     // 15c. 全部交给 DM 时名字后面选“无”：名字1、名字2…（接着已有的编），下面的提示跟着变
     {
@@ -443,6 +468,60 @@ app.whenReady().then(async () => {
       check(has === 'flex' && one.length === 1 && !one[0].items && /第01集\.mp4$/.test(u0), `网页里视频右上角的下载图标：点一下只把这一个交给 DM（${one.length} 个：${one[0] ? (one[0].filename || '') : ''}）`);
     }
 
+    // 15e. 连续剧网页的“全集下载”：网页上列出几集就下几集（不只是检测到的那一个）；带锁的跳过；在后台一集一集打开
+    {
+      const before = toDM.length;
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/series')`);
+      await sleep(3000);
+      await js(`document.getElementById('btnSniff').click()`);
+      let btn = '';
+      for (let i = 0; i < 20 && !btn; i++) { await sleep(300); btn = await js(`(document.querySelector('#dropdown [data-all=series]') || {}).textContent || ''`); }
+      await shot('b-series-dd.png');
+      await js(`document.querySelector('#dropdown [data-all=series]').click()`);
+      await sleep(400);
+      await js(`(() => { const i = document.querySelector('#mBody [data-key=name]'); i.value = '测试连续剧'; i.dispatchEvent(new Event('input')); })()`);
+      const hint = await js(`(document.querySelector('#mBody .ep-hint') || {}).textContent || ''`);
+      await js(`document.getElementById('mOk').click()`);
+      for (let i = 0; i < 300 && !(await js('!!(window.__dmpEp.job && window.__dmpEp.job.over)')); i++) await sleep(500);
+      const got = toDM.slice(before).map((x) => `${x.filename}←${decodeURIComponent(((x.urls && x.urls[0]) || x.url || '').split('/').pop())}`);
+      const status = await js(`(document.querySelector('#epJob .ej-t') || {}).textContent || ''`);
+      await shot('b-series-done.png');
+      const want = Array.from({ length: 9 }, (_, i) => `测试连续剧-第${i + 1}集.mp4←ser-${i + 1}.mp4`);
+      check(/共 12 集/.test(btn) && /下载 12 集/.test(hint), `连续剧网页的“视频”下拉里有“${btn}”（检测到的视频只有 1 个），提示：${hint.slice(0, 60)}`);
+      check(JSON.stringify(got) === JSON.stringify(want), `全集下载：在后台一集一集打开（包括第 2 页 7-12 集），每集的视频交给 DM，名字对得上（${got.length} 集：${got.slice(0, 3).join('，')}…）`);
+      check(/带锁的第 10~12 集/.test(status), `带锁的集跳过，最后说清楚：${status}`);
+      await js(`document.querySelector('#epJob [data-a=stop]').click(); closeTab(active); activate(window.__prevTab)`);
+      await sleep(800);
+    }
+
+    // 15f. 双语翻译（和沉浸式翻译一样）：每段原文下面显示中文；中文的、代码不翻；再点一次恢复原样
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/english')`);
+      await sleep(2500);
+      await js(`saveSettings({ trNotice: true }); __dmpTr.toggleTranslate(active)`);
+      const wjs = (code) => js(`active.wv.executeJavaScript(${JSON.stringify(code)})`);
+      let outs = [];
+      for (let i = 0; i < 20 && outs.length < 4; i++) { await sleep(500); outs = await wjs(`[...document.querySelectorAll('[data-dmtr-out]')].map(function(o){return o.parentElement.tagName+':'+o.textContent})`); }
+      await shot('b-bitrans.png');
+      check(outs.length === 4 && outs.includes('H1:【译】Hello world') && outs.includes('P:【译】The quick brown fox jumps over the lazy dog.') && outs.includes('LI:【译】First item') && !outs.some((x) => /中文|code/.test(x)), `双语翻译：每段原文下面显示译文，中文段落和代码不翻（${outs.join('，')}）`);
+      await js(`__dmpTr.toggleTranslate(active)`);
+      await sleep(500);
+      const left = await wjs(`document.querySelectorAll('[data-dmtr-out]').length`);
+      check(left === 0, `再点一次双语翻译：译文全部去掉，网页恢复原样（剩 ${left} 个）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(800);
+    }
+
+    // 15g. 信息流里的广告帖子（Instagram 账号名旁边写着“광고 / Sponsored / 广告”）整条隐藏，正文里提到“광고”的不算
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/feed')`);
+      await sleep(2500);
+      const vis = await js(`active.wv.executeJavaScript("['p1','p2','p3'].map(function(i){return getComputedStyle(document.getElementById(i)).display})")`);
+      check(JSON.stringify(vis) === '["block","none","block"]', `信息流里标着“광고”的广告帖子被隐藏，普通帖子还在（${vis.join('、')}）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(600);
+    }
+
     // 16. 浮在网页上的“下载 APP”推广被隐藏
     const appad = await js(`document.querySelector('.page.active webview').executeJavaScript("getComputedStyle(document.getElementById('appad')).display")`);
     check(appad === 'none', `网页右下角浮动的“下载 APP”推广被屏蔽（display: ${appad}）`);
@@ -462,12 +541,15 @@ app.whenReady().then(async () => {
     await sleep(200);
     const before = await js(`document.querySelectorAll('#plItems .pli').length`);
     // 单击：直接播放这一项，不进入多选
-    const s0name = await js(`document.querySelectorAll('#plItems .pli')[3].querySelector('.m div').textContent`);
-    await js(`document.querySelectorAll('#plItems .pli')[3].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+    // 先暂停（前面的视频按列表一个接一个在自动播放），点一个不是正在播放的
+    await js(`document.getElementById('video').pause()`);
+    const pick = await js(`[...document.querySelectorAll('#plItems .pli')].findIndex((x, i) => i >= 3 && !x.classList.contains('cur'))`);
+    const s0name = await js(`document.querySelectorAll('#plItems .pli')[${pick}].querySelector('.m div').textContent`);
+    await js(`document.querySelectorAll('#plItems .pli')[${pick}].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(600);
     const s0 = await js(`({ cur: document.querySelector('#plItems .pli.cur .m div')?.textContent, bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, sel: document.querySelectorAll('#plItems .pli.sel').length, rmOff: document.getElementById('plSelRemove').disabled })`);
     const s0ck = await js(`getComputedStyle(document.querySelector('#plItems .pli .ck')).display`);
-    check(s0.cur === s0name && !s0.bar && s0.sel === 0 && s0ck === 'none', `播放列表单击：直接播放点的“${s0.cur}”；平时不显示选择栏和勾选框`);
+    check(s0.cur === s0name && !s0.bar && s0.sel === 0 && s0ck === 'none', `播放列表单击：直接播放点的“${s0.cur}”（点的是“${s0name}”）；平时不显示选择栏和勾选框（${JSON.stringify(s0)} ${s0ck}）`);
     // 点“多选”：出现勾选框和“全选 / 反选 / 隐藏 / 删除 / 取消”，点一项是选中（不播放）
     await js(`document.getElementById('plMulti').click()`);
     await sleep(200);
@@ -739,9 +821,9 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('btnExt').click()`);
     await sleep(500);
     const exRows = await js(`[...document.querySelectorAll('#dropdown .dd-row .dd-t')].map(x => x.textContent)`);
-    check(exRows.length === 3, `工具栏“扩展程序”按钮：下拉列出 ${exRows.join('、')}`);
+    check(exRows.length === 4 && /双语翻译/.test(exRows[0]), `工具栏“扩展程序”按钮：下拉列出 ${exRows.join('、')}`);
     await shot('b-dd-ext.png');
-    await js(`[...document.querySelectorAll('#dropdown .dd-row')][1].click()`);
+    await js(`[...document.querySelectorAll('#dropdown .dd-row')][2].click()`);
     await sleep(1500);
     const { BrowserWindow } = require('electron');
     const pop = BrowserWindow.getAllWindows().find((w) => w !== win && /chrome-extension:\/\/.+\/popup\.html/.test(w.webContents.getURL()));

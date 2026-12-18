@@ -379,7 +379,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         else for (Item it : all) {
             boolean audio = isAudio(it.file.getName());
             boolean ok = "all".equals(filter) || ("video".equals(filter) && !audio) || ("audio".equals(filter) && audio)
-                    || ("recent".equals(filter) && Progress.pos(pos, it.file) > 0);
+                    || ("recent".equals(filter) && Progress.seen(pos, it.file) > 0); // 看过的（看完了的也算）
             if (ok) shown.add(it);
         }
         for (Item it : all) { if (isAudio(it.file.getName())) a++; else v++; }
@@ -639,6 +639,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         items.add("分享"); acts.add(() -> {
             try { startActivity(Intent.createChooser(FilesProvider.shareIntent(it.file), "分享")); } catch (Exception ignored) { /* 没有能分享的应用 */ }
         });
+        if ("recent".equals(filter) && Progress.seen(pos, it.file) > 0) {
+            items.add("从“看过”里去掉"); acts.add(() -> { SharedPreferences.Editor ce = pos.edit(); Progress.unseen(ce, it.file.getAbsolutePath()); ce.apply(); render(); });
+        }
         if (Progress.pos(pos, it.file) > 0) {
             items.add("从头播放"); acts.add(() -> { { SharedPreferences.Editor ce = pos.edit(); Progress.clearPos(ce, it.file.getAbsolutePath()); ce.apply(); } play(it); });
         }
@@ -1108,7 +1111,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             int sel = 0, seen = 0;
             for (Item it : rw.members) {
                 if (selected.contains(it.file.getAbsolutePath())) sel++;
-                if (Progress.pos(pos, it.file) > 0) seen++;
+                if (Progress.seen(pos, it.file) > 0) seen++;
             }
             LinearLayout row = Ui.row(a);
             row.setGravity(Gravity.CENTER_VERTICAL);

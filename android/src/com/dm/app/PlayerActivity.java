@@ -358,7 +358,7 @@ public final class PlayerActivity extends Activity {
             showControls();
         });
         video.setOnCompletionListener(p -> {
-            if (curKey != null) { SharedPreferences.Editor ce = prefs.edit(); Progress.clearPos(ce, curKey); ce.apply(); }
+            if (curKey != null) { SharedPreferences.Editor ce = prefs.edit(); Progress.clearPos(ce, curKey); Progress.markSeen(ce, curKey); ce.apply(); }
             playBtn.setImageResource(R.drawable.ic_pl_play);
             if (prefs.getBoolean("autoNext", true) && index >= 0 && index + 1 < playlist.size()) playAt(index + 1);
             else showControls();
@@ -1050,7 +1050,7 @@ public final class PlayerActivity extends Activity {
                 timeCur.setText(fmt(pos));
                 timeAll.setText(fmt(dur));
                 long now = System.currentTimeMillis();
-                if (video.isPlaying() && now - lastSaveAt > 5000) { lastSaveAt = now; savePos(); }
+                if (video.isPlaying() && now - lastSaveAt > 2000) { lastSaveAt = now; savePos(); } // 每 2 秒记一次，DM 在后台被系统关掉也差不了多少
             }
             h.postDelayed(this, 500);
         }
@@ -1070,6 +1070,7 @@ public final class PlayerActivity extends Activity {
             int pos = seekBusy && pendingSeek >= 0 ? pendingSeek : video.getCurrentPosition(), dur = video.getDuration();
             SharedPreferences.Editor e = prefs.edit();
             if (dur > 0) Progress.putDur(e, curKey, dur);
+            if (pos > 5000) Progress.markSeen(e, curKey); // 播放超过 5 秒：放进“看过”（看完了也一直在）
             if (pos > 5000 && dur > 0 && pos < dur - 5000) Progress.putPos(e, curKey, pos);
             else if (dur > 0 && pos >= dur - 5000) Progress.clearPos(e, curKey); // 快看完了：下次从头播
             e.apply();

@@ -261,6 +261,12 @@ function setupBrowserSession() {
     }
     cb({});
   });
+  function dropRange(u) {
+    if (!/[?&](bytestart|byteend)=/.test(u)) return u;
+    let r = u, prev;
+    do { prev = r; r = r.replace(/([?&])(bytestart|byteend)=\d*&?/, '$1'); } while (r !== prev);
+    return r.replace(/[?&]+$/, '').replace('?&', '?');
+  }
   // 视频检测：按地址扩展名或返回的类型
   ses.webRequest.onResponseStarted({ urls: ['http://*/*', 'https://*/*'] }, (d) => {
     if (d.resourceType === 'mainFrame') { sniffTracker.reset(d.webContentsId); return; } // 打开了新网页
@@ -276,7 +282,9 @@ function setupBrowserSession() {
     if (!/mpegurl|m3u8/.test(ct + pathOnly) && len > 0 && len < (isAudio ? 50 : 300) * 1024) return; // 太小的多半是广告、提示音或预览
     let referer = '';
     try { referer = webContents.fromId(d.webContentsId).getURL(); } catch (_) { /* ignore */ }
-    win.webContents.send('sniffed', { wcId: d.webContentsId, url: d.url, type: ct, size: len, referer });
+    // Instagram、Facebook 把一个视频分成很多段来读（bytestart / byteend）：同一个视频只算一个，下载时下整个文件（和安卓 DM 一样）
+    const url = dropRange(d.url);
+    win.webContents.send('sniffed', { wcId: d.webContentsId, url, type: ct, size: url === d.url ? len : 0, referer });
     if (sniffTracker.media(d.webContentsId, d.url)) readPlaylist(ses, d.webContentsId, d.url, referer);
   });
   // 下载：交给 DM（DM 没开会自动唤起）；不想用 DM 或 DM 不在时用自己保存
@@ -559,6 +567,7 @@ ipcMain.handle('ext-install-crx', async () => {
   if (r.canceled) return null;
   return exts.installCrxFile(r.filePaths[0]).catch((e) => ({ ok: false, error: e.message }));
 });
+ipcMain.handle('translate', (_e, texts, to) => require('./translate').translate(texts, to)); // 双语翻译
 ipcMain.on('ext-active-tab', (_e, id) => extBridge.setActiveTab(id));
 ipcMain.handle('ext-popup', (_e, key, x, y, wcId) => {
   extBridge.setActiveTab(wcId);
@@ -608,9 +617,13 @@ ipcMain.handle('install-update', async (_e, info) => {
 });
 
 // 网页里的右键菜单、快捷键、新窗口
+const FEED_ADS_JS = fs.readFileSync(path.join(__dirname, 'feedads.js'), 'utf8'); // 和安卓 DM 同一份
+const epWorkers = new Set(); // 全集下载在后台打开的网页：不弹新标签页
+ipcMain.on('ep-worker', (_e, id, on) => { if (on) epWorkers.add(id); else epWorkers.delete(id); });
 app.on('web-contents-created', (_e, wc) => {
   if (wc.getType() !== 'webview') return;
   wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (epWorkers.has(wc.id)) return { action: 'deny' };
     if (win && /^https?:/.test(url)) win.webContents.send('open-tab', url, disposition !== 'foreground-tab' && disposition !== 'new-window' ? 'background' : 'foreground');
     return { action: 'deny' };
   });
@@ -621,6 +634,7 @@ app.on('web-contents-created', (_e, wc) => {
     if (settings.adblock && !adAllowed(host)) {
       wc.insertCSS(adblock.CSS).catch(() => {});
       wc.executeJavaScript(adblock.CLEAN_JS, true).catch(() => {}); // 去掉浮动的“下载 APP”之类的推广
+      wc.executeJavaScript(FEED_ADS_JS, true).catch(() => {}); // Instagram 等信息流里标着“광고 / Sponsored / 广告”的帖子
     }
   });
   // 网页里按的快捷键（Ctrl+T、Ctrl+W、F5、F12…）交给浏览器外壳处理

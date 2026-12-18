@@ -78,6 +78,7 @@ public final class BrowserActivity extends Activity {
         float speed = 1f;          // 网页视频倍速
         volatile int blocked;      // 本页已拦截的广告数
         volatile String ua;        // 这个窗口的浏览器身份（后台线程不能读 WebView，先存一份）
+        volatile boolean trOn, trBusy, trWarned; // 双语翻译
         final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>(); // 嗅探到的音视频 → 来源网页
         // 下面几个和 sniffed 一起加锁，“清除重新检测”用（com.dm.core.Redetect）：
         final LinkedHashMap<String, String> seenAll = new LinkedHashMap<>(); // 这个网页加载过的全部音视频（清除后也留着）
@@ -278,12 +279,15 @@ public final class BrowserActivity extends Activity {
         int on = 0;
         for (com.dm.core.ExtRules.Set s : ers) if (s.enabled) on++;
         String[] items = {
-                Tr.t("翻译这个网页（翻成中文）"),
+                Tr.t(cur.trOn ? "关掉双语翻译（网页恢复原样）" : "双语翻译（每段下面显示中文，和沉浸式翻译一样）"),
+                Tr.t("用谷歌翻译打开这个网页（整页换成中文）"),
                 Tr.t("广告拦截扩展") + (ers.isEmpty() ? Tr.t("（导入 AdGuard 等 .crx）") : "（" + on + " / " + ers.size() + Tr.t(" 个启用）")),
         };
-        new Tr.Builder(this).setTitle("扩展")
+        // 注意：对话框同时设了说明文字的话，列表不显示，所以说明放在标题里
+        new Tr.Builder(this).setTitle("扩展（DM 浏览器自带的）")
                 .setItems(items, (d, w) -> {
-                    if (w == 0) {
+                    if (w == 0) toggleTranslate(cur);
+                    else if (w == 1) {
                         String u = cur.url;
                         if (u == null || !u.startsWith("http")) { Tr.toast(this, "先打开一个网页", Toast.LENGTH_SHORT).show(); return; }
                         com.dm.core.DmLog.w("翻译网页：" + u);
@@ -291,8 +295,77 @@ public final class BrowserActivity extends Activity {
                     } else startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "browser").putExtra("openExt", true));
                 })
                 .setPositiveButton("关闭", null)
-                .setMessage(Tr.t("手机上的网页组件不能运行 Chrome 扩展（例如沉浸式翻译），这里是 DM 浏览器能用的：广告拦截扩展的拦截规则，和翻译网页。"))
                 .show();
+    }
+
+    // ================= 双语翻译 =================
+    // 和沉浸式翻译一样：每段原文下面显示中文译文；往下滑、网页新出来的内容也会翻。网页里找段落、放译文用 assets/bitrans.js（和电脑 DM-player 同一份），
+    // 翻译由 DM 去请求（com.dm.core.Translate：先谷歌，连不上用微软）。只有打开了才会把网页文字发给翻译服务。
+    private static String trJsCode;
+    private String trJs() {
+        if (trJsCode == null) {
+            try (java.io.InputStream in = getAssets().open("bitrans.js")) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                trJsCode = "(function(){" + bo.toString("UTF-8").replaceAll("(?m)^if \\(typeof module.*$", "") + ";return dmTrans;})()";
+            } catch (Exception e) { trJsCode = ""; }
+        }
+        return trJsCode.isEmpty() ? null : trJsCode;
+    }
+
+    private void toggleTranslate(Tab t) {
+        if (t == null || t.url == null || !t.url.startsWith("http") || trJs() == null) { Tr.toast(this, "先打开一个网页", Toast.LENGTH_SHORT).show(); return; }
+        if (t.trOn) {
+            t.trOn = false;
+            t.web.evaluateJavascript(trJs() + "().clear()", null);
+            Tr.toast(this, "已关掉双语翻译", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Runnable start = () -> {
+            t.trOn = true;
+            com.dm.core.DmLog.w("双语翻译：打开 " + t.url);
+            Tr.toast(this, "双语翻译已打开：每段下面显示中文", Toast.LENGTH_SHORT).show();
+            trTick(t);
+        };
+        if (prefs.getBoolean("trNotice", false)) { start.run(); return; }
+        new Tr.Builder(this).setTitle("打开双语翻译？")
+                .setMessage("双语翻译要把这个网页上的文字发给翻译服务（谷歌翻译，连不上时用微软翻译）才能翻译。只在你打开双语翻译的网页上才会发送。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("打开", (d, w) -> { prefs.edit().putBoolean("trNotice", true).apply(); start.run(); })
+                .show();
+    }
+
+    /** 每 1.5 秒找一次屏幕附近还没翻译的段落，翻好放回网页 */
+    private void trTick(Tab t) {
+        if (!t.trOn || t.trBusy || !tabs.contains(t) || isFinishing()) return;
+        t.trBusy = true;
+        t.web.evaluateJavascript("JSON.stringify(" + trJs() + "().collect(30))", res -> {
+            final List<Integer> ids = new ArrayList<>();
+            final List<String> texts = new ArrayList<>();
+            try {
+                org.json.JSONArray a = new org.json.JSONArray(String.valueOf(new org.json.JSONTokener(res).nextValue()));
+                for (int i = 0; i < a.length(); i++) { org.json.JSONObject o = a.getJSONObject(i); ids.add(o.getInt("id")); texts.add(o.getString("text")); }
+            } catch (Exception ignored) { /* 网页还没好 */ }
+            if (texts.isEmpty() || !t.trOn) { t.trBusy = false; h.postDelayed(() -> trTick(t), 1500); return; }
+            new Thread(() -> {
+                String[] out = com.dm.core.Translate.translate(texts, "zh-CN");
+                org.json.JSONArray ok = new org.json.JSONArray(), bad = new org.json.JSONArray();
+                for (int i = 0; i < out.length; i++) {
+                    try { if (out[i] != null) ok.put(new org.json.JSONObject().put("id", ids.get(i)).put("text", out[i])); else bad.put(ids.get(i)); } catch (Exception ignored) { /* */ }
+                }
+                final boolean none = ok.length() == 0;
+                runOnUiThread(() -> {
+                    if (t.trOn && !isFinishing()) {
+                        String x = trJs();
+                        t.web.evaluateJavascript(x + "().put(" + ok + ");" + x + "().fail(" + bad + ")", null);
+                        if (none && !t.trWarned) { t.trWarned = true; Tr.toast(this, "翻译服务连不上，过一会儿会再试", Toast.LENGTH_LONG).show(); }
+                    }
+                    t.trBusy = false;
+                    h.postDelayed(() -> trTick(t), 1500);
+                });
+            }, "DM-双语翻译").start();
+        });
     }
 
     private ImageButton icon(int res, View.OnClickListener l) {
@@ -356,7 +429,7 @@ public final class BrowserActivity extends Activity {
                         v.evaluateJavascript("window.__dmHold=" + parseF(prefs.getString("holdSpeed", "2"), 2f) + ";", null);
                         v.evaluateJavascript(VIDEO_JS, null);
                     }
-                    if (adBlockOn(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); // 隐藏网页里的广告位
+                    if (adBlockOn(u)) { v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); } // 隐藏网页里的广告位、信息流里的广告帖子
                     if (prefs.getBoolean("sniff", true)) v.evaluateJavascript(com.dm.core.SiteFix.MEDIA_JS, null); // 读正在播放的视频地址
                     // 网页里的视频右上角放下载图标：点一下只下载这一个（和电脑 DM-player 用同一份脚本 assets/dlbutton.js）
                     if (prefs.getBoolean("dlIcon", true) && u != null && u.startsWith("http") && dlButtonJs() != null)
@@ -411,6 +484,7 @@ public final class BrowserActivity extends Activity {
                     }
                 }
                 if (prefs.getBoolean("sniff", true) && u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
+                    u = dropRange(u); // Instagram 等把一个视频分成很多段来读：同一个视频只算一个
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
                     synchronized (t.sniffed) { noteMedia(t, u, ref != null ? ref : t.url); }
                     h.post(() -> { if (t == cur) updateVideoBtn(); });
@@ -941,8 +1015,34 @@ public final class BrowserActivity extends Activity {
     }
 
     private void showSniffed() {
+        if (isHome(cur.url) || epJs() == null) { showSniffed2(); return; }
+        // 先看网页上有没有选集（1、2、3…，分页 1-25 / 26-50，“选集 · 全集 21 集”）
+        final Tab t = cur;
+        t.web.evaluateJavascript(epJs() + ";dmEpScan()", res -> {
+            curSeries = null;
+            try {
+                String js = new org.json.JSONTokener(res).nextValue().toString();
+                org.json.JSONObject o = new org.json.JSONObject(js);
+                if (o.optInt("total") >= 2) curSeries = o;
+            } catch (Exception ignored) { /* 网页里没有 */ }
+            if (t == cur && !isFinishing()) showSniffed2();
+        });
+    }
+
+    /** 网页上的选集（dmEpScan 的结果），没有就是 null */
+    private org.json.JSONObject curSeries;
+
+    private void showSniffed2() {
         final List<Map.Entry<String, String>> list;
         synchronized (cur.sniffed) { list = isHome(cur.url) ? new ArrayList<>() : new ArrayList<>(cur.sniffed.entrySet()); }
+        if (list.isEmpty() && curSeries != null) {
+            final org.json.JSONObject ser = curSeries;
+            new Tr.Builder(this).setTitle(Tr.t("本页是连续剧（共 ") + ser.optInt("total") + Tr.t(" 集）"))
+                    .setMessage("还没有检测到视频。可以点“全集下载”：DM 会在后台一集一集打开，找到视频就交给 DM 下载；带锁的（要付费或会员）和已经下过的集跳过。")
+                    .setPositiveButton(Tr.t("全集下载（共 ") + ser.optInt("total") + Tr.t(" 集）"), (d, w) -> downloadSeries(ser))
+                    .setNegativeButton("关闭", null).show();
+            return;
+        }
         if (list.isEmpty()) {
             new Tr.Builder(this).setTitle("还没有检测到视频")
                     .setMessage("打开有视频的网页，点播放后，DM 会自动检测到视频地址，这里会显示数量。\n\n检测到后可以用 DM 下载，或用 DM 播放器播放（支持倍速、按住快进、滑动快进）。")
@@ -1025,11 +1125,36 @@ public final class BrowserActivity extends Activity {
                 com.dm.core.MediaProbe.Item hit = null;
                 for (com.dm.core.MediaProbe.Item it : items) if (it.playing) hit = it;
                 if (hit == null && items.size() == 1) hit = items.get(0);
-                if (hit == null) { Tr.toast(this, "认不出是哪一个，请在列表里选", Toast.LENGTH_SHORT).show(); showSniffedList(items); return; }
+                if (hit == null) { pickOne(t, items, title); return; }
                 com.dm.core.DmLog.w("网页里的下载图标：下载 " + hit.url);
                 sendToDm(hit.url, title != null && !title.isEmpty() ? title + "." + com.dm.core.SiteFix.mediaExt(hit.url) : null, hit.referer);
             });
         }).start();
+    }
+
+    /**
+     * 点网页视频上的下载图标、认不出是哪一个时：只让你选这一个（没有“全集”，最近在播放的排在最前面），选了直接下载
+     */
+    private void pickOne(Tab t, List<com.dm.core.MediaProbe.Item> items, String title) {
+        final List<com.dm.core.MediaProbe.Item> list = new ArrayList<>(items);
+        synchronized (t.sniffed) {
+            java.util.Collections.sort(list, (x, y) -> Long.compare(t.lastSeen.containsKey(y.url) ? t.lastSeen.get(y.url) : 0, t.lastSeen.containsKey(x.url) ? t.lastSeen.get(x.url) : 0));
+        }
+        String[] rows = new String[list.size()];
+        for (int i = 0; i < rows.length; i++) {
+            com.dm.core.MediaProbe.Item it = list.get(i);
+            String name = com.dm.core.Util.nameFromUrl(it.url);
+            if (name == null || name.length() > 40) name = (name == null ? "" : name.substring(0, Math.min(18, name.length())) + "…");
+            StringBuilder lb = new StringBuilder(i == 0 ? Tr.t("最近在播放") : "");
+            for (String part : it.label().split(" · ")) { if (part.isEmpty()) continue; if (lb.length() > 0) lb.append(" · "); lb.append(Tr.t(part)); }
+            rows[i] = "[" + com.dm.core.SiteFix.mediaExt(it.url).toUpperCase(Locale.ROOT) + "]  " + name + (lb.length() > 0 ? "\n" + lb : "");
+        }
+        new Tr.Builder(this).setTitle("下载哪一个？")
+                .setItems(rows, (d, w) -> {
+                    com.dm.core.MediaProbe.Item it = list.get(w);
+                    sendToDm(it.url, title != null && !title.isEmpty() ? title + "." + com.dm.core.SiteFix.mediaExt(it.url) : null, it.referer);
+                })
+                .setNegativeButton("取消", null).show();
     }
 
     /** 读过的地址记下来，再点“视频”不用重新读 */
@@ -1055,12 +1180,26 @@ public final class BrowserActivity extends Activity {
         }
         final List<Map.Entry<String, String>> entries = new ArrayList<>();
         for (com.dm.core.MediaProbe.Item it : list) entries.add(new java.util.AbstractMap.SimpleEntry<>(it.url, it.referer));
-        AlertDialog.Builder b = new Tr.Builder(this).setTitle(Tr.t("本页检测到 ") + items.length + Tr.t(" 个视频 / 音频") + (items.length > 1 ? Tr.t("（全集）") : ""))
+        final org.json.JSONObject serT = curSeries;
+        AlertDialog.Builder b = new Tr.Builder(this).setTitle(Tr.t("本页检测到 ") + items.length + Tr.t(" 个视频 / 音频") + (serT != null ? Tr.t("（全集）") : ""))
                 .setItems(items, (d, w) -> mediaActions(list.get(w).url, list.get(w).referer))
                 .setNegativeButton("关闭", null);
-        if (list.size() > 1) b.setPositiveButton("全集下载", (d, w) -> downloadAll(entries));
+        final org.json.JSONObject ser = curSeries;
+        if (ser != null) b.setPositiveButton(Tr.t("全集下载（共 ") + ser.optInt("total") + Tr.t(" 集）"), (d, w) -> downloadSeries(ser));
+        else if (list.size() > 1) b.setPositiveButton(Tr.t("全部下载（") + list.size() + Tr.t(" 个）"), (d, w) -> downloadAll(entries)); // 不是连续剧：不叫“全集”
         b.setNeutralButton("清除重新检测", (d, w) -> clearSniffed());
         b.show();
+    }
+
+    /**
+     * 去掉地址里“只读一段”的参数（Instagram、Facebook 的 bytestart / byteend）：
+     * 同一个视频分成很多段来读时只算一个，下载时也下整个文件，不会只下到一小段
+     */
+    static String dropRange(String u) {
+        if (u.indexOf("bytestart=") < 0 && u.indexOf("byteend=") < 0) return u;
+        String r = u, prev;
+        do { prev = r; r = r.replaceFirst("([?&])(bytestart|byteend)=\\d*&?", "$1"); } while (!r.equals(prev));
+        return r.replaceAll("[?&]+$", "").replace("?&", "?");
     }
 
     /** 检测到一个音视频地址（调用时要锁着 t.sniffed）；第一次见到的视频流在后台读出里面的分片地址 */
@@ -1106,6 +1245,286 @@ public final class BrowserActivity extends Activity {
             if (n > 0) Tr.toast(this, "已清除，重新检测到 " + n + " 个视频", Toast.LENGTH_SHORT).show();
             else Tr.toast(this, "已清除，网页里现在没有在播放的视频，播放后会自动检测到", Toast.LENGTH_LONG).show();
         }, 800);
+    }
+
+    // ================= 全集下载：网页上列出的所有集 =================
+    // 网页上有选集时，“全集下载”一集一集在后台打开（和你自己点第 2 集、第 3 集一样），等网页开始放这一集，就把视频交给 DM。
+    // 带锁的（付费、会员）不打开，已经下过的跳过。找集数的网页脚本 assets/episodes.js 和电脑 DM-player 是同一份。
+
+    private static String feedJs;
+    /** Instagram 等信息流里标着“광고 / Sponsored / 广告”的帖子（assets/feedads.js，和电脑 DM-player 同一份） */
+    private String feedAdsJs() {
+        if (feedJs == null) {
+            try (java.io.InputStream in = getAssets().open("feedads.js")) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                feedJs = bo.toString("UTF-8");
+            } catch (Exception e) { feedJs = ""; }
+        }
+        return feedJs.isEmpty() ? null : feedJs;
+    }
+
+    private static String epJsCode;
+    private String epJs() {
+        if (epJsCode == null) {
+            try (java.io.InputStream in = getAssets().open("episodes.js")) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                epJsCode = bo.toString("UTF-8").replaceAll("(?m)^if \\(typeof module.*$", "");
+            } catch (Exception e) { epJsCode = ""; }
+        }
+        return epJsCode.isEmpty() ? null : epJsCode;
+    }
+
+    private void downloadSeries(org.json.JSONObject ser) {
+        if (epJob != null && !epJob.over) { Tr.toast(this, "上一个全集下载还没完，请等它做完或先停止", Toast.LENGTH_LONG).show(); return; }
+        final int total = ser.optInt("total");
+        final java.util.Set<Integer> locked = new java.util.HashSet<>();
+        org.json.JSONArray arr = ser.optJSONArray("eps");
+        for (int i = 0; arr != null && i < arr.length(); i++) { org.json.JSONObject e = arr.optJSONObject(i); if (e != null && e.optBoolean("locked")) locked.add(e.optInt("n")); }
+        String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
+        final String def = t.isEmpty() ? "视频" : t;
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setSingleLine();
+        et.setText(def);
+        et.setSelectAllOnFocus(true);
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
+        box.addView(et);
+        final android.widget.Spinner ep = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> ea = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{Tr.t("第N集"), Tr.t("无")});
+        ea.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ep.setAdapter(ea);
+        ep.setSelection("none".equals(prefs.getString("epMode", "ep")) ? 1 : 0);
+        box.addView(ep);
+        final TextView hint = Ui.text(this, "", 13, Ui.MUTED, false);
+        box.addView(hint, Ui.margins(Ui.lp(-1, -2), this, 4, 6, 0, 0));
+        final java.util.List<String> have = existingNames();
+        Runnable upd = () -> {
+            String n = com.dm.core.Util.sanitize(et.getText().toString().trim()); if (n.isEmpty()) n = def;
+            String[] sr = com.dm.core.NameSeq.series(n, total, have, ep.getSelectedItemPosition() == 1);
+            List<Integer> skip = new ArrayList<>(), lk = new ArrayList<>();
+            List<String> todo = new ArrayList<>();
+            for (int i = 0; i < sr.length; i++) { if (sr[i] == null) skip.add(i + 1); else if (locked.contains(i + 1)) lk.add(i + 1); else todo.add(sr[i]); }
+            StringBuilder sb = new StringBuilder();
+            if (!skip.isEmpty()) sb.append(Tr.t("已经下过的跳过：第 ")).append(epRanges(skip)).append(Tr.t(" 集")).append("\n");
+            if (!lk.isEmpty()) sb.append(Tr.t("带锁的跳过（要付费或会员）：第 ")).append(epRanges(lk)).append(Tr.t(" 集")).append("\n");
+            if (todo.isEmpty()) sb.append(Tr.t("没有要下载的集"));
+            else sb.append(Tr.t("一集一集打开找视频，下载 ")).append(todo.size()).append(Tr.t(" 集：")).append(android.text.TextUtils.join("、", todo.subList(0, Math.min(3, todo.size())))).append(todo.size() > 3 ? "…" : "");
+            hint.setText(sb.toString());
+        };
+        upd.run();
+        ep.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) { upd.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
+        et.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { upd.run(); }
+        });
+        final Tab tab = cur;
+        new Tr.Builder(this).setTitle(Tr.t("全集下载（共 ") + total + Tr.t(" 集）")).setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开始下载", (d, w) -> {
+                    String base = com.dm.core.Util.sanitize(et.getText().toString().trim());
+                    if (base.isEmpty()) base = def;
+                    final boolean none = ep.getSelectedItemPosition() == 1;
+                    prefs.edit().putString("epMode", none ? "none" : "ep").apply();
+                    String[] sr = com.dm.core.NameSeq.series(base, total, existingNames(), none);
+                    EpJob job = new EpJob();
+                    job.url = tab.web.getUrl();
+                    job.ua = uaOf(tab);
+                    for (int i = 0; i < sr.length; i++) {
+                        if (sr[i] == null) job.skipped.add(i + 1);
+                        else if (locked.contains(i + 1)) job.locked.add(i + 1);
+                        else { job.eps.add(i + 1); job.names.add(sr[i]); }
+                    }
+                    if (job.eps.isEmpty()) { Tr.toast(this, "没有要下载的集（都已经下过了或带锁）", Toast.LENGTH_LONG).show(); return; }
+                    runEpJob(job);
+                }).show();
+    }
+
+    /** 一次全集下载 */
+    private static final class EpJob {
+        String url, ua;
+        final List<Integer> eps = new ArrayList<>();
+        final List<String> names = new ArrayList<>();
+        final List<Integer> done = new ArrayList<>(), skipped = new ArrayList<>(), locked = new ArrayList<>(), missing = new ArrayList<>();
+        volatile boolean stop, over;
+        final List<String[]> media = new ArrayList<>(); // 后台网页检测到的视频：{ 地址, 来源网页, 时间 }
+        volatile long loadAt;
+        volatile java.util.concurrent.CountDownLatch loaded;
+    }
+    private EpJob epJob;
+    private WebView epWeb;
+    private LinearLayout epBar;
+    private TextView epText;
+
+    private void epStatus(EpJob job, String text) {
+        runOnUiThread(() -> {
+            if (epBar == null) {
+                epBar = Ui.row(this);
+                epBar.setGravity(Gravity.CENTER_VERTICAL);
+                epBar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+                epBar.setBackgroundColor(0xF0FFFFFF);
+                epBar.setElevation(Ui.dp(this, 6));
+                epText = Ui.text(this, "", 13, Ui.TEXT, false);
+                epBar.addView(epText, Ui.lp(0, -2, 1));
+                android.widget.Button b = Ui.button(this, "停止", false);
+                b.setTag("epStop");
+                epBar.addView(b);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+                webBox.addView(epBar, lp);
+            }
+            epBar.setVisibility(View.VISIBLE);
+            epBar.bringToFront();
+            epText.setText(text);
+            android.widget.Button b = epBar.findViewWithTag("epStop");
+            b.setText(Tr.t(job.over ? "关闭" : job.stop ? "正在停止…" : "停止"));
+            b.setOnClickListener(v -> { if (job.over) epBar.setVisibility(View.GONE); else job.stop = true; epStatus(job, epText.getText().toString()); });
+        });
+    }
+
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private void runEpJob(EpJob job) {
+        epJob = job;
+        // 后台打开网页用的窗口：在当前网页下面，看不见，不出声
+        if (epWeb == null) {
+            epWeb = new WebView(this);
+            WebSettings s = epWeb.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setDomStorageEnabled(true);
+            s.setMediaPlaybackRequiresUserGesture(false);
+            s.setUserAgentString(job.ua);
+            CookieManager.getInstance().setAcceptThirdPartyCookies(epWeb, true);
+            epWeb.setAlpha(0f);
+            epWeb.setFocusable(false);
+            webBox.addView(epWeb, 0, new FrameLayout.LayoutParams(-1, -1));
+        }
+        final WebView w = epWeb;
+        w.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !r.getUrl().toString().startsWith("http"); } // 不打开别的应用
+            @Override public void onPageFinished(WebView v, String u) { java.util.concurrent.CountDownLatch l = job.loaded; if (l != null) l.countDown(); }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String u = r.getUrl().toString();
+                if (u.startsWith("http") && !r.isForMainFrame() && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
+                    u = dropRange(u);
+                    String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
+                    synchronized (job.media) { job.media.add(new String[]{u, ref != null ? ref : job.url, String.valueOf(System.currentTimeMillis())}); }
+                }
+                return null;
+            }
+        });
+        new Thread(() -> {
+            try { epWork(job, w); } catch (Throwable e) { com.dm.core.DmLog.w("全集下载出错：" + e); }
+            job.over = true;
+            runOnUiThread(() -> { try { w.loadUrl("about:blank"); } catch (Exception ignored) { /* */ } });
+            StringBuilder sb = new StringBuilder(Tr.t(job.stop ? "全集下载已停止：交给 DM " : "全集下载完成：交给 DM ")).append(job.done.size()).append(Tr.t(" 集"));
+            if (!job.skipped.isEmpty()) sb.append(Tr.t("；已经下过的第 ")).append(epRanges(job.skipped)).append(Tr.t(" 集跳过"));
+            if (!job.locked.isEmpty()) { java.util.Collections.sort(job.locked); sb.append(Tr.t("；带锁的第 ")).append(epRanges(job.locked)).append(Tr.t(" 集要付费或会员才能看，跳过")); }
+            if (!job.missing.isEmpty()) sb.append(Tr.t("；第 ")).append(epRanges(job.missing)).append(Tr.t(" 集没找到视频（可能要登录）"));
+            com.dm.core.DmLog.w(sb.toString());
+            epStatus(job, sb.toString());
+        }, "DM-全集下载").start();
+    }
+
+    /** 在界面线程里跑一段网页脚本，等结果（后台线程用） */
+    private String epEval(WebView w, String code) {
+        final String[] out = {null};
+        final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> { try { w.evaluateJavascript(code, r -> { out[0] = r; l.countDown(); }); } catch (Exception e) { l.countDown(); } });
+        try { l.await(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { /* */ }
+        String r = out[0];
+        if (r == null || "null".equals(r)) return null;
+        try { return String.valueOf(new org.json.JSONTokener(r).nextValue()); } catch (Exception e) { return r; }
+    }
+
+    private void epLoad(EpJob job, WebView w, String url) {
+        job.loaded = new java.util.concurrent.CountDownLatch(1);
+        job.loadAt = System.currentTimeMillis();
+        runOnUiThread(() -> w.loadUrl(url));
+        try { job.loaded.await(20, java.util.concurrent.TimeUnit.SECONDS); Thread.sleep(1200); } catch (InterruptedException ignored) { /* */ }
+        epEval(w, "document.querySelectorAll('video,audio').forEach(function(v){v.muted=true})");
+    }
+
+    private void epWork(EpJob job, WebView w) throws InterruptedException {
+        epStatus(job, Tr.t("全集下载：正在打开网页…"));
+        epLoad(job, w, job.url);
+        final String go = epJs() + ";dmEpGo(";
+        java.util.Set<String> used = new java.util.HashSet<>();
+        com.dm.core.TaskManager m = DmApp.get().manager();
+        int th = (int) Math.max(1, m.num("threads"));
+        for (int i = 0; i < job.eps.size() && !job.stop; i++) {
+            int n = job.eps.get(i);
+            epStatus(job, Tr.t("全集下载：正在找第 ") + n + Tr.t(" 集的视频（") + (i + 1) + " / " + job.eps.size() + Tr.t("）· 已交给 DM ") + job.done.size() + Tr.t(" 集"));
+            int mark;
+            synchronized (job.media) { mark = job.media.size(); }
+            String r = null;
+            for (int tries = 0; tries < 2 && !job.stop; tries++) {
+                for (int k = 0; k < 6; k++) { r = epEval(w, go + n + ")"); if (!"retry".equals(r)) break; Thread.sleep(800); }
+                if (r != null && !"notfound".equals(r) && !"retry".equals(r)) break;
+                epLoad(job, w, job.url); // 网页变了：回到选集网页再找
+            }
+            if ("locked".equals(r)) { job.locked.add(n); continue; }
+            if (r == null || "notfound".equals(r) || "retry".equals(r)) { job.missing.add(n); continue; }
+            if (r.startsWith("href:")) epLoad(job, w, r.substring(5));
+            epEval(w, "document.querySelectorAll('video,audio').forEach(function(v){v.muted=true})");
+            // 等网页开始放这一集（最多 20 秒），再多等一下把画质列表等一起收齐
+            long t0 = System.currentTimeMillis();
+            List<String[]> cands = new ArrayList<>();
+            while (!job.stop && System.currentTimeMillis() - t0 < 20000) {
+                cands = epFresh(job, mark, 0, used);
+                if (!cands.isEmpty()) { Thread.sleep(1500); cands = epFresh(job, mark, 0, used); break; }
+                Thread.sleep(300);
+            }
+            // 点的就是正在放的这一集，网页没再加载新的视频：用打开网页时已经在放的
+            if (cands.isEmpty() && "clicked-cur".equals(r)) cands = epFresh(job, 0, job.loadAt, used);
+            if (cands.isEmpty()) { job.missing.add(n); continue; }
+            Map<String, com.dm.core.MediaProbe.Info> infos = new HashMap<>();
+            for (String[] c : cands) infos.put(c[0], com.dm.core.MediaProbe.probe(c[0], epHeaders(job, c[0], c[1])));
+            double sec = 0;
+            try { sec = Double.parseDouble(String.valueOf(epEval(w, "(function(){var b=0;document.querySelectorAll('video,audio').forEach(function(v){if(isFinite(v.duration)&&v.duration>0&&(!v.paused||b===0))b=v.duration;});return b;})()"))); } catch (Exception ignored) { /* */ }
+            List<com.dm.core.MediaProbe.Item> items = com.dm.core.MediaProbe.arrange(cands, infos, sec);
+            com.dm.core.MediaProbe.Item hit = items.get(0);
+            for (com.dm.core.MediaProbe.Item it : items) if (it.playing) { hit = it; break; }
+            for (String[] c : cands) used.add(c[0]);
+            String u = hit.url;
+            boolean hls = u.replaceAll("[?#].*$", "").toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
+            String ext = com.dm.core.SiteFix.mediaExt(u);
+            String fn = job.names.get(i) + (ext.isEmpty() ? "" : "." + ext);
+            try {
+                m.add(u, fn, null, th, epHeaders(job, u, hit.referer), hls ? "hls" : null, true);
+                job.done.add(n);
+                com.dm.core.DmLog.w("全集下载：第 " + n + " 集 → " + fn);
+                runOnUiThread(() -> DmApp.get().ensureService());
+            } catch (Exception e) { job.missing.add(n); com.dm.core.DmLog.w("全集下载：第 " + n + " 集加不上：" + e.getMessage()); }
+        }
+    }
+
+    /** mark 之后（或 since 时间以后）检测到、还没用过的视频 */
+    private static List<String[]> epFresh(EpJob job, int mark, long since, java.util.Set<String> used) {
+        List<String[]> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        synchronized (job.media) {
+            for (int i = mark; i < job.media.size(); i++) {
+                String[] x = job.media.get(i);
+                if (Long.parseLong(x[2]) < since || used.contains(x[0]) || !seen.add(x[0])) continue;
+                out.add(new String[]{x[0], x[1]});
+            }
+        }
+        return out;
+    }
+
+    private Map<String, String> epHeaders(EpJob job, String url, String referer) {
+        Map<String, String> m = new HashMap<>();
+        String c = CookieManager.getInstance().getCookie(url);
+        if (c != null && !c.isEmpty()) m.put("Cookie", c);
+        if (referer != null && referer.startsWith("http")) m.put("Referer", referer);
+        m.put("User-Agent", job.ua);
+        return m;
     }
 
     /** [1,2,3,5] → “1~3、5” */
@@ -1168,7 +1587,7 @@ public final class BrowserActivity extends Activity {
             @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { }
             @Override public void afterTextChanged(android.text.Editable e) { upd.run(); }
         });
-        new Tr.Builder(this).setTitle(Tr.t("全集下载（") + list.size() + Tr.t(" 集）")).setView(box)
+        new Tr.Builder(this).setTitle(Tr.t("全部下载（") + list.size() + Tr.t(" 个）")).setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("开始下载", (d, w) -> {
                     String base = com.dm.core.Util.sanitize(et.getText().toString().trim());

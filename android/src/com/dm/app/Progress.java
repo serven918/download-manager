@@ -24,21 +24,56 @@ final class Progress {
     }
 
     /** 看到哪里（毫秒），没看过是 0 */
+    /**
+     * 这个位置记的是不是现在这个文件：记的时候存了文件指纹（pfp:），对不上就是换成了别的视频（删了重下、改成了以前用过的名字），
+     * 不用位置上的旧记录，改按文件指纹找
+     */
+    static boolean same(SharedPreferences sp, String key, String f) {
+        String s = sp.getString("pfp:" + key, null);
+        return f == null || s == null || s.equals(f);
+    }
+
     static int pos(SharedPreferences sp, String key) {
-        int p = sp.getInt("pos:" + key, 0);
-        if (p > 0) return p;
         String f = fp(fileOf(key));
-        return f == null ? 0 : sp.getInt("fpos:" + f, 0);
+        if (same(sp, key, f) && sp.contains("pos:" + key)) return sp.getInt("pos:" + key, 0);
+        if (f != null) return sp.getInt("fpos:" + f, 0);
+        return same(sp, key, null) ? sp.getInt("pos:" + key, 0) : 0;
     }
 
     static int pos(SharedPreferences sp, File f) { return pos(sp, f.getAbsolutePath()); }
 
     /** 总时长（毫秒），不知道是 0 */
     static int dur(SharedPreferences sp, String key) {
-        int d = sp.getInt("dur:" + key, 0);
-        if (d > 0) return d;
         String f = fp(fileOf(key));
+        if (same(sp, key, f) && sp.contains("dur:" + key)) return sp.getInt("dur:" + key, 0);
         return f == null ? 0 : sp.getInt("fdur:" + f, 0);
+    }
+
+    /** 最后一次看的时间（0 = 没看过）。看完了的也算看过，“看过”里一直有它 */
+    static long seen(SharedPreferences sp, String key) {
+        String f = fp(fileOf(key));
+        long t = same(sp, key, f) ? sp.getLong("seen:" + key, 0) : 0;
+        if (t == 0 && f != null) t = sp.getLong("fseen:" + f, 0);
+        if (t == 0 && pos(sp, key) > 0) t = 1; // 以前的版本只记了看到哪里
+        return t;
+    }
+
+    static long seen(SharedPreferences sp, File f) { return seen(sp, f.getAbsolutePath()); }
+
+    /** 看过了（播放超过 5 秒或看完） */
+    static void markSeen(SharedPreferences.Editor e, String key) {
+        long now = System.currentTimeMillis();
+        e.putLong("seen:" + key, now);
+        String f = fp(fileOf(key));
+        if (f != null) { e.putLong("fseen:" + f, now); e.putString("pfp:" + key, f); }
+    }
+
+    /** 从“看过”里去掉（进度也去掉） */
+    static void unseen(SharedPreferences.Editor e, String key) {
+        clearPos(e, key);
+        e.remove("seen:" + key);
+        String f = fp(fileOf(key));
+        if (f != null) e.remove("fseen:" + f);
     }
 
     static int dur(SharedPreferences sp, File f) { return dur(sp, f.getAbsolutePath()); }
@@ -46,7 +81,7 @@ final class Progress {
     static void putPos(SharedPreferences.Editor e, String key, int p) {
         e.putInt("pos:" + key, p);
         String f = fp(fileOf(key));
-        if (f != null) e.putInt("fpos:" + f, p);
+        if (f != null) { e.putInt("fpos:" + f, p); e.putString("pfp:" + key, f); }
     }
 
     static void putDur(SharedPreferences.Editor e, String key, int d) {
@@ -79,7 +114,7 @@ final class Progress {
 
     /** 文件删掉了：进度和时长都去掉（要在删文件之前调用，删了就算不出指纹） */
     static void forget(SharedPreferences.Editor e, String key) {
-        clearPos(e, key);
+        unseen(e, key);
         e.remove("dur:" + key);
         String f = fp(fileOf(key));
         if (f != null) e.remove("fdur:" + f);

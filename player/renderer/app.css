@@ -573,3 +573,10 @@ body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
 .dd-row .ext-pin.on { opacity: 1; color: #1a73e8; }
 .dd-row .ext-pin svg { width: 16px; height: 16px; }
 .ext-pinlbl { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #5f6368; margin-right: 10px; cursor: pointer; white-space: nowrap; }
+
+/* 全集下载：后台一集一集找视频 */
+#epJob { position: fixed; right: 14px; bottom: 14px; z-index: 60; max-width: 460px; display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid #dadce0; border-radius: 10px; padding: 10px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: 13px; color: #202124; }
+#epJob .ej-t { flex: 1; line-height: 1.5; }
+webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height: 760px; opacity: 0; pointer-events: none; }
+
+.dd-fav.tr-ic { display: inline-grid; place-items: center; border-radius: 6px; background: #3c6e47; color: #fff; font-size: 13px; font-weight: 600; }

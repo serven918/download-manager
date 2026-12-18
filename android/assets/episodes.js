@@ -1,0 +1,164 @@
+'use strict';
+/**
+ * 网页上的选集（电脑 DM-player 和安卓 DM 浏览器用同一份：android/assets/episodes.js 是它的副本）
+ *
+ * dmEpScan()   → 找出网页上列出的集数：{ total, eps: [{ n, locked, cur, href }], ranges: [[1,25],[26,50]…] }
+ *   - 集数按钮：文字是“1”“2”…或“第1集”的一排按钮（正在播放的那一集常常显示成一个图标，按前后推出是第几集）
+ *   - 分页：“1-25 | 26-50 | 51-75 | 76-91”，没打开的那几页也算进总集数
+ *   - “选集 · 全集 21 集”“共 91 集”“更新至 30 集”这样的文字也算
+ *   - 带锁的（付费、会员才能看的）标出来，下载时跳过
+ * dmEpGo(n)    → 在网页里打开第 n 集，和你自己点一样：
+ *   'locked' 带锁，不打开 | 'href:网址' 是链接，去打开这个网址 | 'clicked' 点了 | 'clicked-cur' 点的就是正在放的这一集
+ *   'retry' 先点了分页或“选集”，等一下再调一次 | 'notfound' 网页上没有这一集
+ */
+function dmEpisodes() {
+  var NUM = /^(?:第)?\s*(\d{1,4})\s*(?:集|话|話|期)?$/;
+  var RANGE = /^(\d{1,4})\s*[-~～－—至]\s*(\d{1,4})(?:集)?$/;
+  var TOTAL = /(?:全集|共|全|更新至第?|更新到第?)\s*(\d{1,4})\s*集/g;
+  var LOCK = /lock|suo|vip|pay(?!er)|charge|unpaid|need-?buy/i;
+  var CUR = /(^|[\s_-])(active|cur|current|on|selected|select|playing|now)($|[\s_-])/i;
+  function txt(e) { return (e.textContent || '').replace(/\s+/g, ''); }
+  function cls(e) { var c = e.className; return (c && typeof c === 'object' ? c.baseVal : c) || ''; }
+  function numOf(e) { var m = NUM.exec(txt(e)); return m ? +m[1] : 0; }
+  function attrs(x) {
+    if (!x.getAttribute) return '';
+    return cls(x) + ' ' + (x.getAttribute('src') || '') + ' ' + (x.getAttribute('href') || '') + ' ' + (x.getAttribute('xlink:href') || '') + ' ' + (x.getAttribute('alt') || '') + ' ' + (x.getAttribute('aria-label') || '');
+  }
+  function pseudo(x) {
+    var s = '';
+    try { ['::before', '::after'].forEach(function (p) { var st = getComputedStyle(x, p); s += ' ' + st.backgroundImage + ' ' + st.content; }); } catch (e) { /* ignore */ }
+    try { s += ' ' + getComputedStyle(x).backgroundImage; } catch (e) { /* ignore */ }
+    return s;
+  }
+  function locked(e) {
+    var list = [e].concat([].slice.call(e.querySelectorAll('*')));
+    for (var i = 0; i < list.length && i < 40; i++) {
+      var x = list[i];
+      if (LOCK.test(attrs(x)) || LOCK.test(pseudo(x))) return true;
+    }
+    return /付费|会员|VIP|🔒/.test(e.textContent || '');
+  }
+  function isCur(e) {
+    var list = [e].concat([].slice.call(e.querySelectorAll('*')));
+    for (var i = 0; i < list.length && i < 20; i++) if (CUR.test(cls(list[i]))) return true;
+    return false;
+  }
+  function hrefOf(e) {
+    var a = e.closest ? e.closest('a[href]') : null;
+    if (!a) a = e.querySelector('a[href]');
+    var h = a ? a.href : '';
+    return /^https?:/i.test(h) && h.split('#')[0] !== location.href.split('#')[0] ? h : '';
+  }
+  /** 一排集数按钮：同一个父元素下面，文字是数字的子元素 */
+  function groups() {
+    var byParent = [];
+    var els = document.querySelectorAll('a,li,div,span,button,p,em,i,b,dd,td');
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      var n = numOf(e);
+      if (!n) continue;
+      // 往上找到“按钮”这一层：父元素的文字还是同一个数字就继续往上
+      while (e.parentElement && e.parentElement !== document.body && numOf(e.parentElement) === n) e = e.parentElement;
+      var p = e.parentElement;
+      if (!p) continue;
+      var g = null;
+      for (var j = 0; j < byParent.length; j++) if (byParent[j].p === p) { g = byParent[j]; break; }
+      if (!g) { g = { p: p, items: [] }; byParent.push(g); }
+      if (g.items.indexOf(e) < 0) g.items.push(e);
+    }
+    var out = [];
+    byParent.forEach(function (g) {
+      if (g.items.length < 2) return;
+      // 按父元素里的顺序把每个按钮排好；没写数字的（正在播放的图标）按前后推出是第几集
+      var kids = [].slice.call(g.p.children);
+      var nums = kids.map(function (k) { var e = g.items.indexOf(k) >= 0 ? k : null; return e ? numOf(e) : 0; });
+      var known = nums.filter(function (x) { return x > 0; });
+      if (known.length < 2) return;
+      var lo = Math.min.apply(null, known), hi = Math.max.apply(null, known);
+      if (hi - lo + 1 > known.length * 1.6 + 2) return; // 不是连着的一串（例如点赞数、评论数）
+      var tiles = [];
+      kids.forEach(function (k, idx) {
+        var n = nums[idx];
+        if (!n) {
+          // 前后最近的有数字的按钮
+          for (var d = 1; d < kids.length && !n; d++) {
+            if (idx - d >= 0 && nums[idx - d]) n = nums[idx - d] + d;
+            else if (idx + d < kids.length && nums[idx + d]) n = nums[idx + d] - d;
+          }
+          if (!n || n < 1 || (k.textContent || '').replace(/\s+/g, '').length > 6) return; // 不像集数按钮
+        }
+        tiles.push({ el: k, n: n });
+      });
+      out.push({ p: g.p, tiles: tiles, lo: lo, hi: hi });
+    });
+    // 最像选集的：集数最多的那一排
+    out.sort(function (a, b) { return b.tiles.length - a.tiles.length; });
+    return out;
+  }
+  function ranges() {
+    var out = [], seen = {};
+    var els = document.querySelectorAll('a,li,div,span,button,p');
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      if (e.children.length > 2) continue;
+      var m = RANGE.exec(txt(e));
+      if (!m) continue;
+      var a = +m[1], b = +m[2];
+      if (b <= a || seen[a + '-' + b]) continue;
+      seen[a + '-' + b] = 1;
+      out.push({ el: e, a: a, b: b });
+    }
+    return out;
+  }
+  function scan() {
+    var gs = groups(), rs = ranges();
+    var g = gs[0];
+    var eps = g ? g.tiles.map(function (t) { return { n: t.n, locked: locked(t.el), cur: isCur(t.el) || !numOf(t.el), href: hrefOf(t.el) }; }) : [];
+    var total = 0;
+    eps.forEach(function (e) { total = Math.max(total, e.n); });
+    rs.forEach(function (r) { total = Math.max(total, r.b); });
+    var body = document.body ? document.body.textContent || '' : '';
+    var m;
+    TOTAL.lastIndex = 0;
+    while ((m = TOTAL.exec(body))) { var v = +m[1]; if (v > 1 && v < 3000) total = Math.max(total, v); }
+    return { total: total, eps: eps, ranges: rs.map(function (r) { return [r.a, r.b]; }), title: document.title || '' };
+  }
+  function click(e) {
+    try { e.scrollIntoView({ block: 'center' }); } catch (x) { /* ignore */ }
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) {
+      try { e.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); } catch (x) { /* ignore */ }
+    });
+    e.click();
+  }
+  function go(n) {
+    var gs = groups();
+    for (var i = 0; i < gs.length; i++) {
+      for (var j = 0; j < gs[i].tiles.length; j++) {
+        var t = gs[i].tiles[j];
+        if (t.n !== n) continue;
+        if (locked(t.el)) return 'locked';
+        var h = hrefOf(t.el);
+        if (h) return 'href:' + h;
+        var cur = isCur(t.el) || !numOf(t.el);
+        click(t.el);
+        return cur ? 'clicked-cur' : 'clicked';
+      }
+    }
+    // 不在当前这一页：点包含它的分页（例如 26-50）
+    var rs = ranges();
+    for (var k = 0; k < rs.length; k++) if (n >= rs[k].a && n <= rs[k].b) { click(rs[k].el); return 'retry'; }
+    // 选集在面板里：点一下“选集”打开（只点一次）
+    if (!window.__dmEpPanel) {
+      var els = document.querySelectorAll('a,div,span,button,p');
+      for (var q = 0; q < els.length; q++) {
+        var s = txt(els[q]);
+        if (s.length <= 24 && /^(?:☰|三)?选集/.test(s)) { window.__dmEpPanel = 1; click(els[q]); return 'retry'; }
+      }
+    }
+    return 'notfound';
+  }
+  return { scan: scan, go: go };
+}
+function dmEpScan() { return JSON.stringify(dmEpisodes().scan()); }
+function dmEpGo(n) { return dmEpisodes().go(n); }
+if (typeof module !== 'undefined' && module.exports) module.exports = { dmEpisodes: dmEpisodes, dmEpScan: dmEpScan, dmEpGo: dmEpGo };
