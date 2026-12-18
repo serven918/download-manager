@@ -1573,5 +1573,7 @@
  "上传好了": "업로드 완료",
  "没有上传": "업로드하지 않음",
  "改设置": "설정 변경",
- "已经填过；不改就留空": "이미 입력함; 그대로 두려면 비워 두세요"
+ "已经填过；不改就留空": "이미 입력함; 그대로 두려면 비워 두세요",
+ "密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上，DM 和 DM-player 共用。": "키 만드는 법: GitHub → 오른쪽 위 프로필 → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token. Repository access에서 “Only select repositories”로 이 저장소를 고르고, Repository permissions에서 Contents를 “Read and write”로 설정하세요. 키는 이 PC에 암호화되어 저장됩니다. DM과 DM-player가 함께 사용합니다.",
+ "手机上填过密钥的话不用在这里填：在手机 DM 里点“关于 → 上传日志的设置 → 把密钥发给电脑”，这里会自动填好。": "휴대폰에 이미 키를 입력했다면 여기서 입력할 필요 없습니다. 휴대폰 DM에서 \"정보 → 로그 업로드 설정 → 키를 PC로 보내기\"를 누르면 자동으로 채워집니다."
 }

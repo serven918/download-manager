@@ -1573,5 +1573,7 @@
  "上传好了": "Uploaded",
  "没有上传": "Not uploaded",
  "改设置": "Change settings",
- "已经填过；不改就留空": "Already entered; leave blank to keep it"
+ "已经填过；不改就留空": "Already entered; leave blank to keep it",
+ "密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上，DM 和 DM-player 共用。": "To create the key: GitHub → your avatar (top right) → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token. Under Repository access choose “Only select repositories” and pick this repository; under Repository permissions set Contents to “Read and write”. The key is stored encrypted on this PC. DM and DM-player share it.",
+ "手机上填过密钥的话不用在这里填：在手机 DM 里点“关于 → 上传日志的设置 → 把密钥发给电脑”，这里会自动填好。": "If you already entered the key on your phone, you don't need to type it here: in phone DM tap \"About → Log upload settings → Send key to PC\" and it will be filled in automatically."
 }

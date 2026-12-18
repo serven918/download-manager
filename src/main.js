@@ -1038,7 +1038,25 @@ function registerIpc() {
   // 上传日志：只在用户点了才传，传到用户自己设置的 GitHub 私有仓库的 dm-logs 分支（见 logupload.js，和 DM-player、安卓 DM 一样）
   const logup = require('./logupload');
   if (process.env.DM_LOGUP_API) logup.setApi(process.env.DM_LOGUP_API);
-  const logStore = logup.store(app.getPath('userData'), require('electron').safeStorage);
+  const logStore = logup.store(app.getPath('userData'), require('electron').safeStorage, [path.join(app.getPath('appData'), 'DM-player')]);
+  // “上传日志的设置”开着时，等手机 DM 把密钥发过来（手机上点“发给电脑”），收到就自动填好；关了就停。不收文件。
+  let keyRx = null;
+  ipcMain.handle('app:logupWait', async (e, on) => {
+    if (!on) { if (keyRx) { const r = keyRx; keyRx = null; (await r.catch(() => null))?.stop?.(); } return; }
+    if (keyRx) return;
+    const qt = require('./quicktransfer');
+    keyRx = qt.start({
+      name: require('os').hostname() + ' · DM', kind: 'pc', dir: app.getPath('temp'), log: (...a) => log.w(...a),
+      ask: () => false,
+      onKey: (k) => {
+        if (!logup.looksLikeToken(k.token)) return false;
+        logStore.set({ token: k.token, from: k.from });
+        log.w('上传日志：收到', k.from, '发来的密钥');
+        try { e.sender.send('app:logupKey', { from: k.from }); } catch (_) { /* */ }
+        return true;
+      },
+    }).catch((err) => { log.w('等手机发密钥：打不开', err.message); keyRx = null; return null; });
+  });
   ipcMain.handle('app:logupConfig', () => logStore.get());
   ipcMain.handle('app:logupSet', (_e, o) => logStore.set(o || {}));
   ipcMain.handle('app:logupUpload', async () => {

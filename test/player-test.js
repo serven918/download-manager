@@ -143,6 +143,11 @@ const site = http.createServer((req, res) => {
     return res.end(`<!doctype html><meta charset="utf-8"><title>ig</title><script>window.__dmIgTest=1</script><article><video id="v" muted src="/media/${encodeURIComponent('第01集.mp4')}" style="width:480px;height:270px;display:block"></video>
 <section id="bar" style="display:flex"><span><button aria-label="like"><svg aria-label="Like" width="24" height="24"></svg></button></span><span style="flex:1"></span><div><div role="button" id="save"><svg aria-label="Save" width="24" height="24"></svg></div></div></section></article>`);
   }
+  // 像芒果TV：网站顶栏固定在上面，视频上半截被顶栏盖住
+  if (u.startsWith('/hdrcover')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>cover</title><style>body{margin:0}#hdr{position:fixed;top:0;left:0;right:0;height:80px;background:#111;z-index:10}</style><div id="hdr">顶栏 搜索</div><div style="height:30px"></div><video id="v" muted src="/media/${encodeURIComponent('第01集.mp4')}" style="width:640px;height:360px;display:block;margin-left:20px"></video><div style="height:2000px"></div>`);
+  }
   if (u.startsWith('/english')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end('<!doctype html><meta charset="utf-8"><title>English page</title><h1>Hello world</h1><p>The quick brown fox jumps over the lazy dog.</p><p>这一段本来就是中文，不用翻译。</p><ul><li>First item</li><li>Second item</li></ul><pre>code stays</pre>');
@@ -490,6 +495,16 @@ app.whenReady().then(async () => {
       const one = toDM.slice(before);
       const u0 = one[0] ? decodeURIComponent((one[0].urls && one[0].urls[0]) || one[0].url || '') : '';
       check(has === 'flex' && one.length === 1 && !one[0].items && /第01集\.mp4$/.test(u0), `网页里视频右上角的下载图标：点一下只把这一个交给 DM（${one.length} 个：${one[0] ? (one[0].filename || '') : ''}）`);
+    }
+
+    // 15d1. 视频上半截被网站顶栏盖住：下载图标往下挪，落在视频画面上，不放在顶栏上
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/hdrcover')`);
+      await sleep(2500);
+      const p = await js(`active.wv.executeJavaScript("(function(){var b=document.querySelector('[aria-label=\\"DM download\\"]');if(!b)return 'none';var r=b.getBoundingClientRect(),v=document.getElementById('v').getBoundingClientRect();return {top:Math.round(r.top),hdr:80,inVideo:r.top>=v.top&&r.bottom<=v.bottom,shown:getComputedStyle(b).display};})()")`);
+      check(p && p.shown === 'flex' && p.top >= 80 && p.inVideo, `视频上半截被网站顶栏盖住：下载图标往下挪到视频画面上，不放在顶栏上（${JSON.stringify(p)}）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(500);
     }
 
     // 15d2. Instagram 帖子：下载图标在下面那一排、保存图标的左边，视频上面不放；点一下只下载这一个

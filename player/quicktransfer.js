@@ -57,13 +57,27 @@ function uniquePath(dir, name) {
  *  onProgress({token, i, name, got, size})、onFile({path, name, size, from})、onDone({token, from, count})
  * 返回 Promise<{ port, ips, udpOk, stop() }>
  */
-function start({ name, kind = 'pc', dir, ask, onProgress = () => {}, onFile = () => {}, onDone = () => {}, log = () => {}, udpPort = UDP_PORT }) {
+function start({ name, kind = 'pc', dir, ask, onKey = () => false, onProgress = () => {}, onFile = () => {}, onDone = () => {}, log = () => {}, udpPort = UDP_PORT }) {
   return new Promise((resolve, reject) => {
     const offers = new Map(); // token → {files, from, got:Set}
     const server = http.createServer((req, res) => {
       const done = (status, body) => { if (!res.headersSent) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); } };
       const u = new URL(req.url, 'http://x');
       if (req.method !== 'POST') return done(404, { error: 'not found' });
+      // 手机把“上传日志”的密钥发过来（用户在手机上点了“发给电脑”）：收不收由 onKey 决定
+      if (u.pathname === '/logkey') {
+        let body = '';
+        req.setEncoding('utf8');
+        req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
+        req.on('end', async () => {
+          let o;
+          try { o = JSON.parse(body); } catch (_) { return done(400, { error: 'bad' }); }
+          let yes = false;
+          try { yes = !!(await onKey({ from: String(o.from || '').slice(0, 60) || '手机', token: String(o.token || ''), ip: req.socket.remoteAddress })); } catch (_) { yes = false; }
+          done(yes ? 200 : 403, { ok: yes });
+        });
+        return;
+      }
       if (u.pathname === '/offer') {
         let body = '';
         req.setEncoding('utf8');
@@ -226,4 +240,10 @@ async function send({ host, port, files, from, onProgress = () => {} }) {
   return { ok: true, sent };
 }
 
-module.exports = { start, find, send, lanIPs, safeName, UDP_PORT };
+/** 把上传日志的密钥发给 host:port，对方收下返回 true */
+async function sendKey({ host, port, from, token }) {
+  const r = await post(host, port, '/logkey', JSON.stringify({ from, token }), { 'Content-Type': 'application/json' });
+  return r.status === 200 && !!r.body.ok;
+}
+
+module.exports = { start, find, send, sendKey, lanIPs, safeName, UDP_PORT };

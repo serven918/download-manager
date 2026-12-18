@@ -1343,12 +1343,15 @@ public final class BrowserActivity extends Activity {
         final List<Map.Entry<String, String>> entries = new ArrayList<>();
         for (com.dm.core.MediaProbe.Item it : list) entries.add(new java.util.AbstractMap.SimpleEntry<>(it.url, it.referer));
         final org.json.JSONObject serT = curSeries;
-        AlertDialog.Builder b = new Tr.Builder(this).setTitle(Tr.t("本页检测到 ") + items.length + Tr.t(" 个视频 / 音频") + (serT != null ? Tr.t("（全集）") : ""))
+        AlertDialog.Builder b = new Tr.Builder(this).setTitle(serT != null
+                        // 连续剧：标题写这部剧一共几集（检测到的视频只是正在播放的那一集）
+                        ? Tr.t("全集 ") + serT.optInt("total") + Tr.t(" 集") + " · " + Tr.t("本页正在播放 ") + items.length + Tr.t(" 个视频")
+                        : Tr.t("本页检测到 ") + items.length + Tr.t(" 个视频 / 音频"))
                 .setItems(items, (d, w) -> mediaActions(list.get(w).url, list.get(w).referer))
                 .setNegativeButton("关闭", null);
         final org.json.JSONObject ser = curSeries;
         // 三个按钮要排成一排：字短一点（太长了安卓会把按钮一个一个竖着排）
-        if (ser != null) b.setPositiveButton(Tr.t("全集下载"), (d, w) -> downloadSeries(ser)); // 一共几集写在标题和下一步的对话框里
+        if (ser != null) b.setPositiveButton(Tr.t("全集下载") + " " + ser.optInt("total") + Tr.t("集"), (d, w) -> downloadSeries(ser)); // 一共几集写在标题和下一步的对话框里
         else if (list.size() > 1) b.setPositiveButton(Tr.t("全部") + " " + list.size() + " " + Tr.t("个"), (d, w) -> downloadAll(entries)); // 不是连续剧：不叫“全集”
         b.setNeutralButton("重新检测", (d, w) -> clearSniffed());
         b.show();

@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('idw', {
   version: invoke('app:version'),
   exportLog: invoke('app:exportLog'),
   logupConfig: invoke('app:logupConfig'),
+  logupWait: invoke('app:logupWait'),
+  onLogupKey: (cb) => ipcRenderer.on('app:logupKey', (_e, d) => cb(d)),
   logupSet: invoke('app:logupSet'),
   logupUpload: invoke('app:logupUpload'),
   setOverlay: invoke('app:setOverlay'),

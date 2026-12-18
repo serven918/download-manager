@@ -470,3 +470,6 @@ body.theme-soft .silent-box { border-top-color: rgba(0, 0, 0, .06); }
 #logupMsg.err { color: #c0392b; }
 #logupDialog .field input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }
 #logupDialog .actions { display: flex; gap: 8px; align-items: center; }
+
+.logup-auto{margin:6px 0;padding:7px 9px;border-radius:8px;background:rgba(46,160,67,.12);color:#2e7d32;font-size:12px}
+#logupMsg.ok{color:#2e7d32;font-weight:600}

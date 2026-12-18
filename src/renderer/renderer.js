@@ -894,9 +894,18 @@ async function logUploadSetup(then) {
   document.getElementById('logupRepo').value = cfg.repo;
   document.getElementById('logupToken').value = '';
   document.getElementById('logupToken').placeholder = cfg.hasToken ? '已经填过；不改就留空' : 'github_pat_ 开头';
-  logupShow('setup', '');
+  logupShow('setup', cfg.hasToken ? (cfg.from ? `已经有密钥（${cfg.from} 发来的）` : '已经有密钥') : '还没有密钥，等手机发过来…');
+  api.logupWait(true);
 }
 document.getElementById('logupCancel').onclick = () => logupDlg().close();
+// 关掉窗口就不再等手机发密钥
+logupDlg().addEventListener('close', () => api.logupWait(false));
+api.onLogupKey((d) => {
+  const msg = document.getElementById('logupMsg');
+  document.getElementById('logupToken').placeholder = '已经填过；不改就留空';
+  if (logupDlg().open && !document.getElementById('logupSetup').hidden) { msg.textContent = `已收到 ${d.from} 发来的密钥，已经填好了`; msg.className = 'small-note ok'; }
+  else toast(`已收到 ${d.from} 发来的上传日志密钥`);
+});
 document.getElementById('logupClear').onclick = async () => { await api.logupSet({ clear: true }); logupDlg().close(); toast('已清除密钥'); };
 document.getElementById('logupForm').onsubmit = async (e) => {
   e.preventDefault();

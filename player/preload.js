@@ -68,6 +68,8 @@ contextBridge.exposeInMainWorld('dmp', {
   exportLog: call('export-log'),
   changelog: call('changelog'),
   logupConfig: call('logup-config'),
+  logupWait: call('logup-wait'),
+  onLogupKey: (cb) => ipcRenderer.on('logup-key', (_e, d) => cb(d)),
   logupSet: call('logup-set'),
   logupUpload: call('logup-upload'),
   sendBatchToDM: call('send-batch-to-dm'),

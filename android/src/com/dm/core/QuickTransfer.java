@@ -284,6 +284,26 @@ public final class QuickTransfer {
     }
 
     // ---------- 发 ----------
+    /** 把“上传日志”的密钥发给电脑（用户在手机上点了“发给电脑”）；电脑收下返回 true */
+    public static boolean sendKey(String host, int port, String from, String token) {
+        try {
+            byte[] bb = new JSONObject().put("from", from).put("token", token).toString().getBytes(StandardCharsets.UTF_8);
+            HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/logkey").openConnection();
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setFixedLengthStreamingMode(bb.length);
+            try (OutputStream o = c.getOutputStream()) { o.write(bb); }
+            int code = c.getResponseCode();
+            c.disconnect();
+            return code == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static Result send(String host, int port, String from, List<Source> files, SendProgress cb) throws IOException {
         JSONArray a = new JSONArray();
         long total = 0;

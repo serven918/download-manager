@@ -228,6 +228,15 @@ public final class AboutActivity extends Activity {
         tok.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         if (!logPrefs().getString("token", "").isEmpty()) tok.setHint(Tr.t("已经填过；不改就留空"));
         box.addView(tok, Ui.lp(-1, -2));
+        // 发给电脑：电脑上的 DM-player 开着（或者电脑 DM 的“上传日志的设置”开着）就会自动填好，电脑上不用再输入
+        android.widget.Button toPc = new android.widget.Button(this);
+        toPc.setText(Tr.t("把密钥发给电脑"));
+        toPc.setAllCaps(false);
+        toPc.setOnClickListener(v -> {
+            String t0 = tok.getText().toString().trim();
+            sendKeyToPc(t0.isEmpty() ? logPrefs().getString("token", "") : t0);
+        });
+        box.addView(toPc, Ui.margins(Ui.lp(-1, -2), this, 0, 8, 0, 0));
         new Tr.Builder(this).setTitle("上传日志的设置").setView(box)
                 .setNegativeButton("取消", null)
                 .setNeutralButton("清除密钥", (d, w) -> { logPrefs().edit().remove("token").apply(); Tr.toast(this, "已清除密钥", android.widget.Toast.LENGTH_SHORT).show(); })
@@ -241,6 +250,31 @@ public final class AboutActivity extends Activity {
                     if (done != null) done.run(); else Tr.toast(this, "已保存", android.widget.Toast.LENGTH_SHORT).show();
                 })
                 .show();
+    }
+
+    /** 找同一个 Wi-Fi 里的电脑，把上传日志的密钥发过去 */
+    private void sendKeyToPc(String token) {
+        if (token == null || !token.matches("(github_pat_|ghp_)[A-Za-z0-9_]{20,250}")) { Tr.toast(this, "还没有填密钥", android.widget.Toast.LENGTH_SHORT).show(); return; }
+        android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, null, Tr.t("正在找同一个 Wi-Fi 里的电脑…"), true, false);
+        new Thread(() -> {
+            int sent = 0, found = 0;
+            StringBuilder names = new StringBuilder();
+            for (com.dm.core.QuickTransfer.Device d : com.dm.core.QuickTransfer.find(2000, com.dm.core.QuickTransfer.UDP_PORT)) {
+                if (!"pc".equals(d.kind)) continue;
+                found++;
+                if (com.dm.core.QuickTransfer.sendKey(d.host, d.port, QuickHub.myName(), token)) { sent++; if (names.length() > 0) names.append("、"); names.append(d.name); }
+            }
+            com.dm.core.DmLog.w("上传日志：密钥发给电脑，找到 " + found + " 台，收下 " + sent + " 台");
+            final int fs = sent, ff = found;
+            final String nm = names.toString();
+            runOnUiThread(() -> {
+                pd.dismiss();
+                String m = fs > 0 ? Tr.t("已经发给电脑：") + nm + "\n\n" + Tr.t("电脑上的 DM 和 DM-player 都会用这个密钥，不用再填。")
+                        : ff == 0 ? Tr.t("没找到电脑。请确认电脑和手机连的是同一个 Wi-Fi，电脑上开着 DM-player（或者打开电脑 DM 的“上传日志的设置”），再点一次。")
+                        : Tr.t("电脑没有收下：电脑上已经有密钥了。要换的话，先在电脑上打开“上传日志的设置”，再点一次。");
+                new Tr.Builder(this).setTitle(fs > 0 ? "发好了" : "没有发过去").setMessage(m).setPositiveButton("知道了", null).show();
+            });
+        }, "DM-发密钥").start();
     }
 
     /** 写文件，写不了返回 false；deleteFirst：先删掉原来的再写 */

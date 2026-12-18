@@ -32,6 +32,30 @@ const assert = require('assert');
   assert(qt.safeName('../../etc/passwd') === 'passwd' && qt.safeName('a<b>.mp4') === 'a_b_.mp4');
   console.log('✓ 文件名里带路径的去掉，只留名字');
   svc.stop();
+  // 手机发来上传日志的密钥：电脑 DM 和 DM-player 共用
+  {
+    const logup = require('../player/logupload');
+    const dmDir = path.join(tmp, 'DM'), dmpDir = path.join(tmp, 'DM-player');
+    const dmp = logup.store(dmpDir, null, [dmDir]), dm = logup.store(dmDir, null, [dmpDir]);
+    let waiting = false;
+    const tok = 'github_pat_' + 'A'.repeat(40);
+    const k = await qt.start({ name: '电脑', kind: 'pc', dir: recv, udpPort: 47998, ask: () => false,
+      onKey: (o) => { if (!logup.looksLikeToken(o.token)) return false; if (dmp.get().hasToken && !waiting) return false; dmp.set({ token: o.token, from: o.from }); return true; } });
+    assert(!(await qt.sendKey({ host: '127.0.0.1', port: k.port, from: '手机', token: 'abc' })), '不像密钥的不收');
+    assert(await qt.sendKey({ host: '127.0.0.1', port: k.port, from: '我的手机', token: tok }), '还没有密钥时收下');
+    assert(dmp.token() === tok && dm.token() === tok && dm.get().from === '我的手机', '电脑 DM 也用上了：' + JSON.stringify(dm.get()));
+    console.log('✓ 手机发来密钥：DM-player 收下，电脑 DM 也能用');
+    assert(!(await qt.sendKey({ host: '127.0.0.1', port: k.port, from: '别人', token: 'github_pat_' + 'B'.repeat(40) })) && dm.token() === tok, '已经有密钥、设置没开着时不收');
+    waiting = true;
+    assert(await qt.sendKey({ host: '127.0.0.1', port: k.port, from: '我的手机', token: 'github_pat_' + 'C'.repeat(40) }), '设置开着时换新的');
+    await new Promise((r) => setTimeout(r, 5));
+    dm.set({ token: 'github_pat_' + 'D'.repeat(40) });
+    assert(dmp.token().includes('DDDD'), '在电脑 DM 里改了，DM-player 也用新的');
+    dm.set({ clear: true });
+    assert(!dmp.get().hasToken && !dm.get().hasToken, '清除时两边一起清');
+    console.log('✓ 已经有密钥时不被别人换掉；两边改了、清除了都一起');
+    k.stop();
+  }
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log('快传测试全部通过');
 })().catch((e) => { console.error('✗', e.message); process.exit(1); });

@@ -807,6 +807,16 @@ async function ensureQt() {
     qtStarting = qt.start({
       name: qtName(), kind: 'pc', dir: qtDir(), log: (...a) => log.w(...a),
       ask: () => true, // 直接收
+      // 手机发来上传日志的密钥：这台电脑还没有密钥，或者“上传日志的设置”正开着，才收下（只收密钥，仓库不改）
+      onKey: (k) => {
+        if (!logup.looksLikeToken(k.token)) return false;
+        const st = logStoreOf();
+        if (st.get().hasToken && !logupWaiting) { log.w('上传日志：', k.from, '发来密钥，这台电脑已经有了，没有收'); return false; }
+        st.set({ token: k.token, from: k.from });
+        log.w('上传日志：收到', k.from, '发来的密钥');
+        qtSend('logup-key', { from: k.from });
+        return true;
+      },
       onProgress: (p) => qtSend('qt-recv-progress', p),
       onFile: (f) => qtSend('qt-file', f),
       onDone: (d) => qtSend('qt-recv-done', d),
@@ -1010,7 +1020,9 @@ ipcMain.handle('export-log', () => {
 const logup = require('./logupload');
 if (process.env.DM_LOGUP_API) logup.setApi(process.env.DM_LOGUP_API);
 let logStore = null;
-const logStoreOf = () => logStore || (logStore = logup.store(app.getPath('userData'), require('electron').safeStorage));
+const logStoreOf = () => logStore || (logStore = logup.store(app.getPath('userData'), require('electron').safeStorage, [path.join(app.getPath('appData'), 'DM')]));
+let logupWaiting = false; // “上传日志的设置”开着
+ipcMain.handle('logup-wait', (_e, on) => { logupWaiting = !!on; ensureQt().catch(() => {}); });
 ipcMain.handle('logup-config', () => logStoreOf().get());
 ipcMain.handle('logup-set', (_e, o) => logStoreOf().set(o || {}));
 ipcMain.handle('logup-upload', async () => {

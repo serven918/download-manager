@@ -648,3 +648,6 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 .pl-head > b, .pl-head .pl-txt { white-space: nowrap; flex: none; }
 .pl-head #plCount { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 12px; }
 .pl-head .pl-txt { padding: 0 7px; height: 24px; line-height: 24px; }
+
+.logup-auto{margin:8px 0 2px;padding:7px 9px;border-radius:8px;background:rgba(46,160,67,.12);color:#2e7d32;font-size:12px}
+.logup-ok{color:#2e7d32;font-size:12px;font-weight:600}

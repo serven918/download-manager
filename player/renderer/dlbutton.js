@@ -106,6 +106,33 @@ function dmDlButton(send) {
     return x.ib;
   }
   function set(el, k, v) { if (el.style[k] !== v) el.style[k] = v; }
+  /** 这个点上最上面的（不算 DM 自己的按钮）是不是视频或者视频播放器里的东西 */
+  function onVideo(x, px, py) {
+    var list = document.elementsFromPoint ? document.elementsFromPoint(px, py) : [document.elementFromPoint(px, py)];
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (!el || el === x.b || el === x.ib || (el.closest && el.closest('[aria-label="DM download"],[data-dm-tr]'))) continue;
+      return el === x.v || el.contains(x.v) || player(x.v).contains(el);
+    }
+    return true;
+  }
+  /** 视频的播放器外框：往上找，外框和视频差不多大（播放器的控制条、遮罩都在里面）；太大的（整页）不算 */
+  function player(v) {
+    var r = v.getBoundingClientRect(), p = v;
+    while (p.parentElement && p.parentElement !== document.body && p.parentElement !== document.documentElement) {
+      var q = p.parentElement.getBoundingClientRect();
+      if (q.width > r.width * 1.25 + 40 || q.height > r.height * 1.25 + 40) break;
+      p = p.parentElement;
+    }
+    return p;
+  }
+  function freeY(x, px, y, maxY) {
+    for (var k = 0; k < 12 && y <= maxY; k++) {
+      if (onVideo(x, px, y + 2) && onVideo(x, px, y + 36)) return y; // 图标上下两头都要在视频上
+      y += 24;
+    }
+    return y > maxY ? Math.max(4, maxY) : y;
+  }
   function update() {
     try {
       var vids = document.querySelectorAll('video');
@@ -126,8 +153,12 @@ function dmDlButton(send) {
         // 没变化就不动网页：翻译扩展等会盯着网页的变化，一直改会让它们反复重来，网页看起来一闪一闪
         set(x.b, 'display', ok ? 'flex' : 'none');
         if (ok) {
-          set(x.b, 'left', Math.round(Math.min(innerWidth - 92, Math.max(4, r.right - 92))) + 'px'); // 比右上角再往左一格，免得挡住网页自己右上角的按钮
-          set(x.b, 'top', Math.round(Math.min(innerHeight - 46, Math.max(4, r.top + 8))) + 'px');
+          var bx = Math.round(Math.min(innerWidth - 92, Math.max(4, r.right - 92))); // 比右上角再往左一格，免得挡住网页自己右上角的按钮
+          var by = Math.round(Math.min(innerHeight - 46, Math.max(4, r.top + 8)));
+          // 视频上半截被网站顶栏（搜索框那一条）盖着时：往下挪，直到真的落在视频画面上
+          by = freeY(x, bx + 19, by, Math.min(r.bottom - 60, innerHeight - 46));
+          set(x.b, 'left', bx + 'px');
+          set(x.b, 'top', by + 'px');
         }
         if (!x.b.isConnected) (document.body || document.documentElement).appendChild(x.b);
       }

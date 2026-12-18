@@ -249,7 +249,7 @@ async function drawSniff(box) {
   if (ddOwner !== $('#btnSniff') || dd.hidden || t !== active) return; // 等的时候关掉了
   const items = DMRedetect.arrange(raw, infos, sec);
   const list = items.map((x) => x.s);
-  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频${ser ? '（全集）' : ''}</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
+  box.innerHTML = `<div class="dd-head"><b>${ser ? `全集 ${ser.total} 集` : '本页的视频和音频'}</b><span class="grow"></span><span class="muted">${list.length ? (ser ? `本页正在播放 ${list.length} 个视频` : list.length + ' 个') : ''}</span>
     ${t && isWeb(t) && (t.seenAll || []).length ? '<button class="btn small" data-a="redetect" title="清空列表，马上重新找出网页里正在播放的视频（不用重新播放）">清除重新检测</button>' : ''}
     ${ser ? `<button class="btn small" data-all="series" title="网页上列出的每一集都在后台打开、找到视频后交给 DM 下载；带锁的（要付费或会员）和已经下过的跳过">全集下载（共 ${ser.total} 集）</button>` : list.length > 1 ? `<button class="btn small" data-all="dm" title="列表从上到下一个一个交给 DM 下载；已经下过的跳过">全部下载（${list.length} 个）</button>` : ''}</div><div class="dd-list media"></div>
     <div class="dd-foot muted small">“DM 下载”只下这一个（网页里视频右上角的下载图标也是）；${ser ? `“全集下载”下载网页上列出的全部 ${ser.total} 集，一集一集在后台打开找视频；带锁的和已经下过的跳过` : '“全部下载”按顺序一个一个下载，已经下过的跳过'}</div>`;
@@ -713,22 +713,33 @@ async function logUploadSetup(then) {
   let box = $('#logupBox');
   if (!box) { box = document.createElement('div'); box.id = 'logupBox'; box.className = 'logup-mask'; document.body.appendChild(box); }
   box.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 6px">上传日志的设置</h3>
-    <div class="muted small">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上。</div>
+    <div class="muted small">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上，DM 和 DM-player 共用。</div>
+    <div class="logup-auto">手机上填过密钥的话不用在这里填：在手机 DM 里点“关于 → 上传日志的设置 → 把密钥发给电脑”，这里会自动填好。</div>
     <input class="logup-in" data-k="repo" placeholder="仓库，例如 serven918/download-manager" value="${esc(cfg.repo)}">
     <input class="logup-in" data-k="token" type="password" placeholder="${cfg.hasToken ? '已经填过；不改就留空' : 'GitHub 密钥（github_pat_ 开头）'}">
+    <div class="muted small" data-k="state">${cfg.hasToken ? (cfg.from ? `已经有密钥（${esc(cfg.from)} 发来的）` : '已经有密钥') : '还没有密钥，等手机发过来…'}</div>
     <div class="actions"><button class="btn" data-a="clear">清除密钥</button><span class="grow"></span><button class="btn" data-a="cancel">取消</button><button class="btn primary" data-a="ok">保存</button></div></div>`;
   box.hidden = false;
-  $('[data-a=cancel]', box).onclick = () => { box.hidden = true; };
-  $('[data-a=clear]', box).onclick = async () => { await window.dmp.logupSet({ clear: true }); box.hidden = true; toast('已清除密钥'); };
+  // 开着这个窗口时，手机发来的密钥会直接收下（关了就只在还没有密钥时收）
+  const close = () => { box.hidden = true; window.dmp.logupWait(false); };
+  window.dmp.logupWait(true);
+  box.__onKey = (d) => {
+    const st = $('[data-k=state]', box), inp = $('[data-k=token]', box);
+    if (st) { st.textContent = `已收到 ${d.from} 发来的密钥，已经填好了`; st.className = 'logup-ok'; }
+    if (inp) inp.placeholder = '已经填过；不改就留空';
+  };
+  $('[data-a=cancel]', box).onclick = close;
+  $('[data-a=clear]', box).onclick = async () => { await window.dmp.logupSet({ clear: true }); close(); toast('已清除密钥'); };
   $('[data-a=ok]', box).onclick = async () => {
     const repo = $('[data-k=repo]', box).value.trim(), token = $('[data-k=token]', box).value.trim();
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('仓库要写成“用户名/仓库名”');
     const c = await window.dmp.logupSet({ repo, token });
-    box.hidden = true;
+    close();
     if (!c.hasToken) return toast('还没有填密钥');
     if (then) then(); else toast('已保存');
   };
 }
+if (window.dmp.onLogupKey) window.dmp.onLogupKey((d) => { const b = $('#logupBox'); if (b && !b.hidden && b.__onKey) b.__onKey(d); else toast(`已收到 ${d.from} 发来的上传日志密钥`); });
 window.__dmpLogup = { uploadLog, logUploadSetup };
 window.__dmpPanels = { openDropdown, closeDropdown, dls, showUpdate, showAbout, showApps, downloadAll, downloadMedia, openDM, mediaInfo, get updInfo() { return updInfo; } };
 void NTP;
