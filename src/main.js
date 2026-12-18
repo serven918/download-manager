@@ -845,7 +845,8 @@ function startExtensionServer() {
           const isMedia = /^image\//i.test(payload.mime || '') || payload.source === 'video' || payload.source === 'links' || kind === 'hls' || kind === 'dash' || MEDIA.test(filename || '') || urls.some((u) => { try { return MEDIA.test(new URL(u).pathname); } catch (_) { return false; } });
           // 单个视频、音频（网页视频）开着静默下载也弹出新建窗口，让你确认名字再下载（和安卓 DM 一样）；普通文件、一次好几个的照样直接下载
           const AV = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob|m3u8|mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b)(\?|#|$)/i;
-          const askName = urls.length === 1 && (payload.source === 'video' || kind === 'hls' || kind === 'dash' || AV.test(filename || '') || AV.test(urls[0]));
+          // 画面、声音分开的视频（kind=dash，urls 里是画面和声音两个文件）也是一个视频
+          const askName = kind === 'dash' || (urls.length === 1 && (payload.source === 'video' || kind === 'hls' || AV.test(filename || '') || AV.test(urls[0])));
           if ((manager.settings.silentDownload && !askName) || (manager.settings.silentBrowserAdd && payload.source === 'capture' && !isMedia)) {
             let last;
             for (const url of urls) last = manager.add({ url, filename: filename || undefined, headers, size: urls.length === 1 ? d.fileSize : undefined, kind });

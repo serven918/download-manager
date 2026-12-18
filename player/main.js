@@ -341,10 +341,11 @@ function postToDM(body) {
     req.end(data);
   });
 }
-async function sendToDM({ url, filename, referer, ses, kind }) {
+async function sendToDM({ url, urls, filename, referer, ses, kind }) {
   let cookies = '';
   try { cookies = (await (ses || session.fromPartition(PARTITION)).cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
-  const body = { urls: [url], filename: filename || '', referrer: referer || '', cookies, userAgent: session.fromPartition(PARTITION).getUserAgent(), kind: kind || '', source: kind ? 'video' : 'browser' };
+  // urls：画面和声音分开的视频（kind=dash）两个文件一起交给 DM，DM 下完合成一个有声音的视频
+  const body = { urls: Array.isArray(urls) && urls.length ? urls : [url], filename: filename || '', referrer: referer || '', cookies, userAgent: session.fromPartition(PARTITION).getUserAgent(), kind: kind || '', source: kind ? 'video' : 'browser' };
   if (await postToDM(body)) { log.w('交给 DM 下载', log.host(url), filename || ''); return true; }
   // DM 没在运行：先唤起（不弹窗口），最多等 15 秒
   if (!(await launchDM(false))) { log.w('交给 DM 失败：打不开 DM', log.host(url)); return false; }
@@ -872,7 +873,33 @@ async function readPlaylist(ses, wcId, url, referer) {
   } catch (e) { log.w('读视频流失败（不影响使用）', url.slice(0, 120), e.message); }
 }
 ipcMain.handle('sniff-redetect', (_e, wcId, urls) => sniffTracker.pick(wcId, urls || []));
-ipcMain.handle('sniff-info', (_e, wcId, urls) => sniffTracker.infos(wcId, urls || []));
+// 时长、画质：m3u8 检测到时已经读过；mp4 现在读一下文件开头（Instagram 等：认出点下载图标的是哪一个视频）
+ipcMain.handle('sniff-info', async (_e, wcId, urls) => {
+  urls = urls || [];
+  const have = sniffTracker.infos(wcId, urls);
+  const need = urls.filter((u) => !have[u] && /\.(mp4|m4v|m4a|mov)$/i.test(u.split(/[?#]/)[0])).slice(0, 40);
+  if (need.length) {
+    const ses = session.fromPartition('persist:browser');
+    let referer = '';
+    try { referer = webContents.fromId(wcId).getURL(); } catch (_) { /* ignore */ }
+    let i = 0;
+    const worker = async () => {
+      while (i < need.length) {
+        const u = need[i++];
+        try {
+          const ctrl = new AbortController();
+          const tm = setTimeout(() => ctrl.abort(), 6000);
+          const r = await ses.fetch(u, { headers: { Range: 'bytes=0-131071', ...(referer ? { Referer: referer } : {}) }, signal: ctrl.signal });
+          const buf = Buffer.from(await r.arrayBuffer()).subarray(0, 131072);
+          clearTimeout(tm);
+          if (r.ok) sniffTracker.mp4(wcId, u, require('./redetect').parseMp4Head(buf));
+        } catch (_) { /* 读不到就不知道时长 */ }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  }
+  return sniffTracker.infos(wcId, urls);
+});
 
 ipcMain.handle('vault-pw', (_e, op, a, b) => {
   if (op === 'has') return vault.hasPw();

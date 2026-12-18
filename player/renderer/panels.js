@@ -171,6 +171,7 @@ async function downloadThis(t, src, dur) {
     const infos = await window.dmp.sniffInfo(t.wcId, raw.map((x) => x.url));
     const items = DMRedetect.arrange(raw, infos, dur);
     const hit = items.find((x) => x.playing) || (items.length === 1 ? items[0] : null);
+    if (hit && /(^|\.)instagram\.com$/i.test(hostOf(t.url))) return instaMenu(t, items, hit, dur);
     if (!hit) {
       // 认不出是哪一个：只让你选这一个（没有“全集”，最近检测到的排在最前面）
       if (t !== active) return;
@@ -181,6 +182,49 @@ async function downloadThis(t, src, dur) {
     } else s = hit.s;
   }
   if (s) downloadWithDM(t, s, 0);
+}
+
+/**
+ * Instagram 上点视频的下载图标：弹出“下载选项”（和安卓 DM 一样）。
+ * Instagram 的画面和声音是两个文件：“下载这个视频（有声音）”两个都交给 DM，DM 下完合成一个有声音的视频。
+ */
+async function instaMenu(t, items, hit, dur) {
+  const near = (it) => it.info && it.info.duration > 0 && Math.abs(it.info.duration - ((hit.info && hit.info.duration) || dur)) <= 0.5;
+  const audio = hit.info && hit.info.mp4 && !hit.info.hasAudio ? items.filter((it) => it !== hit && it.info && it.info.mp4 && it.info.hasAudio && !it.info.hasVideo && near(it))[0] : null;
+  const id = await window.dmp.popupMenu([
+    { id: 'title', label: '下载选项', enabled: false },
+    { id: 'video', label: '下载这个视频（有声音）' },
+    { id: 'audio', label: '只下载声音', enabled: !!audio || !!(hit.info && hit.info.hasAudio) },
+    { id: 'image', label: '下载封面图片' },
+    { id: 'copy', label: '复制视频链接' },
+    { id: 'play', label: '用 DM-player 播放' },
+  ]);
+  if (!id) return;
+  const base = pageTitle(t) || 'Instagram';
+  const name = NameSeq.single(base, await usedNames());
+  if (id === 'video') {
+    if (!audio) return downloadWithDM(t, hit.s, 0); // 本来就有声音
+    const filename = name + '.mp4';
+    reservedNames.add(filename);
+    const ok = await window.dmp.sendToDM({ url: hit.s.url, urls: [hit.s.url, audio.s.url], referer: hit.s.referer || t.url, filename, kind: 'dash' });
+    toast(ok ? `已交给 DM：${filename}（画面和声音下完自动合成一个视频）` : '没能连上 DM，请先打开 DM 再试', 3600);
+  } else if (id === 'audio') {
+    const s = audio ? audio.s : hit.s;
+    const filename = name + '.m4a';
+    reservedNames.add(filename);
+    const ok = await window.dmp.sendToDM({ url: s.url, referer: s.referer || t.url, filename, kind: 'file' });
+    toast(ok ? '已交给 DM：' + filename : '没能连上 DM，请先打开 DM 再试', 3200);
+  } else if (id === 'image') {
+    const img = await t.wv.executeJavaScript(`(function(d){var vs=[].slice.call(document.querySelectorAll('video'));var v=vs.filter(function(x){return Math.abs(x.duration-d)<0.6})[0]||vs[0];if(!v)return '';if(v.poster)return v.poster;var a=v.closest('article')||v.parentElement.parentElement||document;var best='',ba=0;a.querySelectorAll('img').forEach(function(i){var r=i.getBoundingClientRect(),ar=r.width*r.height,u=i.currentSrc||i.src;if(ar>ba&&/^https?:/.test(u)){ba=ar;best=u}});return best})(${Number(dur) || 0})`, true).catch(() => '');
+    if (!img) return toast('这个视频没找到封面图片', 3000);
+    const filename = name + '.jpg';
+    const ok = await window.dmp.sendToDM({ url: img, referer: t.url, filename, kind: 'file' });
+    toast(ok ? '已交给 DM：' + filename : '没能连上 DM，请先打开 DM 再试', 3200);
+  } else if (id === 'copy') {
+    navigator.clipboard.writeText(hit.s.url).then(() => toast('已复制视频链接'));
+  } else if (id === 'play') {
+    playSniffed(audio ? hit.s : hit.s, base); // 只有画面（没有声音）的话也能看
+  }
 }
 
 /** 网页里正在播放的视频有多长（秒），用来认出列表里哪个是它 */

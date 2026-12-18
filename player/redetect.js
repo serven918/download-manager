@@ -56,7 +56,9 @@ function arrange(list, infos, playingSeconds) {
   if (playingSeconds > 0) for (const it of out) {
     if (!it.info || !(it.info.duration > 0)) continue;
     const d = Math.abs(it.info.duration - playingSeconds);
-    if (d <= 3 && d <= bestD) { bestD = d; best = it; }
+    if (d > 3) continue;
+    // 一样接近时：有画面的优先（Instagram 的声音是单独一个文件，时长一样）
+    if (d < bestD - 0.05 || (Math.abs(d - bestD) <= 0.05 && (!best || !(best.info.mp4 && best.info.hasVideo) || it.info.hasVideo))) { bestD = Math.min(bestD, d); best = it; }
   }
   if (best) best.playing = true;
   return out;
@@ -71,7 +73,8 @@ function label(it) {
     if (quality(i.resolution)) p.push(quality(i.resolution));
     if (i.master && i.variants.length > 1) p.push(`${i.variants.length} 种画质，自动选最清晰`);
     if (i.duration > 0) p.push('时长 ' + fmtDur(i.duration));
-    if (!it.playing && i.duration > 0 && i.duration < 60) p.push('可能是广告');
+    if (i.mp4 && i.hasAudio && !i.hasVideo) p.push('只有声音');
+    if (!it.playing && !i.mp4 && i.duration > 0 && i.duration < 60) p.push('可能是广告'); // 视频流里很短的多半是广告
   }
   return p;
 }
@@ -126,6 +129,8 @@ class Tracker {
     const m = t.info.get(masterUrl);
     if (m && v) m.duration = v.duration;
   }
+  /** 读到了 mp4 文件开头 */
+  mp4(id, url, info) { this.tab(id).info.set(url, info); }
   /** 各个地址读到的信息（时长、画质） */
   infos(id, urls) {
     const t = this.tabs.get(id), o = {};
@@ -153,7 +158,51 @@ class Tracker {
   }
 }
 
-const api = { Tracker, parsePlaylist, arrange, label, quality, fmtDur, WINDOW_MS };
+/**
+ * 读 mp4 文件开头（Instagram 的视频是一段一段读的，开头就有这些）：时长、有没有画面 / 声音。和安卓 DM 的 MediaProbe.probeMp4 一样。
+ * buf：文件开头的字节（Buffer / Uint8Array）
+ */
+function parseMp4Head(buf) {
+  const b = buf;
+  const u32 = (o) => { if (o + 3 >= b.length) throw new Error('short'); return ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3]; };
+  const u64 = (o) => u32(o) * 4294967296 + u32(o + 4);
+  const r = { mvhdScale: 0, mvhdDur: 0, mehdDur: 0, sidxScale: 0, sidxSum: 0, trakMax: 0, video: false, audio: false };
+  const walk = (from, to, depth) => {
+    let o = from;
+    while (o + 8 <= to && depth < 8) {
+      let size = u32(o), hdr = 8;
+      const type = String.fromCharCode(b[o + 4], b[o + 5], b[o + 6], b[o + 7]);
+      if (size === 1 && o + 16 <= to) { size = u64(o + 8); hdr = 16; } else if (size === 0) size = to - o;
+      if (size < hdr) return;
+      const end = Math.min(to, o + size), p = o + hdr;
+      try {
+        if (['moov', 'trak', 'mdia', 'mvex', 'minf'].includes(type)) walk(p, end, depth + 1);
+        else if (type === 'mvhd') { if (b[p] === 1) { r.mvhdScale = u32(p + 20); r.mvhdDur = u64(p + 24); } else { r.mvhdScale = u32(p + 12); r.mvhdDur = u32(p + 16); } }
+        else if (type === 'mehd') r.mehdDur = b[p] === 1 ? u64(p + 4) : u32(p + 4);
+        else if (type === 'mdhd') { const sc = b[p] === 1 ? u32(p + 20) : u32(p + 12), du = b[p] === 1 ? u64(p + 24) : u32(p + 16); if (sc > 0 && du > 0 && du !== 0xFFFFFFFF) r.trakMax = Math.max(r.trakMax, du / sc); }
+        else if (type === 'hdlr') { const h = String.fromCharCode(b[p + 8], b[p + 9], b[p + 10], b[p + 11]); if (h === 'vide') r.video = true; else if (h === 'soun') r.audio = true; }
+        else if (type === 'sidx' && !r.sidxScale) {
+          r.sidxScale = u32(p + 8);
+          let q = p + 12 + (b[p] === 1 ? 16 : 8) + 2;
+          const cnt = (b[q] << 8) | b[q + 1];
+          q += 2;
+          for (let i = 0; i < cnt && q + 12 <= end; i++, q += 12) r.sidxSum += u32(q + 4);
+        }
+      } catch (_) { return; } // 只读了开头，后面的不完整
+      o = Math.min(to, o + size);
+      if (o >= to || type === 'mdat') return;
+    }
+  };
+  try { walk(0, b.length, 0); } catch (_) { /* 不完整 */ }
+  let d = 0;
+  if (r.mvhdScale > 0 && r.mvhdDur > 0 && r.mvhdDur !== 0xFFFFFFFF) d = r.mvhdDur / r.mvhdScale;
+  if (r.mvhdScale > 0 && r.mehdDur > 0) d = Math.max(d, r.mehdDur / r.mvhdScale);
+  if (r.sidxScale > 0 && r.sidxSum > 0) d = Math.max(d, r.sidxSum / r.sidxScale);
+  if (!d) d = r.trakMax;
+  return { mp4: true, duration: d, hasVideo: r.video, hasAudio: r.audio };
+}
+
+const api = { Tracker, parsePlaylist, arrange, label, quality, fmtDur, parseMp4Head, WINDOW_MS };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 root.DMRedetect = api; // 页面里（本页的视频和音频）也用这几条规则
 })(typeof window !== 'undefined' ? window : globalThis);

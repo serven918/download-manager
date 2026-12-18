@@ -50,6 +50,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.io.File;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -1125,11 +1126,78 @@ public final class BrowserActivity extends Activity {
                 com.dm.core.MediaProbe.Item hit = null;
                 for (com.dm.core.MediaProbe.Item it : items) if (it.playing) hit = it;
                 if (hit == null && items.size() == 1) hit = items.get(0);
+                if (hit != null && hostOf(t.url).matches("(?i)(.*\\.)?instagram\\.com")) { instaMenu(t, items, hit, dur, title); return; }
                 if (hit == null) { pickOne(t, items, title); return; }
                 com.dm.core.DmLog.w("网页里的下载图标：下载 " + hit.url);
                 sendToDm(hit.url, title != null && !title.isEmpty() ? title + "." + com.dm.core.SiteFix.mediaExt(hit.url) : null, hit.referer);
             });
         }).start();
+    }
+
+    /**
+     * Instagram 上点视频的下载图标：弹出“下载选项”（和电脑 DM-player 一样）。
+     * Instagram 的画面和声音是两个文件：“下载这个视频（有声音）”两个都下下来，合成一个有声音的视频（AvMerge）。
+     */
+    private void instaMenu(Tab t, List<com.dm.core.MediaProbe.Item> items, com.dm.core.MediaProbe.Item hit, double dur, String title) {
+        double hd = hit.info != null && hit.info.duration > 0 ? hit.info.duration : dur;
+        com.dm.core.MediaProbe.Item audio = null;
+        if (hit.info != null && hit.info.hasVideo && !hit.info.hasAudio) {
+            for (com.dm.core.MediaProbe.Item it : items) {
+                if (it == hit || it.info == null || !it.info.hasAudio || it.info.hasVideo) continue;
+                if (Math.abs(it.info.duration - hd) <= 0.5) { audio = it; break; }
+            }
+        }
+        final com.dm.core.MediaProbe.Item au = audio;
+        final String base = title != null && !title.isEmpty() ? com.dm.core.Util.sanitize(title) : "Instagram";
+        String[] rows = {Tr.t("下载这个视频（有声音）"), Tr.t("只下载声音"), Tr.t("下载封面图片"), Tr.t("复制视频链接"), Tr.t("用其他应用打开视频")};
+        new Tr.Builder(this).setTitle("下载选项")
+                .setItems(rows, (d, w) -> {
+                    String name = com.dm.core.NameSeq.single(base, existingNames());
+                    if (w == 0) {
+                        if (au == null) { sendToDm(hit.url, name + "." + com.dm.core.SiteFix.mediaExt(hit.url), hit.referer); return; } // 本来就有声音
+                        mergeAv(hit, au, name + ".mp4");
+                    } else if (w == 1) {
+                        com.dm.core.MediaProbe.Item s = au != null ? au : hit;
+                        sendToDm(s.url, name + ".m4a", s.referer);
+                    } else if (w == 2) {
+                        t.web.evaluateJavascript("(function(d){var vs=[].slice.call(document.querySelectorAll('video'));var v=vs.filter(function(x){return Math.abs(x.duration-d)<0.6})[0]||vs[0];if(!v)return '';if(v.poster)return v.poster;var a=v.closest('article')||v.parentElement.parentElement||document;var best='',ba=0;a.querySelectorAll('img').forEach(function(i){var r=i.getBoundingClientRect(),ar=r.width*r.height,u=i.currentSrc||i.src;if(ar>ba&&/^https?:/.test(u)){ba=ar;best=u}});return best})(" + hd + ")", res -> {
+                            String img = res == null ? "" : res.replaceAll("^\"|\"$", "").replace("\\u0026", "&");
+                            if (!img.startsWith("http")) { Tr.toast(this, "这个视频没找到封面图片", Toast.LENGTH_SHORT).show(); return; }
+                            sendToDm(img, name + ".jpg", t.url);
+                        });
+                    } else if (w == 3) {
+                        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("video", hit.url));
+                        Tr.toast(this, "已复制视频链接", Toast.LENGTH_SHORT).show();
+                    } else {
+                        try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(hit.url), "video/*"), Tr.t("用其他应用打开视频"))); }
+                        catch (Exception e) { Tr.toast(this, "手机上没有能打开它的应用", Toast.LENGTH_SHORT).show(); }
+                    }
+                })
+                .setNegativeButton("关闭", null).show();
+    }
+
+    /** 画面和声音两个文件：下下来合成一个有声音的视频，放在 DM 下载文件夹（播放器里能看到） */
+    private void mergeAv(com.dm.core.MediaProbe.Item v, com.dm.core.MediaProbe.Item a, String fileName) {
+        final Map<String, String> vh = headersFor(v.url, v.referer), ah = headersFor(a.url, a.referer);
+        final File out = new File(DmApp.downloadDir(), fileName);
+        Tr.toast(this, Tr.t("开始下载：") + fileName, Toast.LENGTH_SHORT).show();
+        com.dm.core.DmLog.w("Instagram 视频：画面 + 声音合成 " + fileName);
+        new Thread(() -> {
+            String msg;
+            try {
+                if (!DmApp.downloadDir().exists()) //noinspection ResultOfMethodCallIgnored
+                    DmApp.downloadDir().mkdirs();
+                AvMerge.run(v.url, vh, a.url, ah, out, getCacheDir(), text -> { });
+                msg = Tr.t("已下载（有声音）：") + fileName;
+                com.dm.core.DmLog.w("合成完成：" + out.getAbsolutePath() + " " + out.length());
+                android.media.MediaScannerConnection.scanFile(this, new String[]{out.getAbsolutePath()}, null, null);
+            } catch (Throwable e) {
+                msg = Tr.t("下载失败：") + e.getMessage();
+                com.dm.core.DmLog.w("合成失败：" + fileName + " " + e);
+            }
+            final String m = msg;
+            runOnUiThread(() -> Tr.toast(this, m, Toast.LENGTH_LONG).show());
+        }, "DM-合成视频").start();
     }
 
     /**

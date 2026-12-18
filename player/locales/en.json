@@ -1525,5 +1525,15 @@
  "每段原文下面显示中文，往下滑新出来的也会翻": "Shows Chinese under each paragraph; new content is translated as you scroll",
  "双语翻译要把这个网页上的文字发给翻译服务（谷歌翻译，连不上时用微软翻译）才能翻译。只在你打开双语翻译的网页上才会发送。要打开吗？": "Bilingual translation sends this page's text to a translation service (Google Translate, or Microsoft Translator if Google can't be reached). Text is sent only on pages where you turn it on. Turn it on?",
  "“DM 下载”只下这一个（网页里视频右上角的下载图标也是）；“全部下载”按顺序一个一个下载，已经下过的跳过": "\"DM download\" downloads just this one (so does the download icon at the top right of a web video); \"Download all\" downloads them one by one in order, skipping ones already downloaded",
- "“DM 下载”只下这一个（网页里视频右上角的下载图标也是）；“全集下载”下载网页上列出的全部 {0} 集，一集一集在后台打开找视频；带锁的和已经下过的跳过": "\"DM download\" downloads just this one (so does the download icon at the top right of a web video); \"Download all episodes\" downloads all {0} episodes listed on the page, opening each one in the background to find its video; locked and already downloaded episodes are skipped"
+ "“DM 下载”只下这一个（网页里视频右上角的下载图标也是）；“全集下载”下载网页上列出的全部 {0} 集，一集一集在后台打开找视频；带锁的和已经下过的跳过": "\"DM download\" downloads just this one (so does the download icon at the top right of a web video); \"Download all episodes\" downloads all {0} episodes listed on the page, opening each one in the background to find its video; locked and already downloaded episodes are skipped",
+ "下载选项": "Download options",
+ "下载这个视频（有声音）": "Download this video (with sound)",
+ "只下载声音": "Download audio only",
+ "下载封面图片": "Download cover image",
+ "复制视频链接": "Copy video link",
+ "用其他应用打开视频": "Open video in another app",
+ "这个视频没找到封面图片": "No cover image found for this video",
+ "已复制视频链接": "Video link copied",
+ "已下载（有声音）：": "Downloaded (with sound): ",
+ "只有声音": "Audio only"
 }

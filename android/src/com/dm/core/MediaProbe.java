@@ -30,6 +30,7 @@ public final class MediaProbe {
         public String resolution = ""; // 最清晰的画质，例如 1920x1080
         public double duration;       // 秒
         public int segs;
+        public boolean hasVideo, hasAudio; // mp4：有画面、有声音（Instagram 等画面和声音是分开的两个文件）
         public final List<String> segments = new ArrayList<>(); // 分片地址（总列表的话是最清晰那个画质的分片）
     }
 
@@ -45,7 +46,8 @@ public final class MediaProbe {
                 if (!q.isEmpty()) { if (b.length() > 0) b.append(" · "); b.append(q); }
                 if (info.master && info.variants.size() > 1) { if (b.length() > 0) b.append(" · "); b.append(info.variants.size()).append(" 种画质，自动选最清晰"); }
                 if (info.duration > 0) { if (b.length() > 0) b.append(" · "); b.append("时长 ").append(time(info.duration)); }
-                if (!playing && info.duration > 0 && info.duration < 60) { if (b.length() > 0) b.append(" · "); b.append("可能是广告"); }
+                if (info.hasAudio && !info.hasVideo) { if (b.length() > 0) b.append(" · "); b.append("只有声音"); }
+                if (!playing && info.segs > 0 && info.duration > 0 && info.duration < 60) { if (b.length() > 0) b.append(" · "); b.append("可能是广告"); } // 视频流里很短的多半是广告
             }
             return b.toString();
         }
@@ -57,7 +59,9 @@ public final class MediaProbe {
     /** 读一个地址（只读 m3u8，其他格式不读） */
     public static Info probe(String url, Map<String, String> headers) {
         Info in = new Info();
-        if (!url.toLowerCase(Locale.ROOT).replaceAll("[?#].*$", "").endsWith(".m3u8")) return in;
+        String path = url.toLowerCase(Locale.ROOT).replaceAll("[?#].*$", "");
+        if (path.matches(".*\\.(mp4|m4v|m4a|mov)$")) { probeMp4(in, url, headers); return in; }
+        if (!path.endsWith(".m3u8")) return in;
         try {
             String text = fetch(url, headers);
             parse(in, text, url);
@@ -142,7 +146,9 @@ public final class MediaProbe {
         for (Item it : out) {
             if (!it.playing) continue;
             double d = Math.abs(it.info.duration - playingSeconds);
-            if (d <= bestD) { bestD = d; best = it; }
+            // 一样接近时：有画面的优先（Instagram 的声音是单独一个文件，时长一样）
+            boolean better = d < bestD - 0.05 || (Math.abs(d - bestD) <= 0.05 && (best == null || !best.info.hasVideo || it.info.hasVideo));
+            if (better) { bestD = Math.min(bestD, d); best = it; }
         }
         for (Item it : out) it.playing = it == best;
         return out;
@@ -168,6 +174,100 @@ public final class MediaProbe {
 
     static String resolve(String base, String rel) {
         try { return new URL(new URL(base), rel).toString(); } catch (Exception e) { return rel; }
+    }
+
+    /** 读 mp4 文件开头（最多 128KB）：时长、有没有画面 / 声音。Instagram 的视频是一段一段读的，开头就有这些信息 */
+    static void probeMp4(Info in, String url, Map<String, String> headers) {
+        HttpURLConnection c = null;
+        try {
+            c = Http.open(url, headers, "bytes=0-131071");
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(6000);
+            byte[] b;
+            try (InputStream is = c.getInputStream()) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                for (int n; (n = is.read(buf)) > 0 && bo.size() < 131072; ) bo.write(buf, 0, n);
+                b = bo.toByteArray();
+            }
+            Mp4 m = new Mp4();
+            m.boxes(b, 0, b.length, 0);
+            in.duration = m.duration();
+            in.hasVideo = m.video;
+            in.hasAudio = m.audio;
+            in.ok = in.duration > 0 || m.video || m.audio;
+        } catch (Exception ignored) { /* 读不到就不知道时长 */ } finally { if (c != null) c.disconnect(); }
+    }
+
+    /** 很简单的 mp4 解析：只认时长相关的盒子 */
+    static final class Mp4 {
+        long mvhdScale, mvhdDur, mehdDur, sidxScale, sidxSum;
+        double trakMax;
+        boolean video, audio;
+        long tkScale;
+
+        static long u32(byte[] b, int o) { return ((b[o] & 0xFFL) << 24) | ((b[o + 1] & 0xFFL) << 16) | ((b[o + 2] & 0xFFL) << 8) | (b[o + 3] & 0xFFL); }
+        static long u64(byte[] b, int o) { return (u32(b, o) << 32) | u32(b, o + 4); }
+
+        void boxes(byte[] b, int from, int to, int depth) {
+            int o = from;
+            while (o + 8 <= to && depth < 8) {
+                long size = u32(b, o);
+                String type = new String(b, o + 4, 4, StandardCharsets.ISO_8859_1);
+                int hdr = 8;
+                if (size == 1 && o + 16 <= to) { size = u64(b, o + 8); hdr = 16; }
+                else if (size == 0) size = to - o;
+                if (size < hdr) return;
+                int end = (int) Math.min(to, o + size);
+                int p = o + hdr;
+                try {
+                    switch (type) {
+                        case "moov": case "trak": case "mdia": case "mvex": case "minf":
+                            boxes(b, p, end, depth + 1);
+                            break;
+                        case "mvhd": {
+                            int v = b[p] & 0xFF;
+                            if (v == 1) { mvhdScale = u32(b, p + 20); mvhdDur = u64(b, p + 24); } else { mvhdScale = u32(b, p + 12); mvhdDur = u32(b, p + 16); }
+                            break;
+                        }
+                        case "mehd": { int v = b[p] & 0xFF; mehdDur = v == 1 ? u64(b, p + 4) : u32(b, p + 4); break; }
+                        case "mdhd": {
+                            int v = b[p] & 0xFF;
+                            long sc = v == 1 ? u32(b, p + 20) : u32(b, p + 12), du = v == 1 ? u64(b, p + 24) : u32(b, p + 16);
+                            if (sc > 0 && du > 0 && du != 0xFFFFFFFFL) trakMax = Math.max(trakMax, (double) du / sc);
+                            break;
+                        }
+                        case "hdlr": {
+                            String h = new String(b, p + 8, 4, StandardCharsets.ISO_8859_1);
+                            if ("vide".equals(h)) video = true; else if ("soun".equals(h)) audio = true;
+                            break;
+                        }
+                        case "sidx": {
+                            if (sidxScale > 0) break; // 只算第一个
+                            int v = b[p] & 0xFF;
+                            sidxScale = u32(b, p + 8);
+                            int q = p + 12 + (v == 1 ? 16 : 8) + 2;
+                            int cnt = (int) ((b[q] & 0xFF) << 8 | (b[q + 1] & 0xFF));
+                            q += 2;
+                            for (int i = 0; i < cnt && q + 12 <= end; i++, q += 12) sidxSum += u32(b, q + 4);
+                            break;
+                        }
+                        default: break;
+                    }
+                } catch (ArrayIndexOutOfBoundsException ignored) { return; } // 只读了开头，后面的不完整
+                o = (int) Math.min((long) to, o + size);
+                if (o >= to || type.equals("mdat")) return;
+            }
+        }
+
+        double duration() {
+            double d = 0;
+            if (mvhdScale > 0 && mvhdDur > 0 && mvhdDur != 0xFFFFFFFFL) d = (double) mvhdDur / mvhdScale;
+            if (mvhdScale > 0 && mehdDur > 0) d = Math.max(d, (double) mehdDur / mvhdScale);
+            if (sidxScale > 0 && sidxSum > 0) d = Math.max(d, (double) sidxSum / sidxScale);
+            if (d == 0) d = trakMax;
+            return d;
+        }
     }
 
     static String fetch(String url, Map<String, String> headers) throws Exception {
