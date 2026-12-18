@@ -18,6 +18,7 @@ public final class Task {
     public int threads = 8;
     public Map<String, String> headers = new LinkedHashMap<>();
     public String kind = "file"; // file / hls
+    public String audioUrl;      // 画面和声音分开的视频（Instagram 等）：声音文件的地址，画面下完后把声音合进去
     public volatile long size = -1;
     public Boolean resumable;
     public volatile long downloaded;
@@ -49,6 +50,7 @@ public final class Task {
         m.put("threads", threads);
         m.put("headers", new LinkedHashMap<String, Object>(headers));
         m.put("kind", kind);
+        if (audioUrl != null) m.put("audioUrl", audioUrl);
         m.put("size", size);
         m.put("resumable", resumable);
         m.put("downloaded", downloaded);
@@ -71,6 +73,7 @@ public final class Task {
         Task t = new Task();
         t.id = Json.str(m, "id", java.util.UUID.randomUUID().toString());
         t.url = Json.str(m, "url", "");
+        t.audioUrl = Json.str(m, "audioUrl", null);
         t.finalUrl = Json.str(m, "finalUrl", null);
         t.dir = Json.str(m, "dir", "");
         t.filename = Json.str(m, "filename", "download");

@@ -44,6 +44,27 @@ final class AvMerge {
         }
     }
 
+    /** 下载好的画面文件 video：下载声音、合进去，换掉原来的文件（下载任务完成前调用） */
+    static void addAudio(File video, String audioUrl, Map<String, String> headers, File cacheDir) throws Exception {
+        File a = new File(cacheDir, "merge-a-" + System.currentTimeMillis() + ".m4a");
+        File tmp = new File(video.getParentFile(), video.getName() + ".merge");
+        try {
+            fetch(audioUrl, headers, a);
+            com.dm.core.DmLog.w("声音文件下载好了：" + a.length() + " 字节");
+            mux(video, a, tmp);
+            if (!video.delete() || !tmp.renameTo(video)) throw new Exception("换不了文件");
+            com.dm.core.DmLog.w("合成完成：" + video.getName() + " " + video.length() + " 字节");
+        } catch (Exception e) {
+            com.dm.core.DmLog.w("合成声音失败：" + video.getName() + " " + e);
+            throw new java.io.IOException("视频下好了，但合进声音失败：" + e.getMessage());
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            a.delete();
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+    }
+
     static void fetch(String url, Map<String, String> headers, File to) throws Exception {
         HttpURLConnection c = com.dm.core.Http.open(url, headers, null);
         try (InputStream in = c.getInputStream(); FileOutputStream o = new FileOutputStream(to)) {
@@ -82,11 +103,15 @@ final class AvMerge {
             if (vf.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) cap = Math.max(cap, vf.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
             ByteBuffer buf = ByteBuffer.allocate(cap);
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            // 两个文件的时间各自从 0 开始算（有的声音文件开头时间不是 0，合进去会对不上、听不到）
+            final long v0 = Math.max(0, ev.getSampleTime()), a0 = Math.max(0, ea.getSampleTime());
+            com.dm.core.DmLog.w("合成：画面 " + vf.getString(MediaFormat.KEY_MIME) + " 从 " + v0 + "，声音 " + af.getString(MediaFormat.KEY_MIME) + " 从 " + a0);
+            int nv = 0, na = 0;
             boolean vDone = false, aDone = false;
             while (!vDone || !aDone) {
-                long tv = vDone ? Long.MAX_VALUE : ev.getSampleTime(), ta = aDone ? Long.MAX_VALUE : ea.getSampleTime();
-                if (!vDone && tv < 0) { vDone = true; continue; }
-                if (!aDone && ta < 0) { aDone = true; continue; }
+                long tv = vDone ? Long.MAX_VALUE : ev.getSampleTime() - v0, ta = aDone ? Long.MAX_VALUE : ea.getSampleTime() - a0;
+                if (!vDone && ev.getSampleTime() < 0) { vDone = true; continue; }
+                if (!aDone && ea.getSampleTime() < 0) { aDone = true; continue; }
                 boolean useV = tv <= ta;
                 MediaExtractor e = useV ? ev : ea;
                 buf.clear();
@@ -94,12 +119,15 @@ final class AvMerge {
                 if (n < 0) { if (useV) vDone = true; else aDone = true; continue; }
                 info.offset = 0;
                 info.size = n;
-                info.presentationTimeUs = e.getSampleTime();
+                info.presentationTimeUs = Math.max(0, e.getSampleTime() - (useV ? v0 : a0));
+                if (useV) nv++; else na++;
                 info.flags = (e.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                 mx.writeSampleData(useV ? vt : at, buf, info);
                 e.advance();
             }
             mx.stop();
+            com.dm.core.DmLog.w("合成：写了画面 " + nv + " 帧、声音 " + na + " 段");
+            if (na == 0) throw new Exception("声音文件里读不到声音");
         } finally {
             ev.release();
             ea.release();

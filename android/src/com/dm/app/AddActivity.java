@@ -46,7 +46,8 @@ public final class AddActivity extends Activity {
     private String pendingName;
     private String pageTitle;   // 从网页里找到视频时，用网页标题命名
     private boolean silent;
-    private boolean submitted;           // 点了下载（日志用）
+    private boolean submitted;
+    private String audioUrl;           // 点了下载（日志用）
     private String closeWhy = "返回键或点了窗口外面";     // 静默下载：不显示这个窗口，读完文件信息直接开始下载
     private float dim = -1;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -172,6 +173,7 @@ public final class AddActivity extends Activity {
         // DM 浏览器交过来的：网站 Cookie、来源页、浏览器标识（需要登录的下载也能下）、建议的文件名
         Bundle hb = intent.getBundleExtra("headers");
         if (hb != null) { headers.clear(); for (String k : hb.keySet()) if (hb.getString(k) != null) headers.put(k, hb.getString(k)); }
+        audioUrl = intent.getStringExtra("audioUrl"); // 画面和声音分开的视频：下完画面把声音合进去
         String fname = intent.getStringExtra("filename");
         if (fname != null && list.size() == 1 && !fname.trim().isEmpty()) {
             String cleaned = Util.sanitize(fname.trim());
@@ -391,7 +393,7 @@ public final class AddActivity extends Activity {
         String filename = list.size() == 1 && nameTouched && !base.isEmpty() ? base + lockedExt : null;
         int th = Integer.parseInt(THREADS[threads.getSelectedItemPosition()]);
         try {
-            for (String u : list) m.add(u, filename, null, th, headers, list.size() == 1 ? kind : null, start);
+            for (String u : list) m.add(u, filename, null, th, headers, list.size() == 1 ? kind : null, start, list.size() == 1 ? audioUrl : null);
         } catch (Exception e) {
             Tr.toast(this, e.getMessage(), Toast.LENGTH_LONG).show();
             if (silent) { silent = false; showSelf(); }

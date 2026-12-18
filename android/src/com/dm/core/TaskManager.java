@@ -18,6 +18,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /** 任务队列、并发数、限速、测速、保存进度（和电脑版 manager.js 同样的规则）。不依赖安卓，可以在电脑上测试。 */
 public final class TaskManager {
+    /** 下载完以后还要做的事（安卓那边设置：画面和声音分开的视频，把声音合进去）。抛出异常就算这个任务出错 */
+    public interface PostProcess { void run(Task t) throws Exception; }
+    public volatile PostProcess postProcess;
+
     public interface Listener {
         void onUpdate();
         void onCompleted(Task t);
@@ -119,6 +123,11 @@ public final class TaskManager {
     }
 
     public synchronized Task add(String url, String filename, String dir, int threads, Map<String, String> headers, String kind, boolean start) {
+        return add(url, filename, dir, threads, headers, kind, start, null);
+    }
+
+    /** audioUrl：画面和声音分开的视频（Instagram 等），下完画面后把这个声音文件合进去 */
+    public synchronized Task add(String url, String filename, String dir, int threads, Map<String, String> headers, String kind, boolean start, String audioUrl) {
         if (url == null || !url.matches("(?i)^https?://\\S+$")) throw new IllegalArgumentException("只支持 http / https 链接");
         Task t = new Task();
         t.id = UUID.randomUUID().toString();
@@ -129,6 +138,7 @@ public final class TaskManager {
         t.userFilename = filename != null && !filename.trim().isEmpty();
         t.threads = threads > 0 ? threads : (int) num("threads");
         if (headers != null) t.headers.putAll(headers);
+        if (audioUrl != null && audioUrl.matches("(?i)^https?://\\S+$")) t.audioUrl = audioUrl;
         t.kind = "hls".equals(kind) || url.matches("(?i).*\\.m3u8([?#].*)?$") ? "hls" : "file";
         if ("hls".equals(t.kind)) t.filename = t.filename.replaceAll("(?i)\\.(m3u8|m3u|ts|mp4)$", "") + ".ts";
         t.state = start ? Task.QUEUED : Task.PAUSED;
@@ -343,6 +353,11 @@ public final class TaskManager {
             Exception err = null;
             try {
                 result = e.run();
+                PostProcess pp = postProcess;
+                if ("done".equals(result) && t.audioUrl != null && pp != null && !t.removed) {
+                    DmLog.w("画面下完，合进声音 " + DmLog.brief(t));
+                    pp.run(t);
+                }
             } catch (Exception ex) {
                 err = ex;
             } catch (OutOfMemoryError oom) {

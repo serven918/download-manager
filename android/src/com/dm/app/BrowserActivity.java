@@ -951,10 +951,14 @@ public final class BrowserActivity extends Activity {
         return ua != null ? ua : "Mozilla/5.0 (Linux; Android " + android.os.Build.VERSION.RELEASE + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
     }
 
-    private void sendToDm(String url, String filename, String referer) {
+    private void sendToDm(String url, String filename, String referer) { sendToDm(url, filename, referer, null); }
+
+    /** audioUrl：画面和声音分开的视频（Instagram），下完画面后把声音合进去 */
+    private void sendToDm(String url, String filename, String referer, String audioUrl) {
         Bundle hb = new Bundle();
         for (Map.Entry<String, String> e : headersFor(url, referer).entrySet()) hb.putString(e.getKey(), e.getValue());
         Intent i = new Intent(this, AddActivity.class).putExtra(Intent.EXTRA_TEXT, url).putExtra("source", "browser").putExtra("headers", hb);
+        if (audioUrl != null) i.putExtra("audioUrl", audioUrl);
         // 视频、音频用网页标题起名：小李-第1集、小李-第2集…，下载文件夹、已隐藏、下载列表里已经有的接着编号
         String title = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
         String probe = filename != null ? filename : url.replaceAll("[?#].*$", "");
@@ -1155,7 +1159,7 @@ public final class BrowserActivity extends Activity {
                     String name = com.dm.core.NameSeq.single(base, existingNames());
                     if (w == 0) {
                         if (au == null) { sendToDm(hit.url, name + "." + com.dm.core.SiteFix.mediaExt(hit.url), hit.referer); return; } // 本来就有声音
-                        mergeAv(hit, au, name + ".mp4");
+                        sendToDm(hit.url, name + ".mp4", hit.referer, au.url); // 和别的下载一样：确认名字、进下载列表，下完把声音合进去
                     } else if (w == 1) {
                         com.dm.core.MediaProbe.Item s = au != null ? au : hit;
                         sendToDm(s.url, name + ".m4a", s.referer);
@@ -1174,30 +1178,6 @@ public final class BrowserActivity extends Activity {
                     }
                 })
                 .setNegativeButton("关闭", null).show();
-    }
-
-    /** 画面和声音两个文件：下下来合成一个有声音的视频，放在 DM 下载文件夹（播放器里能看到） */
-    private void mergeAv(com.dm.core.MediaProbe.Item v, com.dm.core.MediaProbe.Item a, String fileName) {
-        final Map<String, String> vh = headersFor(v.url, v.referer), ah = headersFor(a.url, a.referer);
-        final File out = new File(DmApp.downloadDir(), fileName);
-        Tr.toast(this, Tr.t("开始下载：") + fileName, Toast.LENGTH_SHORT).show();
-        com.dm.core.DmLog.w("Instagram 视频：画面 + 声音合成 " + fileName);
-        new Thread(() -> {
-            String msg;
-            try {
-                if (!DmApp.downloadDir().exists()) //noinspection ResultOfMethodCallIgnored
-                    DmApp.downloadDir().mkdirs();
-                AvMerge.run(v.url, vh, a.url, ah, out, getCacheDir(), text -> { });
-                msg = Tr.t("已下载（有声音）：") + fileName;
-                com.dm.core.DmLog.w("合成完成：" + out.getAbsolutePath() + " " + out.length());
-                android.media.MediaScannerConnection.scanFile(this, new String[]{out.getAbsolutePath()}, null, null);
-            } catch (Throwable e) {
-                msg = Tr.t("下载失败：") + e.getMessage();
-                com.dm.core.DmLog.w("合成失败：" + fileName + " " + e);
-            }
-            final String m = msg;
-            runOnUiThread(() -> Tr.toast(this, m, Toast.LENGTH_LONG).show());
-        }, "DM-合成视频").start();
     }
 
     /**

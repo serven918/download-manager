@@ -86,6 +86,8 @@ public final class DmApp extends Application {
     public synchronized TaskManager manager() {
         if (manager == null) {
             manager = new TaskManager(new File(getFilesDir(), "data"), downloadDir().getAbsolutePath());
+            // 画面和声音分开的视频（Instagram 等）：画面下完后把声音合进去
+            manager.postProcess = t -> AvMerge.addAudio(new File(t.dir, t.filename), t.audioUrl, t.headers, getCacheDir());
             manager.addListener(new TaskManager.Listener() {
                 @Override public void onUpdate() { }
                 @Override public void onCompleted(Task t) {
