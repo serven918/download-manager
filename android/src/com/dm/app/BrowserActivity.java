@@ -1233,9 +1233,10 @@ public final class BrowserActivity extends Activity {
                 .setItems(items, (d, w) -> mediaActions(list.get(w).url, list.get(w).referer))
                 .setNegativeButton("关闭", null);
         final org.json.JSONObject ser = curSeries;
-        if (ser != null) b.setPositiveButton(Tr.t("全集下载（共 ") + ser.optInt("total") + Tr.t(" 集）"), (d, w) -> downloadSeries(ser));
-        else if (list.size() > 1) b.setPositiveButton(Tr.t("全部下载（") + list.size() + Tr.t(" 个）"), (d, w) -> downloadAll(entries)); // 不是连续剧：不叫“全集”
-        b.setNeutralButton("清除重新检测", (d, w) -> clearSniffed());
+        // 三个按钮要排成一排：字短一点（太长了安卓会把按钮一个一个竖着排）
+        if (ser != null) b.setPositiveButton(Tr.t("全集") + " " + ser.optInt("total") + " " + Tr.t("集"), (d, w) -> downloadSeries(ser));
+        else if (list.size() > 1) b.setPositiveButton(Tr.t("全部") + " " + list.size() + " " + Tr.t("个"), (d, w) -> downloadAll(entries)); // 不是连续剧：不叫“全集”
+        b.setNeutralButton("重新检测", (d, w) -> clearSniffed());
         b.show();
     }
 

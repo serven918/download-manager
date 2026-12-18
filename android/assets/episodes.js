@@ -117,11 +117,23 @@ function dmEpisodes() {
     var total = 0;
     eps.forEach(function (e) { total = Math.max(total, e.n); });
     rs.forEach(function (r) { total = Math.max(total, r.b); });
-    var body = document.body ? document.body.textContent || '' : '';
-    var m;
-    TOTAL.lastIndex = 0;
-    while ((m = TOTAL.exec(body))) { var v = +m[1]; if (v > 1 && v < 3000) total = Math.max(total, v); }
+    // 网页上有集数按钮或分页：就按它们算（网页别处推荐的别的剧写着“共 48 集”，不能算进来）
+    if (!total) total = textTotal();
     return { total: total, eps: eps, ranges: rs.map(function (r) { return [r.a, r.b]; }), title: document.title || '' };
+  }
+  /** 没有集数按钮时：先找“选集 · 全集 17 集”这样写在“选集”旁边的；没有再用网页上第一个“共 N 集 / 全集 N 集” */
+  function textTotal() {
+    var m, els = document.querySelectorAll('a,div,span,button,p,h1,h2,h3,li');
+    for (var i = 0; i < els.length; i++) {
+      var s = (els[i].textContent || '').replace(/\s+/g, '');
+      if (s.length > 40 || s.indexOf('选集') < 0) continue;
+      TOTAL.lastIndex = 0;
+      if ((m = TOTAL.exec(s)) && +m[1] > 1 && +m[1] < 3000) return +m[1];
+    }
+    var body = document.body ? (document.body.textContent || '').replace(/\s+/g, ' ') : '';
+    TOTAL.lastIndex = 0;
+    while ((m = TOTAL.exec(body))) { var v = +m[1]; if (v > 1 && v < 3000) return v; }
+    return 0;
   }
   function click(e) {
     try { e.scrollIntoView({ block: 'center' }); } catch (x) { /* ignore */ }
