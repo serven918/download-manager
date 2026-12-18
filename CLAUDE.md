@@ -18,5 +18,6 @@
 - 安卓版在 `android/`，单独的版本号（android/version.json）和更新日志（android/CHANGELOG.md）。安卓签名证书 `android/dm-release.jks` 不能更换。
 - 测试：`npm test`（引擎、HLS、地址识别）；`node test/dash.test.js`（需要 ffmpeg）；浏览器扩展 `test/extension.test.js`；真实联调 `test/real-e2e.test.js`；界面 `test/ui-features.js`；安卓引擎 `android/test/EngineTest.java`
 - **每次发布后都要把全部更新上传到 GitHub**（仓库 `serven918/download-manager`，私有）：代码同步到仓库，`release/` 文件夹里每个软件只保留最新的安装包（`bash scripts/sync-github.sh` 会自动处理），提交说明写版本号和更新内容。签名证书 `*.jks` 不上传。
+- **发布后只上传 GitHub，不用把安装包发到对话里让用户下载**（用户要求：都上传，不用本地下载）
 - **`dist/` 里每个软件只留最新 2 个安装包**（用户要求）：每次发布后删掉更旧的（安卓连同 `.apk.idsig` 一起删）。
 
