@@ -59,14 +59,16 @@ public class QuickTransferTest {
       public void add(String pid, String name, String key) { mem.put(pid, new String[]{name, key}); }
       public void remove(String pid) { mem.remove(pid); }
     };
+    final String[] shownCode = {null};
     final List<String> askedP = new ArrayList<>();
-    q2.setPairs(jp, new QuickTransfer.PairListener() { public int askPair(String from, String code) { askedP.add(from); return from.contains("坏") ? 0 : 1; } public void paired(String from) { } });
+    q2.setPairs(jp, new QuickTransfer.PairListener() { public void pairCode(String code, String from) { shownCode[0] = code; if (code != null) askedP.add(from); } public void paired(String from) { } });
     q2.start(47996);
     File pf = tmp.resolve("pc-pairs.json").toFile();
     String nodeJs = "const qt=require('../player/quicktransfer');const pa=qt.pairStore(process.argv[2]);const t={host:'127.0.0.1',port:" + q2.port + "};"
       + "(async()=>{const r0=await qt.send({...t,files:[process.argv[1]],from:'电脑',pairs:pa});console.log('R0 '+JSON.stringify(r0));"
-      + "const c=await qt.pairRequest({...t,pairs:pa,name:'电脑'});console.log('C '+JSON.stringify(c));"
-      + "const bad=qt.pairStore(process.argv[2]+'.bad');const b1=await qt.pairRequest({...t,pairs:bad,name:'坏电脑'});const b2=await qt.pairRequest({...t,pairs:bad,name:'坏电脑'});console.log('B '+JSON.stringify([b1,b2]));"
+      + "await qt.pairRequest({...t,pairs:pa,name:'电脑'});console.log('ASKED');const code=await new Promise(r=>process.stdin.once('data',d=>r(String(d).trim())));"
+      + "const c=await qt.pairConfirm({...t,pairs:pa,name:'电脑',code});console.log('C '+JSON.stringify(c));"
+      + "const bad=qt.pairStore(process.argv[2]+'.bad');await qt.pairRequest({...t,pairs:bad,name:'坏电脑'});console.log('REJ');await new Promise(r=>process.stdin.once('data',r));const b1=await qt.pairConfirm({...t,pairs:bad,name:'坏电脑',code:'0000'});const b2=await qt.pairRequest({...t,pairs:bad,name:'坏电脑'});console.log('B '+JSON.stringify([b1,b2]));"
       + "const r1=await qt.send({...t,files:[process.argv[1]],from:'电脑',pairs:pa});console.log('R1 '+JSON.stringify(r1));"
       + "const s=await qt.start({name:'电脑',kind:'pc',dir:process.argv[3],udpPort:47995,ask:async()=>true,pairs:pa});console.log('PORT '+s.port);})().catch(e=>console.log('ERR '+e.message))";
     File pcDir2 = tmp.resolve("pc2").toFile();
@@ -77,13 +79,15 @@ public class QuickTransferTest {
     for (String line; (line = b2.readLine()) != null; ) {
       if (line.startsWith("R0 ")) r0 = line;
       if (line.startsWith("B ")) bres = line;
+      if (line.equals("ASKED")) { n2.getOutputStream().write((shownCode[0] + "\n").getBytes("UTF-8")); n2.getOutputStream().flush(); }
+      if (line.equals("REJ")) { q2.rejectPair(); n2.getOutputStream().write("x\n".getBytes("UTF-8")); n2.getOutputStream().flush(); }
       if (line.startsWith("C ")) c1 = line;
       if (line.startsWith("R1 ")) r1 = line;
       if (line.startsWith("PORT ")) { port2 = Integer.parseInt(line.substring(5)); break; }
       if (line.startsWith("ERR")) { System.out.println(line); break; }
     }
-    check(r0.contains("\"needPair\":true") && c1.contains("\"ok\":true") && r1.contains("\"ok\":true") && mem.size() == 1, "配对：电脑没配对发不进手机，手机上点“接受”后直接收（" + r0 + " " + c1 + " " + r1 + "）");
-    check(bres.contains("\"rejected\":true") && bres.contains("\"blocked\":true") && askedP.size() == 2, "手机点“拒绝”：3 分钟内再来不再问（" + bres + "）");
+    check(r0.contains("\"needPair\":true") && c1.contains("\"ok\":true") && r1.contains("\"ok\":true") && mem.size() == 1, "连接：电脑没连发不进手机，手机弹出配对码，电脑输入后直接收（" + r0 + " " + c1 + " " + r1 + "）");
+    check(bres.contains("\"rejected\":true") && bres.contains("\"blocked\":true") && askedP.size() == 2, "手机点“拒绝”：配对码作废，3 分钟内再来不弹（" + bres + "）");
     QuickTransfer.Result r2 = QuickTransfer.send("127.0.0.1", port2, "配对手机", jp, Collections.singletonList(s), null);
     check(r2.ok && new File(pcDir2, "手机拍的.mp4").exists(), "配对后手机发给电脑也直接收（用同一个密钥）");
     // 暂停后停止：不发了，电脑那边没收完的删掉

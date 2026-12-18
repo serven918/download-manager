@@ -170,6 +170,17 @@ const site = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(`<!doctype html><meta charset="utf-8"><title>测试剧</title><div class="hd"><b>选集</b><span>更新至 5 集</span></div><div id="g">${[1, 2, 3, 4, 5].map((i) => `<div class="ep">${i}</div>`).join('')}</div>`);
   }
+  // 网页上只列出第 1 集（其余的要去 App 里看），选集旁边写着“更新至 17 集”
+  // 像 Instagram：第二条帖子是广告（在屏幕上）
+  if (u.startsWith('/igadfeed')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    const post = (id, label) => `<article id="${id}" style="display:block;height:420px;border:1px solid #ddd"><div><span>someone</span>${label ? '<div><span>' + label + '</span></div>' : ''}</div><div style="height:300px">photo</div></article>`;
+    return res.end('<!doctype html><meta charset="utf-8"><title>igad</title><script>window.__dmIgFeedTest=1</script>' + post('p1', '') + post('p2', 'Sponsored') + post('p3', ''));
+  }
+  if (u.startsWith('/only1')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>只有一集</title><div class="hd"><b>选集</b><span>更新至17集</span></div><div id="g"><div class="ep" style="display:inline-block;width:44px;height:44px">01</div></div><p>评论（0）</p>`);
+  }
   if (u.startsWith('/more60')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(`<!doctype html><meta charset="utf-8"><title>更多选集</title><div class="hd"><b>选集</b><span>60集全 ›</span></div><div id="g"></div><button id="more">更多选集</button>
@@ -595,6 +606,30 @@ app.whenReady().then(async () => {
       await sleep(500);
     }
 
+    // 15g2. Instagram 屏幕上的广告：位置留着，放作者软件的介绍（背景颜色随机），不留白
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/igadfeed')`);
+      await sleep(2500);
+      const p = await js(`active.wv.executeJavaScript("(function(){var a=document.getElementById('p2'),d=a.querySelector('[data-dm-promo]');return {vis:getComputedStyle(a).visibility,h:Math.round(a.getBoundingClientRect().height),promo:!!d&&getComputedStyle(d).visibility,text:d?d.textContent:''};})()")`);
+      await shot('p-igpromo.png');
+      check(p && p.vis === 'hidden' && p.h > 300 && p.promo === 'visible' && /我的软件/.test(p.text) && /去下载/.test(p.text), `Instagram 广告：位置留着不跳，上面放作者软件的介绍（${JSON.stringify(p && { h: p.h, promo: p.promo })}）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(500);
+    }
+
+    // 15e3. 网页上只列出 1 集、旁边写着“更新至 17 集”：不当成 17 集的全集（网页上只有 1 集）
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/only1')`);
+      await sleep(2000);
+      const wjs = (code) => js(`active.wv.executeJavaScript(${JSON.stringify(code)})`);
+      const epc = require('fs').readFileSync(require('path').join(__dirname, '../player/renderer/episodes.js'), 'utf8').replace(/^'use strict';/, '').replace(/if \(typeof module[\s\S]*$/, '');
+      await wjs(epc + ';window.__epc=1');
+      const sc = JSON.parse(await wjs('dmEpScan()'));
+      check(sc.total < 2 && sc.state === 'updating', `网页上只列出 1 集、写着“更新至 17 集”：不算成全集 17 集（算出 ${sc.total} 集，还在更新）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(500);
+    }
+
     // 15f. 双语翻译（和沉浸式翻译一样）：每段原文下面显示中文；中文的、代码不翻；再点一次恢复原样
     {
       await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/english')`);
@@ -676,16 +711,15 @@ app.whenReady().then(async () => {
       // 没配对的发不进来；配对：电脑上显示 4 位配对码，手机输入后以后直接收
       const pa = qtm.pairStore(pathx.join(osx.tmpdir(), 'qt-test-pairs-' + Date.now() + '.json'));
       const s0 = await qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机', pairs: pa });
-      const pq = qtm.pairRequest({ host: '127.0.0.1', port, pairs: pa, name: '测试手机' });
+      const pq = await qtm.pairRequest({ host: '127.0.0.1', port, pairs: pa, name: '测试手机' });
       await sleep(600);
-      const card = await js(`(function(){var m=document.querySelector('.qtpair-mask');if(!m)return null;var z=getComputedStyle(m).zIndex;return {text:m.textContent,z:+z,btns:[...m.querySelectorAll('button')].map(function(b){return b.textContent})};})()`);
+      const card = await js(`(function(){var m=document.querySelector('.qtpair-mask');if(!m)return null;return {text:m.textContent,z:+getComputedStyle(m).zIndex,code:(m.querySelector('.qtpair-code')||{}).textContent,btns:[...m.querySelectorAll('button')].map(function(b){return b.textContent})};})()`);
       await shot('p-qtpair.png');
-      await js(`document.querySelector('.qtpair-mask .qtpair-b.yes').click()`);
-      const pc = await pq;
+      const pc = await qtm.pairConfirm({ host: '127.0.0.1', port, pairs: pa, name: '测试手机', code: card && card.code });
       await sleep(500);
       const boxGone = await js(`!document.querySelector('.qtpair-mask')`);
       const pairRows = await js(`document.querySelectorAll('#qtPairs .qt-row').length`);
-      check(s0.needPair && card && /测试手机/.test(card.text) && card.z >= 400 && card.btns.join() === '拒绝,接受' && pc.ok && boxGone && pairRows === 1, `快传配对：没配对的发不进来；电脑上最上面弹出“拒绝 / 接受”，点接受就配好，列在“已配对的设备”里（${JSON.stringify(card && card.btns)}）`);
+      check(s0.needPair && pq.ok && card && /测试手机/.test(card.text) && /^\d{4}$/.test(card.code) && card.z >= 400 && card.btns.join() === '拒绝' && pc.ok && boxGone && pairRows === 1, `快传连接：没连的发不进来；手机点连接，电脑最上面弹出配对码（${card && card.code}）和“拒绝”，手机输入配对码就连好，列在“已配对的设备”里`);
       const sendP = qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机', pairs: pa });
       const sr = await sendP; // 配对过：不用点“接收”，直接收
       await sleep(1200);
@@ -753,7 +787,7 @@ app.whenReady().then(async () => {
     // 点“多选”：出现勾选框和“全选 / 反选 / 隐藏 / 删除 / 取消”，点一项是选中（不播放）
     await js(`document.getElementById('plMulti').click()`);
     await sleep(200);
-    const ms = await js(`({ bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, ck: getComputedStyle(document.querySelector('#plItems .pli .ck')).display, btns: [...document.querySelectorAll('#plSelBar button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent), imp: !!document.getElementById('plImport'), tabs: [...document.querySelectorAll('#plTabs > button:not(#plFold):not(#plSerUpd)')].map(b => b.firstChild.textContent.trim()) })`);
+    const ms = await js(`({ bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, ck: getComputedStyle(document.querySelector('#plItems .pli .ck')).display, btns: [...document.querySelectorAll('#plSelBar button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent), imp: !!document.getElementById('plImport'), tabs: [...document.querySelectorAll('#plTabs > button:not(#plFold)')].map(b => b.firstChild.textContent.trim()) })`);
     const msCur = await js(`document.querySelector('#plItems .pli.cur .m div')?.textContent`);
     await js(`document.querySelectorAll('#plItems .pli')[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(300);
@@ -765,9 +799,9 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('plSelNone').click()`);
     await sleep(200);
     const ms3 = await js(`({ bar: !document.getElementById('plSelBar').hidden, sel: document.querySelectorAll('#plItems .pli.sel').length })`);
-    check(JSON.stringify(ms.tabs.slice(0, 5)) === JSON.stringify(['影视', '音频', '隐藏', '多选', '导入']) && ms.bar && ms.n === '未选择' && ms.ck !== 'none' && JSON.stringify(ms.btns) === JSON.stringify(['全选', '反选', '快传', '隐藏', '删除', '取消'])
+    check(JSON.stringify(ms.tabs.slice(0, 4)) === JSON.stringify(['影视', '音频', '隐藏', '多选']) && ms.imp && ms.bar && ms.n === '未选择' && ms.ck !== 'none' && JSON.stringify(ms.btns) === JSON.stringify(['全选', '反选', '快传', '隐藏', '删除', '取消'])
       && ms2.sel === 1 && ms2.cur === msCur && ms2.n === '已选 1 个' && !ms3.bar && ms3.sel === 0,
-      `“影视 / 音频 / 隐藏”后面有“多选”“导入”；点“多选”出现勾选框和“${ms.btns.join(' / ')}”，点一项是选中（不播放），点“取消”退出多选`);
+      `“影视 / 音频 / 隐藏”后面有“多选”，“导入”在上面一排；点“多选”出现勾选框和“${ms.btns.join(' / ')}”，点一项是选中（不播放），点“取消”退出多选`);
     // 点左边的序号 / ▶，按下时手稍微动一下：也是播放，不会变成圈选
     await js(`(() => { const n = document.querySelectorAll('#plItems .pli')[1].querySelector('.n'), r = n.getBoundingClientRect();
       n.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 }));

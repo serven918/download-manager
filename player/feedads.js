@@ -7,14 +7,46 @@
   var CARD = 'article, [role="article"], div[data-pagelet^="FeedUnit"]';
   // 查过的帖子记在这里，不往网页上写记号（Instagram 的网页一被改动就重画，往下翻几个视频后会一闪一闪）
   var done = new WeakSet();
-  var IG = /(^|\.)instagram\.com$/i.test(location.hostname);
+  var IG = /(^|\.)instagram\.com$/i.test(location.hostname) || !!window.__dmIgFeedTest; // __dmIgFeedTest：自动测试用
   function hide(el) {
     done.add(el);
     // Instagram：只让广告看不见，不改它占的高度。它的列表是边滑边算高度的，广告一下子变没了，
     // 后面的帖子会跳来跳去、视频一闪一闪（往下翻到第一个广告，一般是第五、六个帖子时开始）
     // 还在屏幕下面没刷到的：整条去掉（还没看到，去掉不会跳）；已经在屏幕上或者上面的：只变成看不见，等刷过去以后再说
-    if (IG && el.getBoundingClientRect().top < innerHeight + 50) { el.style.setProperty('visibility', 'hidden', 'important'); return; }
+    if (IG && el.getBoundingClientRect().top < innerHeight + 50) { el.style.setProperty('visibility', 'hidden', 'important'); promo(el); promoted.push(el); return; }
     el.style.setProperty('display', 'none', 'important');
+  }
+  // Instagram 广告留下的空白：放作者自己软件的介绍（用户要求），背景颜色每次随机，点一下打开下载页
+  var PROMO_URL = 'https://github.com/serven918/download-manager/tree/main/release';
+  var promoted = [];
+  function promo(card) {
+    if (card.__dmPromo && card.contains(card.__dmPromo)) return;
+    if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
+    var hue = Math.floor(Math.random() * 360);
+    var d = document.createElement('div');
+    d.setAttribute('data-dm-promo', '1');
+    d.setAttribute('translate', 'no');
+    d.className = 'notranslate';
+    d.style.cssText = 'position:absolute;inset:0;z-index:5;visibility:visible;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;cursor:pointer;'
+      + 'background:linear-gradient(160deg,hsl(' + hue + ',75%,94%),hsl(' + ((hue + 40) % 360) + ',70%,86%));font-family:system-ui,-apple-system,sans-serif;color:#1f2937;';
+    var row = function (ic, name, sub) {
+      return '<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #eef0f4"><span style="font-size:24px;width:32px;text-align:center">' + ic + '</span>'
+        + '<span style="text-align:left"><b style="font-size:15px">' + name + '</b><br><span style="font-size:12.5px;color:#6b7280">' + sub + '</span></span></div>';
+    };
+    d.innerHTML = '<div style="width:100%;max-width:360px;background:#fff;border-radius:18px;padding:18px 18px 16px;box-shadow:0 8px 28px rgba(0,0,0,.12)">'
+      + '<div style="font-size:17px;font-weight:800;margin-bottom:8px">我的软件</div>'
+      + row('📱', '安卓 DM', '下载 + 浏览器 + 播放器')
+      + row('💻', '电脑 DM', '视频、文件高速下载')
+      + row('▶', 'DM-player', '全能播放器 + 浏览器')
+      + '<div style="margin-top:12px;text-align:center"><span style="display:inline-block;padding:9px 28px;border-radius:999px;color:#fff;font-weight:700;font-size:14px;background:hsl(' + hue + ',70%,45%)">去下载</span></div></div>';
+    d.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      var w = null;
+      try { w = window.open(PROMO_URL, '_blank'); } catch (x) { /* */ }
+      if (!w) location.href = PROMO_URL;
+    }, true);
+    card.appendChild(d);
+    card.__dmPromo = d;
   }
   function check(card) {
     if (done.has(card)) return;
@@ -34,6 +66,8 @@
     if ((card.textContent || '').length > 40 && card.getBoundingClientRect().height > 200) done.add(card);
   }
   function scan() {
+    // Instagram 重画时会把放进去的介绍去掉：再放回去
+    for (var p = promoted.length - 1; p >= 0; p--) { if (!promoted[p].isConnected) promoted.splice(p, 1); else promo(promoted[p]); }
     var cards = document.querySelectorAll(CARD);
     for (var i = 0; i < cards.length; i++) {
       // 只看最外层的帖子

@@ -176,23 +176,26 @@
       showProg('', 0, 0);
     }
   }
-  /** 和对方配对：对方屏幕上弹出“接受 / 拒绝”，这边等它点 */
+  /** 和对方连接：对方屏幕上弹出 4 位配对码，这边输入 */
   async function pair(d, peerName, onlyConnect) {
     const who = peerName || d.name;
-    const code = await window.dmp.qtPairCode();
-    const w = pairCard({ icon: '⇄', title: '等待对方同意', code, text: `${onlyConnect ? `和“${who}”连接（只要一次）。` : `第一次发给“${who}”，要先配对（只要一次）。`}\n看一下“${who}”上显示的配对码是不是也是这 4 个数字，一样就在那边点“接受”。`, buttons: [{ id: 'cancel', label: '取消' }] });
-    let canceled = false;
-    w.on((id) => { if (id === 'cancel') { canceled = true; w.close(); } });
-    const r = await window.dmp.qtPairReq({ host: d.host, port: d.port }, code);
-    w.close();
-    if (canceled) return false;
-    if (r.ok) { toast(`已和“${r.name || who}”配对，以后直接发`); renderPairs(); return true; }
-    if (r.rejected) toast(`“${who}”拒绝了配对，3 分钟后才能再试`, 4000);
-    else if (r.blocked) toast(`“${who}”刚拒绝过，${Math.ceil((r.wait || 0) / 60)} 分钟后再试`, 4000);
-    else if (r.timeout) toast(`“${who}”没有回应，请在对方设备上看一下`, 4000);
-    else if (r.busy) toast(`“${who}”上正在问，请在对方设备上点“接受”`, 4000);
-    else toast('配对失败：' + (r.error || ''), 4000);
-    return false;
+    const q = await window.dmp.qtPairReq({ host: d.host, port: d.port });
+    if (!q.ok) {
+      if (q.blocked) toast(`“${who}”刚拒绝过，${Math.max(1, Math.ceil((q.wait || 0) / 60))} 分钟后再试`, 4000);
+      else toast('连接失败：' + (q.error || ''), 4000);
+      return false;
+    }
+    let msg = `${onlyConnect ? `和“${who}”连接（只要一次）。` : `第一次发给“${who}”，要先连接（只要一次）。`}“${who}”的屏幕上弹出了 4 位配对码，请输入：`;
+    for (;;) {
+      const c = await choose('输入配对码', msg, [{ id: 'ok', label: '连接', primary: true }], [{ key: 'code', placeholder: '4 位数字' }]);
+      if (!c) return false;
+      const r = await window.dmp.qtPairConfirm({ host: d.host, port: d.port }, c.values.code);
+      if (r.ok) { toast(`已和“${r.name || who}”连好，以后直接发`); renderPairs(); return true; }
+      if (r.wrong) { msg = `配对码不对，请再看一下“${who}”屏幕上的 4 位数字：`; continue; }
+      if (r.rejected) toast(`“${who}”拒绝了连接，3 分钟后才能再试`, 4000);
+      else toast(r.error ? '连接失败：' + r.error : '配对码错太多次或者超时了，请重新点“连接”', 4000);
+      return false;
+    }
   }
   /** 配对用的卡片（在最上面）：图标、标题、说明、按钮 */
   function pairCard({ icon, title, text, buttons, code }) {
@@ -204,15 +207,16 @@
     m.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => cb(b.dataset.id); });
     return { on: (f) => { cb = f; }, close: () => m.remove(), el: m };
   }
-  // 别人要和这台电脑配对：弹在最上面，“接受”就配好，“拒绝”的话 3 分钟内它不能再来
-  const asks = new Map();
-  window.dmp.onQtPairAsk((o) => {
-    const c = pairCard({ icon: '📱', title: '快传配对', code: o.code, text: `“${o.from}”想和这台电脑配对。\n${o.code ? '对方屏幕上的配对码也是这 4 个数字的话，点“接受”。' : ''}接受以后，它发来的文件直接收。\n不认识的设备请点“拒绝”（3 分钟内它不能再来）。`,
-      buttons: [{ id: 'no', label: '拒绝', cls: 'no' }, { id: 'yes', label: '接受', cls: 'yes' }] });
-    asks.set(o.id, c);
-    c.on((id) => { window.dmp.qtPairAnswer(o.id, id === 'yes'); asks.delete(o.id); c.close(); if (id === 'no') toast(`已拒绝“${o.from}”`); });
+  // 别人点了“连接”：在最上面弹出配对码，让对方输入；不认识的点“拒绝”（3 分钟内它不能再来）
+  let codeCard = null;
+  window.dmp.onQtPairCode((c) => {
+    if (codeCard) { codeCard.close(); codeCard = null; }
+    if (!c) return;
+    codeCard = pairCard({ icon: '📱', title: '快传连接', code: c.code, text: `“${c.from}”想和这台电脑连接。\n在“${c.from}”上输入上面的配对码，连好后它发来的文件直接收。\n不认识的设备请点“拒绝”（3 分钟内它不能再来）。`,
+      buttons: [{ id: 'no', label: '拒绝', cls: 'no' }] });
+    const me = codeCard;
+    me.on(() => { window.dmp.qtPairReject(); me.close(); if (codeCard === me) codeCard = null; toast(`已拒绝“${c.from}”`); });
   });
-  window.dmp.onQtPairAskClose(() => { for (const c of asks.values()) c.close(); asks.clear(); });
   window.dmp.onQtPaired((d) => { toast(`已和“${d.from}”配对，以后它发的文件直接收`, 4000); renderPairs(); });
   window.dmp.onQtSendProgress((p) => { if (box && $('[data-a=pause]', box) && $('[data-a=pause]', box).textContent === '继续') return; showProg(`正在发送 ${p.i + 1} / ${p.count}：${p.name}`, p.totalSent, p.total); });
   window.dmp.onQtRecvProgress((p) => showProg(`正在接收（来自 ${p.from}）：${p.name}`, p.got, p.size));

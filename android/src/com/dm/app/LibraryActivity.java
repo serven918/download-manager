@@ -145,10 +145,10 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
         }
         // “展开”前面：刷新，马上查所有连续剧有没有新出的集（平时每天自动查 4 次）
-        TextView serBtn = Ui.text(this, Tr.t("🔄 刷新"), 14, Ui.ACCENT, true);
+        TextView serBtn = Ui.text(this, "🔄", 14, Ui.ACCENT, true);
         serBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         serBtn.setBackground(Ui.ripple(this));
-        serBtn.setOnClickListener(v -> SeriesUpdate.checkNow(this, this::render));
+        serBtn.setOnClickListener(v -> { SeriesUpdate.adopt(this, groupNames); SeriesUpdate.checkNow(this, this::render); });
         tabBar.addView(serBtn, Ui.margins(Ui.lp(-2, -2), this, 4, 0, 0, 0));
         // “隐藏”后面：收起 / 展开列表里所有的组
         foldBtn = Ui.text(this, "收起", 14, Ui.ACCENT, true);
@@ -209,7 +209,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         reload();
         HideLock.firstRun(this, null); // 第一次打开播放器：提醒设置隐藏密码和管理密码（只提醒一次）
         // 连续剧更新：每天查 4 次网页上有没有新出的集，有就在“展开”前面提示
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { if (!isFinishing()) SeriesUpdate.checkDue(this, this::render); }, 3000);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { if (!isFinishing()) { SeriesUpdate.adopt(this, groupNames); SeriesUpdate.checkDue(this, this::render); } }, 3000);
     }
 
     @Override
@@ -387,6 +387,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     private static boolean isAudio(String name) {
         return Util.extOf(name).matches("mp3|m4a|aac|flac|wav|ogg|oga|opus|amr|m4b");
     }
+
+    /** 列表里所有组的名字（查连续剧更新时，从下载记录里找以前下的剧的网页） */
+    private final java.util.Set<String> groupNames = new java.util.HashSet<>();
 
     private void render() {
         shown.clear();
@@ -590,6 +593,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             if (g.key.isEmpty()) { Row r = new Row(); r.item = shown.get(g.items.get(0)); rows.add(r); ordered.add(r.item); continue; }
             Row h = new Row();
             h.group = g.key;
+            groupNames.add(g.key);
             h.members = new ArrayList<>();
             for (int i : g.items) h.members.add(shown.get(i)); // 已经按集数排好
             ordered.addAll(h.members);
@@ -1174,11 +1178,10 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 } else sb = null;
                 if (sb != null) row.addView(sb, Ui.margins(Ui.lp(-2, -2), a, 6, 0, 0, 0));
             }
-            // 红底白字，一眼看得清（用户要求）
-            TextView fold = Ui.text(a, Tr.t(open ? "收起" : "展开"), 13, Color.WHITE, true);
-            fold.setPadding(Ui.dp(a, 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));
-            fold.setBackground(Ui.round(open ? 0xFF8A94A6 : 0xFFE5484D, Ui.dp(a, 14)));
-            row.addView(fold, Ui.margins(Ui.lp(-2, -2), a, 8, 0, 0, 0));
+            // 不写“展开”两个字（用户要求）：点这一行就展开 / 收起，右边小箭头表示
+            TextView arr = Ui.text(a, open ? "－" : "＋", 18, 0xFFE5484D, true);
+            arr.setGravity(Gravity.CENTER);
+            row.addView(arr, Ui.margins(Ui.lp(Ui.dp(a, 22), -2), a, 6, 0, 0, 0));
             if (!selecting) {
                 // 组的“⋮”：整组改名
                 ImageButton more = new ImageButton(a);

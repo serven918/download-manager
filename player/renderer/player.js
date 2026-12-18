@@ -421,7 +421,6 @@ const player = (() => {
   $('#wOpen').onclick = () => openDialog();
   $('#wFolder').onclick = () => openDialog('folder');
   $('#wUrl').onclick = () => askUrl();
-  $('#plAdd').onclick = () => openDialog(null, false);
   $('#plMore').onclick = plMenu;
   $('#plHide').onclick = () => { togglePlaylist(); toast('播放列表已隐藏，点右下角的列表按钮（或 Ctrl+L）再显示'); };
   $('#plSearch').oninput = renderList;
@@ -1076,7 +1075,7 @@ const player = (() => {
       h.dataset.items = g.items.join(',');
       h.dataset.key = g.key;
       // 左边：数量方块（一组几个一眼看出）；中间：名字、看过几个、看过的进度条；右边：“展开 / 收起”
-      h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><div class="m gline"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small class="gcnt">${g.items.length} 个视频</small></div>${serBadge(g)}<span class="gfold">${isOpen ? '收起' : '展开'}</span>`;
+      h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><div class="m gline"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small class="gcnt">${g.items.length} 个视频</small></div>${serBadge(g)}<span class="garr" title="${isOpen ? '收起' : '展开'}">${isOpen ? '－' : '＋'}</span>`; // 不写“展开”两个字（用户要求），点这一行就展开 / 收起，右边小箭头表示
       h.onclick = (e) => {
         const up = e.target.closest('[data-upd]');
         if (up) { e.stopPropagation(); if (window.__dmpSeriesUpdate) window.__dmpSeriesUpdate(up.dataset.upd); return; }
@@ -1123,8 +1122,6 @@ const player = (() => {
     $('#plFold').textContent = anyOpen ? '收起' : '展开';
     $('#plFold').title = anyOpen ? '收起列表里所有的组' : '展开列表里所有的组';
     $('#plFold').classList.toggle('dim', !hs.length);
-    // 刷新（查连续剧更新）：有全集下载过、还在更新的剧才显示
-    if ($('#plSerUpd')) $('#plSerUpd').hidden = !(window.__dmpSeries && window.__dmpSeries.any());
   }
   function row(i, num, child) {
       const it = list[i];

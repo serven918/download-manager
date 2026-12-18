@@ -51,6 +51,29 @@ public final class SeriesUpdate {
         } catch (Exception ignored) { }
     }
 
+    /**
+     * 以前（这个功能出来之前）全集下载的剧没有记下网页：从下载记录里找这一组的视频是从哪个网页下的（来源页面），记下来，
+     * 这样以前下的剧也能查有没有新出的集
+     */
+    public static void adopt(Context c, java.util.Collection<String> groups) {
+        JSONObject all = all(c);
+        List<com.dm.core.Task> tasks;
+        try { tasks = DmApp.get().manager().list(); } catch (Exception e) { return; }
+        for (String g : groups) {
+            if (g == null || g.length() < 2 || all.has(g)) continue;
+            for (com.dm.core.Task t : tasks) {
+                String ref = t.headers == null ? null : t.headers.get("Referer");
+                if (t.filename != null && t.filename.startsWith(g) && ref != null && ref.startsWith("http")) {
+                    try {
+                        JSONObject o = new JSONObject().put("url", ref).put("total", 0).put("state", "").put("at", 0);
+                        synchronized (SeriesUpdate.class) { JSONObject a2 = all(c); a2.put(g, o); sp(c).edit().putString("list", a2.toString()).apply(); }
+                    } catch (Exception ignored) { }
+                    break;
+                }
+            }
+        }
+    }
+
     /** 到时间了就在后台查一遍还在更新的剧；查完有变化调 onChange（在界面线程） */
     public static void checkDue(Activity a, Runnable onChange) { check(a, onChange, false); }
 

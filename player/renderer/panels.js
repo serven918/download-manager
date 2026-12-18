@@ -418,6 +418,7 @@ async function seriesCheck(force) {
   if (seriesBusy) return;
   seriesBusy = true;
   try {
+    await seriesAdopt();
     const all = seriesAll();
     const due = Object.keys(all).filter((k) => all[k].url && all[k].state !== 'ended' && (force || Date.now() - (all[k].at || 0) > SERIES_EVERY));
     for (const name of due) {
@@ -427,6 +428,18 @@ async function seriesCheck(force) {
     }
     if (due.length && window.player && player.render) player.render();
   } finally { seriesBusy = false; }
+}
+/** 以前（这个功能出来之前）全集下载的剧没记网页：从电脑 DM 的下载记录里找这一组的视频是从哪个网页下的 */
+async function seriesAdopt() {
+  const keys = groupSeries(store.get('playlist', []).map((x) => x.name || '')).filter((g) => g.key && g.items.length >= 2).map((g) => g.key);
+  const all = seriesAll();
+  const todo = keys.filter((k) => !all[k]);
+  if (!todo.length) return;
+  const src = await window.dmp.dmTaskSources().catch(() => []);
+  for (const k of todo) {
+    const t = src.find((x) => x.filename.startsWith(k));
+    if (t) seriesSave(k, { url: t.referer, total: 0, state: '', at: 0 });
+  }
 }
 /** 后台打开一个网页，看选集（不出声、不弹新标签页） */
 function seriesScanUrl(url) {
@@ -471,12 +484,15 @@ window.__dmpSeriesCheckNow = () => seriesCheck(true); // 测试用
 // 播放列表上的“🔄 查更新”：马上查一遍还在更新的剧
 if ($('#plSerUpd')) $('#plSerUpd').onclick = async () => {
   if (seriesBusy) return toast('正在查，等一下');
+  await seriesAdopt();
   const all = seriesAll();
   const names = Object.keys(all).filter((k) => all[k].url && all[k].state !== 'ended');
   if (!names.length) return toast('没有要查的连续剧（全集下载过、还在更新的剧才查）', 3600);
   const before = Object.fromEntries(names.map((k) => [k, all[k].total || 0]));
   toast(`正在查 ${names.length} 部连续剧有没有新出的集…`, 3000);
+  $('#plSerUpd').classList.add('busy');
   await seriesCheck(true);
+  $('#plSerUpd').classList.remove('busy');
   const after = seriesAll();
   const more = names.filter((k) => (after[k].total || 0) > before[k]).length;
   if (window.player && player.render) player.render();

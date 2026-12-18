@@ -85,15 +85,23 @@ public final class QuickTransfer {
         void add(String peerId, String name, String key);
         void remove(String peerId);
     }
-    /** 别人要配对：问用户“接受 / 拒绝”（在后台线程里调用，可以等用户点）：1 = 接受，0 = 拒绝，-1 = 没人点；配好了 */
+    /** 别人点了“连接”：显示 4 位配对码（code 是 null = 收起）；连好了 */
     public interface PairListener {
-        int askPair(String from, String code);
+        void pairCode(String code, String from);
         void paired(String from);
     }
     private Pairs pairs;
     private PairListener pairListener;
     private final Map<String, Long> blocked = Collections.synchronizedMap(new HashMap<>()); // 拒绝过的：对方编号 → 到什么时候之前不能再来
-    private final Set<String> asking = Collections.synchronizedSet(new HashSet<>());
+    private volatile String[] pending; // 正在连接：{对方编号, 名字, 配对码, 错了几次, 时间}
+    private static final long PAIR_TIMEOUT_MS = 3 * 60 * 1000;
+    /** 点了“拒绝”：这次的配对码作废，3 分钟内它不能再来 */
+    public void rejectPair() {
+        String[] pd = pending;
+        if (pd != null) { blocked.put(pd[0], System.currentTimeMillis() + BLOCK_MS); DmLog.w("快传：拒绝了 " + pd[1] + " 的连接"); }
+        pending = null;
+        if (pairListener != null) pairListener.pairCode(null, pd == null ? "" : pd[1]);
+    }
     public static final long BLOCK_MS = 3 * 60 * 1000; // 拒绝配对后 3 分钟内不能再来
     /** 只收配对过的设备发来的文件 */
     public void setPairs(Pairs p, PairListener l) { pairs = p; pairListener = l; }
@@ -218,8 +226,8 @@ public final class QuickTransfer {
                 reply(out, 200, new JSONObject().put("id", pairs != null ? pairs.id() : "").put("name", name).put("kind", kind).toString());
                 return;
             }
-            if ("/pair-req".equals(path) && pairs != null) {
-                // 别人要配对：问用户“接受 / 拒绝”。接受就配好（不用输配对码）；拒绝的话 3 分钟内它不能再来
+            if (("/pair-req".equals(path) || "/pair".equals(path)) && pairs != null) {
+                // 别人点了“连接”：这边弹出 4 位配对码（可以点“拒绝”），对方输入配对码就连好；拒绝的话 3 分钟内它不能再来
                 if (len < 0 || len > 4096) { reply(out, 400, "{\"error\":\"bad\"}"); return; }
                 JSONObject o;
                 try { o = new JSONObject(new String(readN(in, (int) len), StandardCharsets.UTF_8)); } catch (Exception e) { reply(out, 400, "{\"error\":\"bad\"}"); return; }
@@ -227,25 +235,32 @@ public final class QuickTransfer {
                 if (pid.length() > 64) pid = pid.substring(0, 64);
                 if (from.length() > 60) from = from.substring(0, 60);
                 if (from.isEmpty()) from = "对方";
-                String pcode = o.optString("code", "").matches("\\d{4}") ? o.optString("code") : "";
                 if (pid.isEmpty()) { reply(out, 400, "{\"error\":\"bad\"}"); return; }
                 Long until = blocked.get(pid);
-                if (until != null && until > System.currentTimeMillis()) { reply(out, 403, "{\"error\":\"blocked\",\"wait\":" + ((until - System.currentTimeMillis()) / 1000 + 1) + "}"); return; }
-                if (!asking.add(pid)) { reply(out, 409, "{\"error\":\"busy\"}"); return; }
-                int ans;
-                DmLog.w("快传：" + from + " 要配对");
-                try { ans = pairListener == null ? -1 : pairListener.askPair(from, pcode); } catch (Exception e) { ans = -1; } finally { asking.remove(pid); }
-                if (ans < 0) { reply(out, 403, "{\"error\":\"timeout\"}"); return; }
-                if (ans == 0) {
-                    blocked.put(pid, System.currentTimeMillis() + BLOCK_MS);
-                    DmLog.w("快传：拒绝了 " + from + " 的配对");
-                    reply(out, 403, "{\"error\":\"rejected\",\"wait\":" + (BLOCK_MS / 1000) + "}");
+                boolean isReq = "/pair-req".equals(path);
+                if (until != null && until > System.currentTimeMillis()) { reply(out, 403, "{\"error\":\"" + (isReq ? "blocked" : "rejected") + "\",\"wait\":" + ((until - System.currentTimeMillis()) / 1000 + 1) + "}"); return; }
+                if (isReq) {
+                    String code = newPairCode();
+                    pending = new String[]{pid, from, code, "0", String.valueOf(System.currentTimeMillis())};
+                    DmLog.w("快传：" + from + " 要连接");
+                    if (pairListener != null) pairListener.pairCode(code, from);
+                    reply(out, 200, "{\"ok\":true}");
                     return;
                 }
+                String[] pd = pending;
+                if (pd == null || !pd[0].equals(pid) || System.currentTimeMillis() - Long.parseLong(pd[4]) > PAIR_TIMEOUT_MS) { reply(out, 403, "{\"error\":\"expired\"}"); return; }
+                if (!pd[2].equals(o.optString("code", "").trim())) {
+                    int w = Integer.parseInt(pd[3]) + 1;
+                    if (w >= 5) { pending = null; if (pairListener != null) pairListener.pairCode(null, pd[1]); reply(out, 403, "{\"error\":\"expired\"}"); return; }
+                    pd[3] = String.valueOf(w);
+                    reply(out, 403, "{\"error\":\"code\"}");
+                    return;
+                }
+                pending = null;
                 String key = randomHex(24);
-                pairs.add(pid, from, key);
-                if (pairListener != null) pairListener.paired(from);
-                DmLog.w("快传：和 " + from + " 配对好了");
+                pairs.add(pid, pd[1], key);
+                if (pairListener != null) { pairListener.pairCode(null, pd[1]); pairListener.paired(pd[1]); }
+                DmLog.w("快传：和 " + pd[1] + " 连好了");
                 reply(out, 200, new JSONObject().put("ok", true).put("key", key).put("id", pairs.id()).put("name", name).toString());
                 return;
             }
@@ -423,44 +438,43 @@ public final class QuickTransfer {
 
     /** 配对的结果 */
     public static final class PairResult {
-        public boolean ok, rejected, blocked, busy, timeout; public int wait; public String name = "";
+        public boolean ok, rejected, blocked, busy, timeout, wrong; public int wait; public String name = "";
     }
     /** 请对方配对：对方点“接受”就配好；“拒绝”的话 3 分钟内不能再来（等对方点，最多 2 分钟多） */
     /** 4 位配对码（两边屏幕上都显示，用来确认是同一台设备，不用输入） */
     public static String newPairCode() { return String.format(Locale.ROOT, "%04d", new SecureRandom().nextInt(10000)); }
 
-    public static PairResult pairRequest(String host, int port, Pairs pairs, String name) throws IOException { return pairRequest(host, port, pairs, name, ""); }
-
-    public static PairResult pairRequest(String host, int port, Pairs pairs, String name, String code) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/pair-req").openConnection();
-        c.setRequestMethod("POST");
-        c.setDoOutput(true);
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(ASK_TIMEOUT_MS + 15000);
-        c.setRequestProperty("Content-Type", "application/json");
-        byte[] bb;
-        try { bb = new JSONObject().put("id", pairs.id()).put("name", name).put("code", code == null ? "" : code).toString().getBytes(StandardCharsets.UTF_8); } catch (org.json.JSONException e) { throw new IOException(e.getMessage()); }
-        c.setFixedLengthStreamingMode(bb.length);
-        try (OutputStream o = c.getOutputStream()) { o.write(bb); }
-        int st = c.getResponseCode();
-        InputStream rin = st >= 400 ? c.getErrorStream() : c.getInputStream();
-        JSONObject o = json(rin == null ? "" : new String(readAll(rin), StandardCharsets.UTF_8));
-        c.disconnect();
+    /** 请对方弹出配对码：ok；3 分钟内被拒绝过 blocked（wait 秒） */
+    public static PairResult pairRequest(String host, int port, Pairs pairs, String name) throws IOException {
+        Object[] r;
+        try { r = post(host, port, "/pair-req", new JSONObject().put("id", pairs.id()).put("name", name).toString()); } catch (org.json.JSONException e) { throw new IOException(e.getMessage()); }
+        int st = (Integer) r[0];
         if (st == 404) throw new IOException("对方的 DM 版本太旧，请先更新");
-        PairResult r = new PairResult();
-        if (st == 200 && o.optBoolean("ok") && !o.optString("key").isEmpty() && !o.optString("id").isEmpty()) {
+        JSONObject o = json((String) r[1]);
+        PairResult pr = new PairResult();
+        pr.ok = st == 200 && o.optBoolean("ok");
+        pr.blocked = "blocked".equals(o.optString("error"));
+        pr.wait = o.optInt("wait");
+        return pr;
+    }
+    /** 输入对方屏幕上的配对码：ok = 连好了；wrong = 码不对；rejected = 对方点了拒绝；其他 = 作废了（超时、错太多次） */
+    public static PairResult pairConfirm(String host, int port, Pairs pairs, String name, String code) throws IOException {
+        Object[] r;
+        try { r = post(host, port, "/pair", new JSONObject().put("id", pairs.id()).put("name", name).put("code", code == null ? "" : code.trim()).toString()); } catch (org.json.JSONException e) { throw new IOException(e.getMessage()); }
+        JSONObject o = json((String) r[1]);
+        PairResult pr = new PairResult();
+        if ((Integer) r[0] == 200 && o.optBoolean("ok") && !o.optString("key").isEmpty() && !o.optString("id").isEmpty()) {
             pairs.add(o.optString("id"), o.optString("name", ""), o.optString("key"));
-            r.ok = true;
-            r.name = o.optString("name", "");
-            return r;
+            pr.ok = true;
+            pr.name = o.optString("name", "");
+            return pr;
         }
         String e = o.optString("error");
-        r.rejected = "rejected".equals(e);
-        r.timeout = "timeout".equals(e);
-        r.blocked = "blocked".equals(e);
-        r.busy = "busy".equals(e);
-        r.wait = o.optInt("wait");
-        return r;
+        pr.wrong = "code".equals(e);
+        pr.rejected = "rejected".equals(e);
+        pr.timeout = !pr.wrong && !pr.rejected;
+        pr.wait = o.optInt("wait");
+        return pr;
     }
 
     public static Result send(String host, int port, String from, List<Source> files, SendProgress cb) throws IOException { return send(host, port, from, null, files, cb); }

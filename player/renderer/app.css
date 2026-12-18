@@ -688,3 +688,18 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 .plg .gst.end { color: #9ca3af; background: rgba(156, 163, 175, .14); }
 #plSerUpd { padding-left: 6px; padding-right: 6px; }
 #plSerUpd[hidden] { display: none; }
+/* 播放列表下面那一排：一行放得下（“导入”挪到上面一排，和手机一样在顶上） */
+#plTabs { flex-wrap: nowrap; gap: 3px; margin: 0 8px 8px; }
+#plTabs button { padding: 3px 7px; font-size: 12px; }
+#plTabs button b { margin-left: 3px; font-size: 11px; }
+#plTabs #plFold { margin-left: auto; }
+#plTabs #plFold.dim { opacity: .45; }
+/* 搜索框后面的 🔄（查连续剧更新） */
+.pl-sr { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; }
+.pl-sr #plSearch { flex: 1; min-width: 0; margin: 0; }
+#plSerUpd { flex: none; width: 30px; height: 30px; border: 0; border-radius: 15px; background: var(--panel2); color: var(--ptext); cursor: pointer; font-size: 14px; padding: 0; }
+#plSerUpd:hover { filter: brightness(1.3); }
+#plSerUpd.busy { animation: plSpin 1s linear infinite; }
+@keyframes plSpin { to { transform: rotate(360deg); } }
+.plg .garr { flex: none; width: 18px; text-align: center; color: #e5484d; font-size: 14px; }
+.plg .garr { font-weight: 800; font-size: 16px; }

@@ -127,16 +127,41 @@ function dmEpisodes() {
     eps.forEach(function (e) { total = Math.max(total, e.n); });
     rs.forEach(function (r) { total = Math.max(total, r.b); });
     // 网页上有集数按钮或分页：就按它们算（网页别处推荐的别的剧写着“共 48 集”，不能算进来）
+    // 选集里只摆着一个“01”（其余的要去 App 里看）：网页上只有 1 集，写着“更新至 17 集”也不算
+    if (!total && loneTile() && !moreBtn()) total = 1;
     if (!total) total = textTotal();
     else {
       // 选集旁边写着“60集全”、按钮却只列出 20 集：后面的要点“更多选集”才出来，总集数按写着的算
+      // 但只有网页上有“更多选集”按钮、或者按钮列出了 2 集以上时才这样算：
+      // 只列出 1、2 集的网页（其余的要去 App 里看），写着“更新至 17 集”也只算网页上有的
       var lt = labelTotal();
-      if (lt > total) total = lt;
+      if (lt > total && (eps.length >= 2 || moreBtn())) total = lt;
     }
     return { total: total, eps: eps, ranges: rs.map(function (r) { return [r.a, r.b]; }), title: document.title || '', state: state() };
   }
   function totalOf(m) { return +(m[1] || m[2]); }
   /** 写在“选集”旁边的总集数：“选集 · 全集 17 集”“选集 60集全” */
+  /** 选集下面只有一个“1 / 01”的按钮 */
+  function loneTile() {
+    var els = document.querySelectorAll('a,div,span,li,button');
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      if (e.children.length || !/^0*1$/.test(txt(e))) continue;
+      var r = e.getBoundingClientRect();
+      if (r.width < 16 || r.width > 220 || r.height < 16 || r.height > 120) continue;
+      for (var p = e.parentElement, k = 0; p && k < 4; p = p.parentElement, k++) {
+        var t = (p.textContent || '').replace(/\s+/g, '');
+        if (t.length < 400 && t.indexOf('选集') >= 0) return true;
+      }
+    }
+    return false;
+  }
+  /** 网页上有没有“更多选集 / 展开全部”这种按钮 */
+  function moreBtn() {
+    var els = document.querySelectorAll('a,button,div,span,li');
+    for (var i = 0; i < els.length; i++) { var t = txt(els[i]); if (t.length <= 12 && MORE.test(t)) return true; }
+    return false;
+  }
   function labelTotal() {
     var m, els = document.querySelectorAll('a,div,span,button,p,h1,h2,h3,li');
     for (var i = 0; i < els.length; i++) {
