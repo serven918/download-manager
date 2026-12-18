@@ -85,6 +85,17 @@ final class AvMerge {
 
     /** 画面文件里的画面 + 声音文件里的声音，按时间交替写进一个 mp4 */
     static void mux(File video, File audio, File out) throws Exception {
+        // Instagram 等的分片 MP4：自己合成普通 MP4（安卓自带的 MediaExtractor 读不出 Instagram 的声音文件，日志里“声音 0 段”）
+        if (com.dm.core.Mp4Mux.isFragmented(video) && com.dm.core.Mp4Mux.isFragmented(audio)) {
+            int[] n = com.dm.core.Mp4Mux.muxFlat(video, audio, out);
+            com.dm.core.DmLog.w("合成：写了画面 " + n[0] + " 帧、声音 " + n[1] + " 段");
+            return;
+        }
+        muxSystem(video, audio, out);
+    }
+
+    /** 普通 MP4：用安卓自带的 MediaMuxer */
+    static void muxSystem(File video, File audio, File out) throws Exception {
         MediaExtractor ev = new MediaExtractor(), ea = new MediaExtractor();
         MediaMuxer mx = null;
         try {
