@@ -15,12 +15,14 @@ app.setPath('pictures', path.join(tmp, 'pics'));
 process.env.DMP_TEST = '1';
 // 假的 GitHub：收“上传日志”
 const ghGot = [];
+const document_hasLogset = (rows) => rows.some((r) => /上传日志的设置/.test(r));
 const ghSrv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { ghGot.push({ m: req.method, u: req.url, auth: req.headers.authorization, body: b }); res.writeHead(201, { 'Content-Type': 'application/json' }); res.end('{"content":{"html_url":"x"}}'); }); });
 const ghPort = 47000 + Math.floor(Math.random() * 900);
 ghSrv.listen(ghPort, '127.0.0.1');
 ghSrv.unref();
 process.env.DM_LOGUP_API = 'http://127.0.0.1:' + ghPort;
-process.env.DM_NO_BUILTIN_LOG = '1'; // 测试里不用软件里带的开发者日志仓库
+// 测试里用假的作者日志仓库（密钥是假的，传到上面那个假 GitHub）
+{ const d = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'dmlk-')); require('fs').writeFileSync(require('path').join(d, 'logkey.dat'), require('../player/logupload').pack({ repo: 'serven918/dm-logs', branch: 'main', token: 'github_pat_testtesttesttesttest' })); process.env.DM_LOGUP_BUILTIN_DIR = d; }
 
 // 假的 Chrome：装了一个扩展（往网页里加标记，带弹出窗口）
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
@@ -139,6 +141,15 @@ const site = http.createServer((req, res) => {
     return res.end('<!doctype html><meta charset="utf-8"><title>nag</title><style>html,body{overflow:hidden;margin:0}</style><div id="top"><button>앱 열기</button></div><div id="player" style="position:fixed;inset:0"><video id="v" muted src="/media/a.mp4" style="width:320px;height:180px"></video></div><div id="mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"></div><div id="dlg" style="position:fixed;left:20px;right:20px;top:30%"><div><b>TikTok</b><h3>모든 앱 경험을 해보세요</h3><button>TikTok 열기</button></div></div>');
   }
   // 像 Instagram 的帖子：视频下面一排点赞、评论、分享、保存
+  // 像 Instagram 往下刷：网页过一会儿去读帖子数据（里面夹着一条广告），读完把帖子画出来
+  if (u.startsWith('/graphql/query')) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end('for (;;);' + JSON.stringify({ data: { xdt_api__v1__feed__timeline__connection: { edges: [{ node: { media: { id: 'm1', code: 'a' } } }, { node: { ad: { ad_id: '99', tracking_token: 'x' }, media: { id: 'ad1' } } }, { node: { media: { id: 'm2', code: 'b' } } }] } } }));
+  }
+  if (u.startsWith('/igfeed')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>igfeed</title><script>window.__dmIgAdTest=1;setTimeout(function(){fetch('/graphql/query').then(function(r){return r.text()}).then(function(t){var o=JSON.parse(t.replace('for (;;);',''));window.__ids=o.data.xdt_api__v1__feed__timeline__connection.edges.map(function(e){return e.node.media.id});var x=new XMLHttpRequest();x.open('POST','/graphql/query');x.onload=function(){window.__ids2=JSON.parse(x.responseText.replace('for (;;);','')).data.xdt_api__v1__feed__timeline__connection.edges.map(function(e){return e.node.media.id})};x.send()})},1500)</script><p>feed</p>`);
+  }
   if (u.startsWith('/igpost')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(`<!doctype html><meta charset="utf-8"><title>ig</title><script>window.__dmIgTest=1</script><article><video id="v" muted src="/media/${encodeURIComponent('第01集.mp4')}" style="width:480px;height:270px;display:block"></video>
@@ -154,6 +165,11 @@ const site = http.createServer((req, res) => {
     return res.end('<!doctype html><meta charset="utf-8"><title>English page</title><h1>Hello world</h1><p>The quick brown fox jumps over the lazy dog.</p><p>这一段本来就是中文，不用翻译。</p><ul><li>First item</li><li>Second item</li></ul><pre>code stays</pre>');
   }
   // 像芒果TV：选集只列出 1~20，写着“60集全”，点“更多选集”后才出来 21~60
+  // 连续剧网页：写着“更新至 5 集”，有 1～5 集的按钮
+  if (u.startsWith('/serupd')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>测试剧</title><div class="hd"><b>选集</b><span>更新至 5 集</span></div><div id="g">${[1, 2, 3, 4, 5].map((i) => `<div class="ep">${i}</div>`).join('')}</div>`);
+  }
   if (u.startsWith('/more60')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(`<!doctype html><meta charset="utf-8"><title>更多选集</title><div class="hd"><b>选集</b><span>60集全 ›</span></div><div id="g"></div><button id="more">更多选集</button>
@@ -508,6 +524,17 @@ app.whenReady().then(async () => {
       await sleep(500);
     }
 
+    // 15d0. Instagram 往下刷：新读来的帖子数据里的广告在网页拿到之前就去掉（不留空白、列表不跳）
+    {
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/igfeed')`);
+      await sleep(3500);
+      const ids = await js(`active.wv.executeJavaScript("JSON.stringify({a:window.__ids,b:window.__ids2,n:window.__dmIgAdsRemoved})")`);
+      const o = JSON.parse(ids || '{}');
+      check(JSON.stringify(o.a) === '["m1","m2"]' && JSON.stringify(o.b) === '["m1","m2"]' && o.n === 2, `Instagram 往下刷：新读来的广告在数据里就去掉，网页根本看不到（${ids}）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(500);
+    }
+
     // 15d2. Instagram 帖子：下载图标在下面那一排、保存图标的左边，视频上面不放；点一下只下载这一个
     {
       const before = toDM.length;
@@ -672,12 +699,13 @@ app.whenReady().then(async () => {
       await sleep(300);
     }
 
-    // 17c. 上传日志：没填密钥先弹设置；填好后传到仓库的 dm-logs 分支，内容是日志
+    // 17c. 上传日志：不用填任何东西，第一次先说明“交给作者”，点“上传”就传到作者的日志仓库
     {
       await js(`__dmpLogup.uploadLog()`);
       await sleep(600);
-      const setupShown = await js(`!!document.getElementById('logupBox') && !document.getElementById('logupBox').hidden`);
-      await js(`document.querySelector('#logupBox [data-k=repo]').value = 'serven918/dm-logs'; document.querySelector('#logupBox [data-k=token]').value = 'github_pat_test'; document.querySelector('#logupBox [data-a=ok]').click()`);
+      const agree = await js(`(document.querySelector('#logupBox') && !document.getElementById('logupBox').hidden) ? document.querySelector('#logupBox').textContent : ''`);
+      const noSetup = await js(`!document.querySelector('[data-a=logset]') && !document.querySelector('#logupBox [data-k=token]')`);
+      await js(`document.querySelector('#logupBox [data-a=yes]').click()`);
       for (let i = 0; i < 20 && !ghGot.length; i++) await sleep(300);
       const g = ghGot[0] || {};
       let body = {};
@@ -685,9 +713,23 @@ app.whenReady().then(async () => {
       const txt = body.content ? Buffer.from(body.content, 'base64').toString('utf8') : '';
       await sleep(500);
       const done = await js(`document.querySelector('#logupBox h3') ? document.querySelector('#logupBox h3').textContent : ''`);
-      check(done === '上传好了' && setupShown && g.m === 'PUT' && /^\/repos\/serven918\/dm-logs\/contents\/logs\/player\//.test(g.u) && g.auth === 'Bearer github_pat_test' && body.branch === 'main' && /== 日志 ==/.test(txt),
-        `上传日志：第一次先填仓库和密钥，填好后传到私有的 dm-logs 仓库，传完弹出“${done}”（${g.m} ${g.u}）`);
+      check(done === '上传好了' && /交给开发者/.test(agree) && noSetup && g.m === 'PUT' && /^\/repos\/serven918\/dm-logs\/contents\/logs\/player\//.test(g.u) && g.auth === 'Bearer github_pat_testtesttesttesttest' && body.branch === 'main' && /== 日志 ==/.test(txt),
+        `上传日志：没有设置、不用填密钥，第一次先说明交给作者，点“上传”传到作者的日志仓库，传完弹出“${done}”（${g.m} ${g.u}）`);
       await js(`document.querySelector('#logupBox [data-a=ok]') && document.querySelector('#logupBox [data-a=ok]').click()`);
+    }
+
+    // 17d. 连续剧更新：记得是从哪个网页下的，每天查 4 次；网页上比这里多的显示“有 N 集新的 🔄”，写“更新至”的是还在更新
+    {
+      await js(`activate(tabs.find(x => x.pinned))`);
+      await js(`store.set('series', { '测试剧': { url: 'http://127.0.0.1:${site.address().port}/serupd', total: 2, state: '', at: 0 } }); store.set('groupSeries', true)`);
+      await js(`player.addItems(${JSON.stringify(['测试剧-第1集.mp4', '测试剧-第2集.mp4'].map((f) => ({ url: 'file:///' + f, name: f, path: path.join(media, f), size: 1000 })))}, false)`);
+      await js(`__dmpSeriesCheckNow()`);
+      let badge = '';
+      for (let k = 0; k < 30 && !badge; k++) { await sleep(500); badge = await js(`(document.querySelector('#plItems .plg[data-key="测试剧"] .gnew') || {}).textContent || ''`); }
+      const info = await js(`JSON.stringify(store.get('series')['测试剧'])`);
+      await shot('p-serupd.png');
+      check(badge === '有 3 集新的 🔄' && /"state":"updating"/.test(info) && /"total":5/.test(info), `连续剧更新：网页上写“更新至 5 集”，这里有 2 集 → “展开”前面显示“${badge}”（${info}）`);
+      await js(`player.addItems([], false); const pl = store.get('playlist', []); store.set('series', {})`);
     }
 
     // 18. 播放列表：Ctrl 逐个多选、圈选、批量移除
@@ -711,7 +753,7 @@ app.whenReady().then(async () => {
     // 点“多选”：出现勾选框和“全选 / 反选 / 隐藏 / 删除 / 取消”，点一项是选中（不播放）
     await js(`document.getElementById('plMulti').click()`);
     await sleep(200);
-    const ms = await js(`({ bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, ck: getComputedStyle(document.querySelector('#plItems .pli .ck')).display, btns: [...document.querySelectorAll('#plSelBar button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent), imp: !!document.getElementById('plImport'), tabs: [...document.querySelectorAll('#plTabs > button:not(#plFold)')].map(b => b.firstChild.textContent.trim()) })`);
+    const ms = await js(`({ bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, ck: getComputedStyle(document.querySelector('#plItems .pli .ck')).display, btns: [...document.querySelectorAll('#plSelBar button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent), imp: !!document.getElementById('plImport'), tabs: [...document.querySelectorAll('#plTabs > button:not(#plFold):not(#plSerUpd)')].map(b => b.firstChild.textContent.trim()) })`);
     const msCur = await js(`document.querySelector('#plItems .pli.cur .m div')?.textContent`);
     await js(`document.querySelectorAll('#plItems .pli')[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(300);
@@ -1111,11 +1153,11 @@ app.whenReady().then(async () => {
     const tst = await js(`(() => { const t = document.getElementById('toast'), r = t.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { text: t.textContent, hidden: t.hidden, y: Math.round(r.top), onTop: t.contains(top) }; })()`);
     check(shareTop && !tst.hidden && tst.onTop && tst.y < 150 && /已复制/.test(tst.text), `关于：分享是最上面的大按钮；点了提示“${tst.text}”显示在最上面（离顶部 ${tst.y} 像素），没被挡住`);
     await shot('p-about-share.png');
-    await js(`document.querySelector('#updBox [data-a=log]').click()`);
-    await sleep(800);
-    const logF = path.join(require('electron').app.getPath('downloads'), 'DM-player日志.txt');
-    const logT = fs.existsSync(logF) ? fs.readFileSync(logF, 'utf8') : '';
-    check(/DM-player 启动：v/.test(logT) && /安装扩展 /.test(logT) && /== 扩展程序 ==/.test(logT), `关于 → 导出日志：保存到 ${logF}（含启动、安装扩展、扩展列表）`);
+    // 只有“上传日志”，没有“导出日志”和“上传日志的设置”（用户要求）；上传的内容含启动、安装扩展、扩展列表
+    const aboutRows = await js(`[...document.querySelectorAll('#updBox .about-row .grow')].map((d) => d.firstChild.textContent.trim())`);
+    let upTxt = '';
+    try { upTxt = Buffer.from(JSON.parse((ghGot[0] || {}).body || '{}').content || '', 'base64').toString('utf8'); } catch (_) { /* */ }
+    check(aboutRows.includes("上传日志") && !aboutRows.includes("导出日志") && !document_hasLogset(aboutRows) && /DM-player 启动：v/.test(upTxt) && /== 扩展程序 ==/.test(upTxt), `关于：只有“上传日志”（${aboutRows.join('、')}），上传的日志含启动和扩展列表`);
     await js(`document.querySelector('#updBox [data-a=update]').click()`);
     for (let i = 0; i < 40 && !(await js(`/9\\.9\\.9/.test(document.querySelector('#updBox h3')?.textContent || '')`)); i++) await sleep(250);
     const up = await js(`({ show: !!document.getElementById('updBox') && !document.getElementById('updBox').hidden, title: document.querySelector('#updBox h3')?.textContent, notes: document.querySelectorAll('#updBox li').length })`);

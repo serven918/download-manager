@@ -20,7 +20,7 @@ KEYSTORE = os.path.join(HERE, 'dm-release.jks')
 KS_PASS = 'dm-download-manager'
 
 def run(cmd, **kw):
-    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    r = subprocess.run(cmd, capture_output=True, text=True, errors='replace', **kw)  # 输出里有表情符号（例如 🔄）时不出错
     if r.returncode != 0:
         print(r.stdout[-3000:], r.stderr[-3000:])
         raise SystemExit(f'失败：{cmd[0]}')

@@ -12,8 +12,9 @@
     done.add(el);
     // Instagram：只让广告看不见，不改它占的高度。它的列表是边滑边算高度的，广告一下子变没了，
     // 后面的帖子会跳来跳去、视频一闪一闪（往下翻到第一个广告，一般是第五、六个帖子时开始）
-    if (IG) el.style.setProperty('visibility', 'hidden', 'important');
-    else el.style.setProperty('display', 'none', 'important');
+    // 还在屏幕下面没刷到的：整条去掉（还没看到，去掉不会跳）；已经在屏幕上或者上面的：只变成看不见，等刷过去以后再说
+    if (IG && el.getBoundingClientRect().top < innerHeight + 50) { el.style.setProperty('visibility', 'hidden', 'important'); return; }
+    el.style.setProperty('display', 'none', 'important');
   }
   function check(card) {
     if (done.has(card)) return;

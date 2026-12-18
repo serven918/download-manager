@@ -860,9 +860,6 @@ document.getElementById('btnShare').onclick = async () => {
   toast('已复制分享内容，粘贴到微信、QQ 发给朋友就行');
 };
 const SHARE_LINK = 'https://github.com/serven918/download-manager/tree/main/release';
-document.getElementById('btnExportLog').onclick = async () => {
-  try { const f = await api.exportLog(); toast('日志已保存到：' + f); } catch (e) { toast('导出日志失败：' + e.message); }
-};
 // ---- 上传日志（点了才传，传到用户自己的 GitHub 私有仓库的 dm-logs 分支；和 DM-player、安卓 DM 一样） ----
 // 用 DM 自己的对话框（<dialog>，在“关于”窗口上面也看得见）；上传时显示“正在上传…”，完了明确告诉结果
 const logupDlg = () => document.getElementById('logupDialog');
@@ -874,7 +871,7 @@ function logupShow(mode, text) {
   document.getElementById('logupCancel').hidden = mode === 'busy' || mode === 'ok';
   const ok = document.getElementById('logupOk');
   ok.hidden = mode === 'busy';
-  ok.textContent = setup ? '保存' : mode === 'agree' ? '上传' : mode === 'fail' ? '改设置' : '知道了';
+  ok.textContent = setup ? '保存' : mode === 'agree' ? '上传' : mode === 'fail' ? '知道了' : '知道了';
   const msg = document.getElementById('logupMsg');
   msg.textContent = text || '';
   msg.className = 'small-note' + (mode === 'fail' ? ' err' : '');
@@ -887,7 +884,7 @@ async function uploadLog(agreed) {
   if (agreed) await api.logupSet({ agreed: true });
   logupShow('busy', cfg.builtin ? '正在把日志交给开发者，稍等…' : '正在把日志传到你的 GitHub 仓库，稍等…');
   const r = await api.logupUpload();
-  if (r.needSetup) return logUploadSetup(true);
+  if (r.needSetup) return logupShow('fail', '这个版本里没有带日志仓库，请更新到最新版');
   if (r.ok) return logupShow('ok', r.builtin ? `日志已经交给开发者（${r.path.split('/').pop()}）。` : `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`);
   logupShow('fail', '上传失败：' + r.error);
 }
@@ -916,7 +913,6 @@ document.getElementById('logupForm').onsubmit = async (e) => {
   const mode = document.getElementById('logupOk').textContent;
   if (mode === '知道了') return logupDlg().close();
   if (mode === '上传') return uploadLog(true);
-  if (mode === '改设置') return logUploadSetup(true);
   const repo = document.getElementById('logupRepo').value.trim(), token = document.getElementById('logupToken').value.trim();
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { document.getElementById('logupMsg').textContent = '仓库要写成“用户名/仓库名”'; return; }
   const c = await api.logupSet({ repo, token });
@@ -924,7 +920,6 @@ document.getElementById('logupForm').onsubmit = async (e) => {
   if (logupThen) uploadLog(false); else { logupDlg().close(); toast('已保存'); }
 };
 document.getElementById('btnLogUp').onclick = () => uploadLog(false);
-document.getElementById('btnLogSet').onclick = () => logUploadSetup(null);
 window.__dmLogup = { uploadLog, logUploadSetup };
 document.getElementById('btnCheckUpdate').onclick = async () => {
   const st = document.getElementById('updStatus');

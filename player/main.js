@@ -619,6 +619,7 @@ ipcMain.handle('install-update', async (_e, info) => {
 
 // 网页里的右键菜单、快捷键、新窗口
 const FEED_ADS_JS = fs.readFileSync(path.join(__dirname, 'feedads.js'), 'utf8'); // 和安卓 DM 同一份
+const IG_ADS_JS = fs.readFileSync(path.join(__dirname, 'igads.js'), 'utf8'); // Instagram 往下刷时新来的广告在数据里就去掉（和安卓 DM 同一份）
 const APP_NAG_JS = fs.readFileSync(path.join(__dirname, 'appnag.js'), 'utf8'); // TikTok、抖音网页里催你“打开 App”的弹窗（和安卓 DM 同一份）
 const epWorkers = new Set(); // 全集下载在后台打开的网页：不弹新标签页
 ipcMain.on('ep-worker', (_e, id, on) => { if (on) epWorkers.add(id); else epWorkers.delete(id); });
@@ -638,6 +639,7 @@ app.on('web-contents-created', (_e, wc) => {
       wc.insertCSS(adblock.CSS).catch(() => {});
       wc.executeJavaScript(adblock.CLEAN_JS, true).catch(() => {}); // 去掉浮动的“下载 APP”之类的推广
       wc.executeJavaScript(FEED_ADS_JS, true).catch(() => {}); // Instagram 等信息流里标着“광고 / Sponsored / 广告”的帖子
+      wc.executeJavaScript(IG_ADS_JS, true).catch(() => {}); // Instagram 往下刷时新来的广告：数据里就去掉，不留空白
     }
   });
   // 网页里按的快捷键（Ctrl+T、Ctrl+W、F5、F12…）交给浏览器外壳处理
@@ -822,16 +824,6 @@ async function ensureQt() {
       }),
       onPairCancel: () => { for (const r of qtPairAsks.values()) r(false); qtPairAsks.clear(); qtSend('qt-pair-ask-close', {}); },
       onPaired: (d) => qtSend('qt-paired', d),
-      // 手机发来上传日志的密钥：这台电脑还没有密钥，或者“上传日志的设置”正开着，才收下（只收密钥，仓库不改）
-      onKey: (k) => {
-        if (!logup.looksLikeToken(k.token)) return false;
-        const st = logStoreOf();
-        if (st.get().own && !logupWaiting) { log.w('上传日志：', k.from, '发来密钥，这台电脑已经有了，没有收'); return false; }
-        st.set({ token: k.token, from: k.from });
-        log.w('上传日志：收到', k.from, '发来的密钥');
-        qtSend('logup-key', { from: k.from });
-        return true;
-      },
       onProgress: (p) => qtSend('qt-recv-progress', p),
       onFile: (f) => qtSend('qt-file', f),
       onDone: (d) => qtSend('qt-recv-done', d),
@@ -869,6 +861,9 @@ ipcMain.handle('qt-send', async (e, target, files) => {
 ipcMain.handle('qt-pair-code', () => qt.pairCode());
 ipcMain.handle('qt-pair-req', async (_e, target, code) => {
   try { const r = await qt.pairRequest({ host: target.host, port: target.port, pairs: qtPairs(), name: qtName(), code }); if (r.ok) log.w('快传：和', r.name, '配对好了'); return r; } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('qt-is-paired', async (_e, target) => {
+  try { const h = await qt.hello(target); return { ok: true, paired: !!(h.id && qtPairs().get(h.id)), name: h.name }; } catch (err) { return { ok: false, error: err.message }; }
 });
 ipcMain.handle('qt-pairs', () => qtPairs().list());
 ipcMain.handle('qt-unpair', (_e, id) => { qtPairs().remove(id); return qtPairs().list(); });

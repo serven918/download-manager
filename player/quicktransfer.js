@@ -375,7 +375,13 @@ async function sendKey({ host, port, from, token }) {
   return r.status === 200 && !!r.body.ok;
 }
 
+/** 问对方是谁：{id, name} */
+async function hello({ host, port }) {
+  const h = await post(host, port, '/hello', '');
+  return { id: String((h.body && h.body.id) || ''), name: String((h.body && h.body.name) || '') };
+}
+
 /** 生成 4 位配对码 */
 const pairCode = () => String(crypto.randomInt(0, 10000)).padStart(4, '0');
 
-module.exports = { pairCode, start, find, send, sendKey, pairRequest, pairStore, lanIPs, safeName, UDP_PORT };
+module.exports = { hello, pairCode, start, find, send, sendKey, pairRequest, pairStore, lanIPs, safeName, UDP_PORT };

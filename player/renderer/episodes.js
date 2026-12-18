@@ -112,6 +112,13 @@ function dmEpisodes() {
     }
     return out;
   }
+  /** 连续剧还在不在更新：网页上写“更新至 / 更新中 / 连载”的是还会更新（updating），写“全 N 集 / N 集全 / 已完结”的是不会再更新了（ended），都没写就是空 */
+  function state() {
+    var t = ((document.body && document.body.innerText) || '').slice(0, 60000);
+    if (/更新至|更新到|更新中|连载中|連載中|每日更新|每周更新/.test(t)) return 'updating';
+    if (/全\s*\d{1,4}\s*集|\d{1,4}\s*集\s*全|已完结|已完結|完结|完結|全集完/.test(t)) return 'ended';
+    return '';
+  }
   function scan() {
     var gs = groups(), rs = ranges();
     var g = gs[0];
@@ -126,7 +133,7 @@ function dmEpisodes() {
       var lt = labelTotal();
       if (lt > total) total = lt;
     }
-    return { total: total, eps: eps, ranges: rs.map(function (r) { return [r.a, r.b]; }), title: document.title || '' };
+    return { total: total, eps: eps, ranges: rs.map(function (r) { return [r.a, r.b]; }), title: document.title || '', state: state() };
   }
   function totalOf(m) { return +(m[1] || m[2]); }
   /** 写在“选集”旁边的总集数：“选集 · 全集 17 集”“选集 60集全” */

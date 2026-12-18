@@ -415,6 +415,12 @@ public final class QuickTransfer {
     }
     private static JSONObject json(String s) { try { return new JSONObject(s); } catch (Exception e) { return new JSONObject(); } }
 
+    /** 问对方是谁：{编号, 名字}；连不上抛错 */
+    public static String[] hello(String host, int port) throws IOException {
+        JSONObject hi = json((String) post(host, port, "/hello", "")[1]);
+        return new String[]{hi.optString("id"), hi.optString("name")};
+    }
+
     /** 配对的结果 */
     public static final class PairResult {
         public boolean ok, rejected, blocked, busy, timeout; public int wait; public String name = "";

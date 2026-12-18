@@ -764,7 +764,7 @@ function renderSettings(el) {
     ${row('清除浏览数据', 'Cookie、缓存、历史记录', '<button class="btn" data-act="clear">清除…</button>')}
     ${row('不屏蔽广告的网站', (settings.adAllow || []).join('、') || '没有', '<button class="btn" data-act="allow">管理…</button>')}
   </div>
-  <p class="muted" style="text-align:center;margin:18px 0 0;font-size:12px">版本、检查更新和导出日志在窗口右上角的“关于”里（最小化按钮左边）</p></div>`;
+  <p class="muted" style="text-align:center;margin:18px 0 0;font-size:12px">版本、检查更新和上传日志在窗口右上角的“关于”里（最小化按钮左边）</p></div>`;
   // 语言：存在主进程里，换了以后整个窗口重新打开页面
   { const r = window.dmp.i18n ? window.dmp.i18n() : null; const s = $('#setLang', el); s.value = (r && r.setting) || 'auto'; s.onchange = () => window.dmp.setLang(s.value); }
   $$('[data-k]', el).forEach((i) => {

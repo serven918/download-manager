@@ -118,9 +118,7 @@ public final class AboutActivity extends Activity {
         row(card, "客服中心", null, null, 0, help("legal.html", "客服中心", "service"));
 
         card = section(box, "遇到问题");
-        row(card, "导出日志", "记录了下载、删除等操作和出错，只存在手机上；发给开发者方便查原因", null, 0, v -> exportLog());
-        row(card, "上传日志", "出了问题点这里：把日志传到你自己设置的 GitHub 私有仓库（点了才传）", null, 0, v -> uploadLog());
-        row(card, "上传日志的设置", "GitHub 仓库和密钥", null, 0, v -> logUploadSetup(null));
+        row(card, "上传日志", "出了问题点这里：把日志交给作者查原因（点了才传，没有密码）", null, 0, v -> uploadLog());
         row(card, "卸载 DM", "任务记录和设置会一起删除，可选择是否删除已下载的文件", null, 0xFFC0392B, v -> Actions.uninstall(this));
 
         TextView foot = Ui.text(this, "Download Manager · 开发者 serven918", 12, Ui.MUTED, false);
@@ -203,9 +201,10 @@ public final class AboutActivity extends Activity {
     private void uploadLog(boolean agreed) {
         final String ownRepo = logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO);
         // 自己填了密钥、仓库不是以前那个公开的代码仓库：传到自己的仓库；否则交给开发者
-        final boolean own = !logPrefs().getString("token", "").isEmpty() && !com.dm.core.LogUpload.OLD_REPO.equals(ownRepo);
-        final com.dm.core.LogUpload.Builtin bi = own ? null : builtinLog();
-        if (!own && bi == null) { logUploadSetup(this::uploadLog); return; }
+        // 全部统一交给作者（用户要求）：有软件里带的日志仓库就用它
+        final com.dm.core.LogUpload.Builtin bi = builtinLog();
+        final boolean own = bi == null && !logPrefs().getString("token", "").isEmpty() && !com.dm.core.LogUpload.OLD_REPO.equals(ownRepo);
+        if (!own && bi == null) { Tr.toast(this, "这个版本里没有带日志仓库，请更新到最新版", android.widget.Toast.LENGTH_LONG).show(); return; }
         // 没填自己的密钥：日志交给开发者。第一次先说清楚传什么、给谁
         if (bi != null && !agreed && !logPrefs().getBoolean("agreed", false)) {
             new Tr.Builder(this).setTitle("上传日志")
@@ -238,7 +237,6 @@ public final class AboutActivity extends Activity {
             runOnUiThread(() -> {
                 pd.dismiss();
                 android.app.AlertDialog.Builder b = new Tr.Builder(this).setTitle(fOk ? "上传好了" : "没有上传").setMessage(m).setPositiveButton("知道了", null);
-                if (!fOk) b.setNeutralButton("改设置", (d, w) -> logUploadSetup(this::uploadLog));
                 b.show();
             });
         }, "DM-上传日志").start();

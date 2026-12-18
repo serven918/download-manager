@@ -141,7 +141,23 @@ public final class BrowserActivity extends Activity {
         String a = i.getStringExtra("action");
         if (a == null) return;
         i.removeExtra("action");
+        if ("seriesUpdate".equals(a)) { seriesUpdate(i.getStringExtra("seriesName"), 0); return; }
         h.postDelayed(() -> { if ("sites".equals(a)) manageSites(); else if ("bookmarks".equals(a)) manageBookmarks(); }, 300);
+    }
+
+    /** 播放器里点了“有 N 集新的 🔄”：等网页打开，找到选集就接着全集下载（已经下过的自动跳过） */
+    private void seriesUpdate(String name, int tries) {
+        h.postDelayed(() -> {
+            if (isFinishing() || cur == null || epJs() == null) return;
+            cur.web.evaluateJavascript(epJs() + ";dmEpScan()", res -> {
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject(new org.json.JSONTokener(res).nextValue().toString());
+                    if (o.optInt("total") >= 2) { SeriesUpdate.save(this, name, null, o.optInt("total"), o.optString("state")); downloadSeries(o, name); return; }
+                } catch (Exception ignored) { }
+                if (tries < 20) seriesUpdate(name, tries + 1);
+                else Tr.toast(this, "网页上没找到选集，请在网页里点“全集下载”", Toast.LENGTH_LONG).show();
+            });
+        }, 1500);
     }
 
     @Override
@@ -502,7 +518,7 @@ public final class BrowserActivity extends Activity {
                         v.evaluateJavascript("window.__dmHold=" + parseF(prefs.getString("holdSpeed", "2"), 2f) + ";", null);
                         v.evaluateJavascript(VIDEO_JS, null);
                     }
-                    if (adBlockOn(u)) { v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); } // 隐藏网页里的广告位、信息流里的广告帖子
+                    if (adBlockOn(u)) { v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); String ia = assetJs("igads.js"); if (ia != null) v.evaluateJavascript(ia, null); } // 隐藏网页里的广告位、信息流里的广告帖子
                     // 网页右边的“译”悬浮按钮（和沉浸式翻译一样，assets/trball.js 和电脑 DM-player 同一份）
                     if (prefs.getBoolean("trBall", true) && u != null && u.startsWith("http") && assetJs("trball.js") != null)
                         v.evaluateJavascript(assetJs("trball.js") + ";dmTrBall(function(){DM.trToggle()}," + t.trOn + ");", null);
@@ -1476,14 +1492,17 @@ public final class BrowserActivity extends Activity {
         return epJsCode.isEmpty() ? null : epJsCode;
     }
 
-    private void downloadSeries(org.json.JSONObject ser) {
+    private void downloadSeries(org.json.JSONObject ser) { downloadSeries(ser, null); }
+
+    /** preset：名字（播放器里点“有 N 集新的 🔄”过来的，用原来的剧名，已经下过的自动跳过） */
+    private void downloadSeries(org.json.JSONObject ser, String preset) {
         if (epJob != null && !epJob.over) { Tr.toast(this, "上一个全集下载还没完，请等它做完或先停止", Toast.LENGTH_LONG).show(); return; }
         final int total = ser.optInt("total");
         final java.util.Set<Integer> locked = new java.util.HashSet<>();
         org.json.JSONArray arr = ser.optJSONArray("eps");
         for (int i = 0; arr != null && i < arr.length(); i++) { org.json.JSONObject e = arr.optJSONObject(i); if (e != null && e.optBoolean("locked")) locked.add(e.optInt("n")); }
         String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
-        final String def = t.isEmpty() ? "视频" : t;
+        final String def = preset != null && !preset.isEmpty() ? preset : t.isEmpty() ? "视频" : t;
         android.widget.EditText et = new android.widget.EditText(this);
         et.setSingleLine();
         et.setText(def);
@@ -1531,6 +1550,8 @@ public final class BrowserActivity extends Activity {
                     if (base.isEmpty()) base = def;
                     final boolean none = ep.getSelectedItemPosition() == 1;
                     prefs.edit().putString("epMode", none ? "none" : "ep").apply();
+                    // 记下这部剧是从哪个网页下的：播放器里每天查 4 次有没有新出的集
+                    SeriesUpdate.save(this, base, tab.web.getUrl(), total, ser.optString("state"));
                     String[] sr = com.dm.core.NameSeq.series(base, total, existingNames(), none);
                     EpJob job = new EpJob();
                     job.url = tab.web.getUrl();

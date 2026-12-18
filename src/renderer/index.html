@@ -33,7 +33,7 @@
   <!-- 帮助、关于：在最小化按钮左边（和 DM-player 一样） -->
   <button class="tb-about tb-help" id="btnApps" title="我的软件：DM 电脑版、DM-player、DM 安卓版"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>我的软件</button>
   <button class="tb-about tb-help" id="btnHelp" title="使用说明（F1）"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14M12 17h.01"/></svg>帮助</button>
-  <button class="tb-about" id="btnAbout" title="关于 DM：版本、检查更新、导出日志、用户协议、隐私政策……"><svg><use href="#i-info"/></svg>关于</button>
+  <button class="tb-about" id="btnAbout" title="关于 DM：版本、检查更新、上传日志、用户协议、隐私政策……"><svg><use href="#i-info"/></svg>关于</button>
 </div>
 <header class="toolbar">
   <div class="brand" title="Download Manager"><img src="../assets/icon.png" alt=""><span>DM</span></div>
@@ -223,8 +223,7 @@
     <button type="button" class="share-big" id="btnShare"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span><b>分享 DM 给朋友</b><small>复制介绍和下载地址，粘贴到微信、QQ 发出去</small></span></button>
     <div class="about-rows">
       <div class="about-row"><div class="grow">检查更新<small class="upd-status" id="updStatus">打开软件时会自动检查，也可以立即检查</small></div><button type="button" class="btn primary" id="btnCheckUpdate">检查更新</button></div>
-      <div class="about-row"><div class="grow">导出日志<small>遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</small></div><button type="button" class="btn" id="btnExportLog">导出日志</button></div>
-      <div class="about-row"><div class="grow">上传日志<small>出了问题点这里：把日志传到你自己设置的 GitHub 私有仓库（点了才传）</small></div><button type="button" class="btn" id="btnLogSet">设置</button><button type="button" class="btn" id="btnLogUp">上传日志</button></div>
+      <div class="about-row"><div class="grow">上传日志<small>出了问题点这里：把日志交给作者查原因（点了才传，没有密码）</small></div><button type="button" class="btn" id="btnLogUp">上传日志</button></div>
     </div>
     <div class="about-links">
       <button type="button" data-about="changelog">版本更新内容</button>

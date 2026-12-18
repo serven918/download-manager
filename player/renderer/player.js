@@ -1038,6 +1038,16 @@ const player = (() => {
       document.addEventListener('mouseup', mu);
     });
   })();
+  /** 连续剧：网页上的集数比这里多就显示“有 N 集新的 🔄”（点了去下载新的）；还在更新的写“更新中”，全了写“已完结” */
+  function serBadge(g) {
+    const info = window.__dmpSeries && window.__dmpSeries.get(g.key);
+    if (!info) return '';
+    const more = (info.total || 0) - g.items.length;
+    if (more > 0) return `<span class="gnew" data-upd="${esc(g.key)}" title="网页上已经有 ${info.total} 集，点一下下载新出的">有 ${more} 集新的 🔄</span>`;
+    if (info.state === 'ended') return '<span class="gst end">已完结</span>';
+    if (info.state === 'updating') return '<span class="gst">更新中</span>';
+    return '';
+  }
   function renderList() {
     const inTab = list.filter(inKind).length; // 当前分类（影视 / 音频 / 隐藏）里有几个
     $('#plCount').textContent = inTab ? ` · ${inTab} 个` : '';
@@ -1066,8 +1076,10 @@ const player = (() => {
       h.dataset.items = g.items.join(',');
       h.dataset.key = g.key;
       // 左边：数量方块（一组几个一眼看出）；中间：名字、看过几个、看过的进度条；右边：“展开 / 收起”
-      h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><div class="m gline"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small class="gcnt">${g.items.length} 个视频</small></div><span class="gfold">${isOpen ? '收起' : '展开'}</span>`;
+      h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><div class="m gline"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small class="gcnt">${g.items.length} 个视频</small></div>${serBadge(g)}<span class="gfold">${isOpen ? '收起' : '展开'}</span>`;
       h.onclick = (e) => {
+        const up = e.target.closest('[data-upd]');
+        if (up) { e.stopPropagation(); if (window.__dmpSeriesUpdate) window.__dmpSeriesUpdate(up.dataset.upd); return; }
         if (e.target.closest('.ck')) { for (const i of g.items) { if (allSel) sel.delete(list[i].url); else sel.add(list[i].url); } paintSel(); renderList(); return; }
         if (hasCur) { if (isOpen) curClosed.add(g.key); else curClosed.delete(g.key); }
         else { if (isOpen) open.delete(g.key); else open.add(g.key); store.set('plOpen', [...open]); }
@@ -1111,6 +1123,8 @@ const player = (() => {
     $('#plFold').textContent = anyOpen ? '收起' : '展开';
     $('#plFold').title = anyOpen ? '收起列表里所有的组' : '展开列表里所有的组';
     $('#plFold').classList.toggle('dim', !hs.length);
+    // 刷新（查连续剧更新）：有全集下载过、还在更新的剧才显示
+    if ($('#plSerUpd')) $('#plSerUpd').hidden = !(window.__dmpSeries && window.__dmpSeries.any());
   }
   function row(i, num, child) {
       const it = list[i];
@@ -1523,6 +1537,6 @@ const player = (() => {
     addToMain(items);
     return (mainList || store.get('playlist', [])).length - n0;
   }
-  return { openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, askRename, askRenameGroup, refreshFps, progressOf: (url) => prog.pos(list.find((x) => x.url === url) || {}), get current() { return list[idx]; } };
+  return { render: () => renderList(), openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, askRename, askRenameGroup, refreshFps, progressOf: (url) => prog.pos(list.find((x) => x.url === url) || {}), get current() { return list[idx]; } };
 })();
 window.player = player;

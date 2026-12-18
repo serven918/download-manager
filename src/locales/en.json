@@ -711,5 +711,18 @@
  "正在把日志交给开发者，稍等…": "Sending the log to the developer, please wait…",
  "日志已经交给开发者：": "Log sent to the developer: ",
  "现在不用填：日志会交给开发者。想传到自己的仓库，再填自己的密钥。": "No need to fill this in: logs go to the developer. To use your own repository, enter your own key.",
- "上传": "Upload"
+ "上传": "Upload",
+ "连接": "Connect",
+ "连不上 ": "Can't reach ",
+ "已经和“": "Already connected to \"",
+ "”连好了，可以直接发文件": "\". You can send files directly",
+ "和“": "Connect with \"",
+ "”连接（只要一次）。": "\" (only once).",
+ " 集新的 🔄": " new 🔄",
+ "已完结": "Finished",
+ "更新中": "Updating",
+ "网页上没找到选集，请在网页里点“全集下载”": "No episode list found. Tap \"Download all\" on the page",
+ "这个版本里没有带日志仓库，请更新到最新版": "This version has no log upload. Please update",
+ "出了问题点这里：把日志交给作者查原因（点了才传，没有密码）": "If something goes wrong, tap here to send the log to the author (only when you tap; no passwords)",
+ "关于 DM：版本、检查更新、上传日志、用户协议、隐私政策……": "About DM: version, check for updates, upload log, user agreement, privacy policy…"
 }

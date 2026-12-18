@@ -681,3 +681,10 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 .qtpair-b.no { background: #e5484d; }
 .qtpair-code { font: 800 40px/1.1 ui-monospace, Consolas, monospace; letter-spacing: 12px; padding-left: 12px; margin: 4px 0 2px; color: #fff; text-shadow: 0 2px 12px rgba(109, 92, 255, .6); }
 .qtpair-cl { font-size: 11px; color: #9b9bc0; margin-bottom: 12px; }
+/* 连续剧更新：“有 N 集新的 🔄”（点了下载新的）、“更新中”、“已完结” */
+.plg .gnew { flex: none; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 12px; color: #fff; background: linear-gradient(135deg, #f59e0b, #ef4444); cursor: pointer; }
+.plg .gnew:hover { filter: brightness(1.1); }
+.plg .gst { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 10px; color: #fbbf24; background: rgba(251, 191, 36, .14); }
+.plg .gst.end { color: #9ca3af; background: rgba(156, 163, 175, .14); }
+#plSerUpd { padding-left: 6px; padding-right: 6px; }
+#plSerUpd[hidden] { display: none; }

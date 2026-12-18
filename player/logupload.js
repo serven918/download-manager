@@ -65,7 +65,7 @@ function upload({ repo, token, filePath, data, branch = BRANCH }) {
  * peers：同一台电脑上另一个软件（DM 和 DM-player）的数据文件夹，密钥两边共用：用最后保存的那个。
  */
 function store(dir, safe, peers = [], builtinDir = __dirname) {
-  const builtinOf = () => (process.env.DM_NO_BUILTIN_LOG ? null : builtin(builtinDir));
+  const builtinOf = () => (process.env.DM_NO_BUILTIN_LOG ? null : builtin(process.env.DM_LOGUP_BUILTIN_DIR || builtinDir)); // 测试用的可以换成别的文件夹
   const file = path.join(dir, 'logup.json');
   const readF = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return {}; } };
   const read = () => readF(file);
@@ -92,6 +92,9 @@ function store(dir, safe, peers = [], builtinDir = __dirname) {
     token() { const b = best(); if (b) return dec(b); const bi = builtinOf(); return bi ? bi.token : ''; },
     /** 这次传到哪里：自己填了密钥就传自己的仓库，没填就传开发者日志仓库 */
     target() {
+      // 全部统一交给作者（用户要求：不要“上传日志的设置”）：只用软件里带的日志仓库
+      const bi0 = builtinOf();
+      if (bi0) return { repo: bi0.repo, token: bi0.token, branch: bi0.branch, builtin: true };
       const b = best();
       const repo = b ? read().repo || b.repo || DEFAULT_REPO : '';
       // 自己填了密钥：传到自己的仓库（dm-logs 这种只放日志的仓库用 main 分支）；以前默认的公开代码仓库不再用

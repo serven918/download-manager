@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('dmp', {
   qtCtl: call('qt-ctl'),
   qtPairAnswer: call('qt-pair-answer'),
   qtPairCode: call('qt-pair-code'),
+  qtIsPaired: call('qt-is-paired'),
   onQtPairAsk: on('qt-pair-ask'),
   onQtPairAskClose: on('qt-pair-ask-close'),
   qtPairs: call('qt-pairs'),

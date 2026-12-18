@@ -230,6 +230,10 @@ public final class QuickActivity extends Activity {
         }
         for (QuickTransfer.Device d : ds) {
             LinearLayout r = row("phone".equals(d.kind) ? "📱" : "💻", d.name, d.host);
+            // “连接”：两边都弹出配对码，对方点“接受”就连好（以后发文件直接收）
+            TextView c = Ui.button(this, Tr.t("连接"), false);
+            c.setOnClickListener(v -> connect(new DeviceLite(d.host, d.port, d.name)));
+            r.addView(c, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
             TextView b = Ui.button(this, Tr.t("发文件"), true);
             b.setOnClickListener(v -> sendTo(new DeviceLite(d.host, d.port, d.name)));
             r.addView(b, Ui.lp(-2, -2));
@@ -372,7 +376,18 @@ public final class QuickActivity extends Activity {
         }, "DM-快传-发送").start();
     }
 
-    /** 请对方点“接受”配对：等的时候显示“等待对方同意”，配好了接着发 */
+    /** 点“连接”：已经连好的就提示一下，没连的请对方配对 */
+    private void connect(DeviceLite d) {
+        new Thread(() -> {
+            String[] hi;
+            try { hi = QuickTransfer.hello(d.host, d.port); } catch (Exception e) { h.post(() -> Tr.toast(this, Tr.t("连不上 ") + d.name, Toast.LENGTH_SHORT).show()); return; }
+            final String who = hi[1].isEmpty() ? d.name : hi[1];
+            boolean ok = !hi[0].isEmpty() && QuickHub.pairs(this).key(hi[0]) != null;
+            h.post(() -> { if (ok) Tr.toast(this, Tr.t("已经和“") + who + Tr.t("”连好了，可以直接发文件"), Toast.LENGTH_SHORT).show(); else pairThenSend(d, null, who); });
+        }, "DM-快传-连接").start();
+    }
+
+    /** 请对方点“接受”配对：等的时候显示“等待对方同意”，配好了接着发（files 是 null：只连接，不发） */
     private void pairThenSend(DeviceLite d, List<QuickTransfer.Source> files, String who) {
         if (!alive) return;
         final boolean[] canceled = {false};
@@ -383,7 +398,7 @@ public final class QuickActivity extends Activity {
         cd.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         cd.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
         final android.app.AlertDialog wait = new Tr.Builder(this).setTitle("等待对方同意")
-                .setMessage(Tr.t("第一次发给“") + who + Tr.t("”，要先配对（只要一次）。") + "\n" + Tr.t("看一下“") + who + Tr.t("”上显示的配对码是不是也是这 4 个数字，一样就在那边点“接受”。"))
+                .setMessage((files == null ? Tr.t("和“") + who + Tr.t("”连接（只要一次）。") : Tr.t("第一次发给“") + who + Tr.t("”，要先配对（只要一次）。")) + "\n" + Tr.t("看一下“") + who + Tr.t("”上显示的配对码是不是也是这 4 个数字，一样就在那边点“接受”。"))
                 .setView(cd)
                 .setNegativeButton("取消", (dd, w) -> canceled[0] = true)
                 .setCancelable(false)
@@ -398,7 +413,7 @@ public final class QuickActivity extends Activity {
                 try { wait.dismiss(); } catch (Exception ignored) { }
                 if (canceled[0] || !alive) return;
                 if (fr == null) { Tr.toast(this, Tr.t("配对失败：") + fe, Toast.LENGTH_LONG).show(); return; }
-                if (fr.ok) { Tr.toast(this, Tr.t("已和“") + who + Tr.t("”配对，以后直接发"), Toast.LENGTH_SHORT).show(); drawPairs(); doSend(d, files); return; }
+                if (fr.ok) { Tr.toast(this, Tr.t("已和“") + who + Tr.t("”配对，以后直接发"), Toast.LENGTH_SHORT).show(); drawPairs(); if (files != null) doSend(d, files); return; }
                 String m = fr.rejected ? Tr.t("“") + who + Tr.t("”拒绝了配对，3 分钟后才能再试")
                         : fr.blocked ? Tr.t("“") + who + Tr.t("”刚拒绝过，") + Math.max(1, (fr.wait + 59) / 60) + Tr.t(" 分钟后再试")
                         : fr.busy ? Tr.t("“") + who + Tr.t("”上正在问，请在对方设备上点“接受”")

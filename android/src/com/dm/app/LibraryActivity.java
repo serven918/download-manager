@@ -144,6 +144,12 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             chips.add(t);
             tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
         }
+        // “展开”前面：刷新，马上查所有连续剧有没有新出的集（平时每天自动查 4 次）
+        TextView serBtn = Ui.text(this, Tr.t("🔄 刷新"), 14, Ui.ACCENT, true);
+        serBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        serBtn.setBackground(Ui.ripple(this));
+        serBtn.setOnClickListener(v -> SeriesUpdate.checkNow(this, this::render));
+        tabBar.addView(serBtn, Ui.margins(Ui.lp(-2, -2), this, 4, 0, 0, 0));
         // “隐藏”后面：收起 / 展开列表里所有的组
         foldBtn = Ui.text(this, "收起", 14, Ui.ACCENT, true);
         foldBtn.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
@@ -202,6 +208,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         DmApp.get().manager().addListener(this);
         reload();
         HideLock.firstRun(this, null); // 第一次打开播放器：提醒设置隐藏密码和管理密码（只提醒一次）
+        // 连续剧更新：每天查 4 次网页上有没有新出的集，有就在“展开”前面提示
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> { if (!isFinishing()) SeriesUpdate.checkDue(this, this::render); }, 3000);
     }
 
     @Override
@@ -1147,6 +1155,25 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             line.addView(cnt, Ui.margins(Ui.lp(-2, -2), a, 8, 0, 0, 0));
             mid.addView(line, Ui.lp(-1, -2));
             row.addView(mid, Ui.lp(0, -2, 1));
+            // 连续剧更新：网页上比这里多就显示“有 N 集新的 🔄”（点了去下载新的）；还在更新写“更新中”，全了写“已完结”
+            org.json.JSONObject si = SeriesUpdate.get(a, rw.group);
+            if (si != null) {
+                int more = si.optInt("total") - rw.members.size();
+                TextView sb;
+                if (more > 0) {
+                    sb = Ui.text(a, Tr.t("有 ") + more + Tr.t(" 集新的 🔄"), 12, Color.WHITE, true);
+                    sb.setPadding(Ui.dp(a, 9), Ui.dp(a, 5), Ui.dp(a, 9), Ui.dp(a, 5));
+                    sb.setBackground(Ui.gradient(0xFFF59E0B, 0xFFEF4444, Ui.dp(a, 14)));
+                    final String gname = rw.group;
+                    final String surl = si.optString("url");
+                    sb.setOnClickListener(v -> startActivity(new android.content.Intent(a, BrowserActivity.class).putExtra("url", surl).putExtra("action", "seriesUpdate").putExtra("seriesName", gname)));
+                } else if ("ended".equals(si.optString("state"))) {
+                    sb = Ui.text(a, Tr.t("已完结"), 11, 0xFF8A94A6, false);
+                } else if ("updating".equals(si.optString("state"))) {
+                    sb = Ui.text(a, Tr.t("更新中"), 11, 0xFFD97706, true);
+                } else sb = null;
+                if (sb != null) row.addView(sb, Ui.margins(Ui.lp(-2, -2), a, 6, 0, 0, 0));
+            }
             // 红底白字，一眼看得清（用户要求）
             TextView fold = Ui.text(a, Tr.t(open ? "收起" : "展开"), 13, Color.WHITE, true);
             fold.setPadding(Ui.dp(a, 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));

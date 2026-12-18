@@ -369,9 +369,9 @@ window.__dmpSeriesCheck = async (t) => {
   if (!r && (t.serTries = (t.serTries || 0) + 1) < 3) setTimeout(() => { t.serChecked = false; }, 3000); // 选集可能还没出来，过一会儿再查
   if (t === active) updateSniff();
 };
-async function downloadSeries(t, ser) {
+async function downloadSeries(t, ser, presetName) {
   if (epJob && !epJob.over) return toast('上一个全集下载还没完，请等它做完或先停止', 3200);
-  const def = pageTitle(t) || '视频';
+  const def = presetName || pageTitle(t) || '视频';
   const total = ser.total;
   const lockedSet = new Set(ser.eps.filter((e) => e.locked).map((e) => e.n));
   const clean = (v) => (v || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
@@ -399,11 +399,89 @@ async function downloadSeries(t, ser) {
   saveSettings({ epMode: none ? 'none' : 'ep' });
   const sr = NameSeq.series(clean(r.name), total, await usedNames(), none);
   const todo = sr.filter((x) => x.name && !lockedSet.has(x.ep));
+  // 记下这部剧是从哪个网页下的：播放器里每天查 4 次有没有新出的集（用户要求）
+  seriesSave(clean(r.name), { url: t.wv.getURL(), total, state: ser.state || '', at: Date.now() });
   const job = { url: t.wv.getURL(), referer: t.url, todo, done: [], locked: sr.filter((x) => x.name && lockedSet.has(x.ep)).map((x) => x.ep), missing: [], skipped: sr.filter((x) => !x.name).map((x) => x.ep), total, stop: false, over: false };
   if (!todo.length) return toast('没有要下载的集（都已经下过了或带锁）', 3600);
   for (const x of todo) reservedNames.add(x.name);
   runEpJob(job);
 }
+// ---------- 连续剧更新：每天查 4 次网页上有没有新出的集 ----------
+// store 'series'：{ 剧名: { url 下载时的网页, total 网页上的集数, state 'updating' 还在更新 / 'ended' 全了 / '', at 上次查的时间 } }
+const SERIES_EVERY = 6 * 3600 * 1000; // 一天 4 次
+function seriesAll() { return store.get('series', {}) || {}; }
+function seriesSave(name, info) { const a = seriesAll(); a[name] = Object.assign({}, a[name] || {}, info); store.set('series', a); }
+window.__dmpSeries = { get: (name) => seriesAll()[name] || null, any: () => Object.values(seriesAll()).some((x) => x.url && x.state !== 'ended') };
+let seriesBusy = false;
+/** 查还在更新的剧：在后台打开当初下载的网页，看现在一共几集、是不是“全了” */
+async function seriesCheck(force) {
+  if (seriesBusy) return;
+  seriesBusy = true;
+  try {
+    const all = seriesAll();
+    const due = Object.keys(all).filter((k) => all[k].url && all[k].state !== 'ended' && (force || Date.now() - (all[k].at || 0) > SERIES_EVERY));
+    for (const name of due) {
+      const r = await seriesScanUrl(all[name].url);
+      if (!r) { seriesSave(name, { at: Date.now() }); continue; } // 打不开：过 6 小时再试
+      seriesSave(name, { total: Math.max(r.total || 0, all[name].total || 0), state: r.state || all[name].state || '', at: Date.now() });
+    }
+    if (due.length && window.player && player.render) player.render();
+  } finally { seriesBusy = false; }
+}
+/** 后台打开一个网页，看选集（不出声、不弹新标签页） */
+function seriesScanUrl(url) {
+  return new Promise((resolve) => {
+    const wv = document.createElement('webview');
+    wv.setAttribute('partition', 'persist:browser');
+    wv.setAttribute('webpreferences', 'contextIsolation=yes, javascript=yes');
+    wv.className = 'ep-worker';
+    let wcId = null, fin = false;
+    const end = (r) => { if (fin) return; fin = true; if (wcId != null) window.dmp.epWorker(wcId, false); wv.remove(); resolve(r); };
+    wv.addEventListener('dom-ready', () => { if (wcId == null) { wcId = wv.getWebContentsId(); window.dmp.epWorker(wcId, true); wv.setAudioMuted(true); } }, { once: true });
+    wv.addEventListener('did-stop-loading', () => setTimeout(async () => {
+      let r = null;
+      for (let k = 0; k < 4 && !fin; k++) {
+        r = await wv.executeJavaScript(EP_CODE + '.scan()', true).catch(() => null);
+        if (r && r.total >= 2) break;
+        await new Promise((res) => setTimeout(res, 2000));
+      }
+      end(r && r.total >= 2 ? r : null);
+    }, 2500), { once: true });
+    setTimeout(() => end(null), 45000);
+    wv.src = url;
+    document.body.appendChild(wv);
+  });
+}
+/** 点了 🔄：打开那个网页，接着下载新出的集（已经下过的自动跳过） */
+window.__dmpSeriesUpdate = async (name) => {
+  const info = seriesAll()[name];
+  if (!info || !info.url) return toast('不知道这部剧是从哪个网页下的');
+  const t = makeTab(info.url);
+  toast(`正在打开“${name}”的网页，找新出的集…`, 3000);
+  for (let k = 0; k < 20; k++) {
+    await new Promise((res) => setTimeout(res, 1500));
+    const ser = await scanEpisodes(t);
+    if (ser) { seriesSave(name, { total: ser.total, state: ser.state || info.state || '', at: Date.now() }); return downloadSeries(t, ser, name); }
+  }
+  toast('网页上没找到选集，请在网页里点“全集下载”');
+};
+setTimeout(() => seriesCheck(false), 15000); // 打开播放器后查一次
+setInterval(() => seriesCheck(false), 30 * 60 * 1000); // 一直开着的话：到 6 小时就再查
+window.__dmpSeriesCheckNow = () => seriesCheck(true); // 测试用
+// 播放列表上的“🔄 查更新”：马上查一遍还在更新的剧
+if ($('#plSerUpd')) $('#plSerUpd').onclick = async () => {
+  if (seriesBusy) return toast('正在查，等一下');
+  const all = seriesAll();
+  const names = Object.keys(all).filter((k) => all[k].url && all[k].state !== 'ended');
+  if (!names.length) return toast('没有要查的连续剧（全集下载过、还在更新的剧才查）', 3600);
+  const before = Object.fromEntries(names.map((k) => [k, all[k].total || 0]));
+  toast(`正在查 ${names.length} 部连续剧有没有新出的集…`, 3000);
+  await seriesCheck(true);
+  const after = seriesAll();
+  const more = names.filter((k) => (after[k].total || 0) > before[k]).length;
+  if (window.player && player.render) player.render();
+  toast(more ? `查完了：${more} 部剧有新出的集，在“展开”前面点 🔄 下载` : '查完了：没有新出的集', 4000);
+};
 let epJob = null;
 function epStatus(job, text) {
   let el = $('#epJob');
@@ -625,8 +703,7 @@ async function showAbout() {
     <div class="about-rows">
       <div class="about-row"><div class="grow">检查更新<span class="sub updmsg">打开软件时会自动检查，也可以立即检查</span></div><button class="btn primary" data-a="update">检查更新</button></div>
       <div class="about-row"><div class="grow">版本更新内容<span class="sub">每个版本改了什么</span></div><button class="btn" data-a="notes">查看</button></div>
-      <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
-      <div class="about-row"><div class="grow">上传日志<span class="sub">出了问题点这里：把日志传到你自己设置的 GitHub 私有仓库（点了才传）</span></div><button class="btn" data-a="logset">设置</button><button class="btn" data-a="logup">上传日志</button></div>
+      <div class="about-row"><div class="grow">上传日志<span class="sub">出了问题点这里：把日志交给作者查原因（点了才传，没有密码）</span></div><button class="btn" data-a="logup">上传日志</button></div>
     </div>
     </div>`;
   box.hidden = false;
@@ -640,8 +717,6 @@ async function showAbout() {
 
   $('[data-a=notes]', box).onclick = () => showChangelog();
   $('[data-a=logup]', box).onclick = () => uploadLog(false);
-  $('[data-a=logset]', box).onclick = () => logUploadSetup(null);
-  $('[data-a=log]', box).onclick = async () => { try { toast('日志已保存到：' + await window.dmp.exportLog()); } catch (e) { toast('导出日志失败：' + e.message); } };
   $('[data-a=update]', box).onclick = async (e) => {
     const btn = e.currentTarget, msg = $('.updmsg', box);
     btn.disabled = true; btn.textContent = '正在检查…';
@@ -716,15 +791,14 @@ async function uploadLog(agreed) {
   if (agreed) await window.dmp.logupSet({ agreed: true });
   show('正在上传日志…', cfg.builtin ? '正在把日志交给开发者，稍等…' : '正在把日志传到你的 GitHub 仓库，稍等…', '');
   const r = await window.dmp.logupUpload();
-  if (r.needSetup) return logUploadSetup(uploadLog);
+  if (r.needSetup) { const b0 = show('没有上传', '这个版本里没有带日志仓库，请更新到最新版', '<button class="btn" data-a="ok">知道了</button>'); $('[data-a=ok]', b0).onclick = () => { b0.hidden = true; }; return; }
   if (r.ok) {
     const b = show('上传好了', r.builtin ? `日志已经交给开发者（${r.path.split('/').pop()}）。` : `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`, '<button class="btn primary" data-a="ok">知道了</button>');
     $('[data-a=ok]', b).onclick = () => { b.hidden = true; };
     return;
   }
-  const b = show('没有上传', '上传失败：' + r.error, '<button class="btn" data-a="ok">知道了</button><button class="btn primary" data-a="set">改设置</button>');
+  const b = show('没有上传', '上传失败：' + r.error, '<button class="btn primary" data-a="ok">知道了</button>');
   $('[data-a=ok]', b).onclick = () => { b.hidden = true; };
-  $('[data-a=set]', b).onclick = () => logUploadSetup(uploadLog);
 }
 async function logUploadSetup(then) {
   const cfg = await window.dmp.logupConfig();

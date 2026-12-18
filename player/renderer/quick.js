@@ -98,8 +98,15 @@
     for (const d of devices) {
       const r = document.createElement('div');
       r.className = 'qt-row';
-      r.innerHTML = `<span class="qt-ic">${kindIcon(d.kind)}</span><div class="dd-main"><div class="dd-t">${esc(d.name)}</div><div class="dd-u">${esc(d.host)}</div></div><button class="btn small primary">发文件</button>`;
-      r.querySelector('button').onclick = () => sendTo(d);
+      r.innerHTML = `<span class="qt-ic">${kindIcon(d.kind)}</span><div class="dd-main"><div class="dd-t">${esc(d.name)}</div><div class="dd-u">${esc(d.host)}</div></div><button class="btn small" data-a="conn">连接</button><button class="btn small primary" data-a="send">发文件</button>`;
+      r.querySelector('[data-a=send]').onclick = () => sendTo(d);
+      // “连接”：两边都弹出配对码，对方点“接受”就连好（以后发文件直接收）
+      r.querySelector('[data-a=conn]').onclick = async () => {
+        const h = await window.dmp.qtIsPaired({ host: d.host, port: d.port });
+        if (!h.ok) return toast(`连不上 ${d.name}`);
+        if (h.paired) return toast(`已经和“${h.name || d.name}”连好了，可以直接发文件`);
+        pair(d, h.name, true);
+      };
       el.appendChild(r);
     }
   }
@@ -170,10 +177,10 @@
     }
   }
   /** 和对方配对：对方屏幕上弹出“接受 / 拒绝”，这边等它点 */
-  async function pair(d, peerName) {
+  async function pair(d, peerName, onlyConnect) {
     const who = peerName || d.name;
     const code = await window.dmp.qtPairCode();
-    const w = pairCard({ icon: '⇄', title: '等待对方同意', code, text: `第一次发给“${who}”，要先配对（只要一次）。\n看一下“${who}”上显示的配对码是不是也是这 4 个数字，一样就在那边点“接受”。`, buttons: [{ id: 'cancel', label: '取消' }] });
+    const w = pairCard({ icon: '⇄', title: '等待对方同意', code, text: `${onlyConnect ? `和“${who}”连接（只要一次）。` : `第一次发给“${who}”，要先配对（只要一次）。`}\n看一下“${who}”上显示的配对码是不是也是这 4 个数字，一样就在那边点“接受”。`, buttons: [{ id: 'cancel', label: '取消' }] });
     let canceled = false;
     w.on((id) => { if (id === 'cancel') { canceled = true; w.close(); } });
     const r = await window.dmp.qtPairReq({ host: d.host, port: d.port }, code);
