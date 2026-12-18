@@ -127,12 +127,12 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         page.addView(sb);
 
         LinearLayout tabBar = Ui.row(this);
-        tabBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        tabBar.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8)); // 一行放得下：全部、视频、音频、看过、隐藏、🔄、收起
         tabBar.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
         String[][] f = {{"all", "全部"}, {"video", "视频"}, {"audio", "音频"}, {"recent", "看过"}, {"hidden", "隐藏"}};
         for (String[] x : f) {
             TextView t = Ui.text(this, x[1], 14, Ui.TEXT, false);
-            t.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+            t.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
             t.setTag(x[0]);
             t.setOnClickListener(v -> {
                 String want = (String) v.getTag();
@@ -142,20 +142,20 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 else go.run();
             });
             chips.add(t);
-            tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
+            tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 4, 0));
         }
         // “展开”前面：刷新，马上查所有连续剧有没有新出的集（平时每天自动查 4 次）
         TextView serBtn = Ui.text(this, "🔄", 14, Ui.ACCENT, true);
-        serBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        serBtn.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
         serBtn.setBackground(Ui.ripple(this));
         serBtn.setOnClickListener(v -> { SeriesUpdate.adopt(this, groupNames); SeriesUpdate.checkNow(this, this::render); });
-        tabBar.addView(serBtn, Ui.margins(Ui.lp(-2, -2), this, 4, 0, 0, 0));
+        tabBar.addView(serBtn, Ui.margins(Ui.lp(-2, -2), this, 2, 0, 0, 0));
         // “隐藏”后面：收起 / 展开列表里所有的组
         foldBtn = Ui.text(this, "收起", 14, Ui.ACCENT, true);
-        foldBtn.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+        foldBtn.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
         foldBtn.setBackground(Ui.ripple(this));
         foldBtn.setOnClickListener(v -> foldAll());
-        tabBar.addView(foldBtn, Ui.margins(Ui.lp(-2, -2), this, 4, 0, 6, 0));
+        tabBar.addView(foldBtn, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 0, 0));
         // 筛选项多，窄屏手机可以左右滑动
         android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
@@ -389,7 +389,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     }
 
     /** 列表里所有组的名字（查连续剧更新时，从下载记录里找以前下的剧的网页） */
-    private final java.util.Set<String> groupNames = new java.util.HashSet<>();
+    private final java.util.Map<String, Integer> groupNames = new java.util.HashMap<>();
 
     private void render() {
         shown.clear();
@@ -427,6 +427,34 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
     // ================= 改名 =================
     /** 单个视频改名：只改前面的名字，扩展名不变 */
+    /** 属性：名字、文件位置、大小、下载地址、视频网页（下载地址和视频网页从下载记录里找） */
+    private void showProps(Item it) {
+        String name = it.file.getName();
+        String url = "", page = "";
+        try {
+            for (com.dm.core.Task t : DmApp.get().manager().list()) {
+                if (t.filename != null && t.filename.equalsIgnoreCase(name)) { url = t.url == null ? "" : t.url; String r = t.headers == null ? null : t.headers.get("Referer"); page = r == null ? "" : r; break; }
+            }
+        } catch (Exception ignored) { }
+        final String fu = url, fp = page;
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        String[][] rows = {{"名字", name}, {"文件位置", it.file.getAbsolutePath()}, {"大小", com.dm.core.Util.fmtBytes(it.file.length())}, {"下载地址", fu.isEmpty() ? "—" : fu}, {"视频网页", fp.isEmpty() ? "—" : fp}};
+        for (String[] r : rows) {
+            box.addView(Ui.text(this, Tr.t(r[0]), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 0, 8, 0, 2));
+            TextView v = Ui.text(this, r[1], 14, Ui.TEXT, false);
+            v.setTextIsSelectable(true);
+            box.addView(v, Ui.lp(-1, -2));
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        android.app.AlertDialog.Builder b = new Tr.Builder(this).setTitle("属性").setView(sv).setNegativeButton("关闭", null);
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (!fu.isEmpty()) b.setNeutralButton("复制下载地址", (d, w) -> { cm.setPrimaryClip(android.content.ClipData.newPlainText("url", fu)); Tr.toast(this, "已复制下载地址", Toast.LENGTH_SHORT).show(); });
+        if (!fp.isEmpty()) b.setPositiveButton("打开视频网页", (d, w) -> startActivity(new android.content.Intent(this, BrowserActivity.class).putExtra("url", fp)));
+        b.show();
+    }
+
     private void askRename(Item it) {
         String full = it.file.getName();
         String ext = Util.extOf(full);
@@ -593,7 +621,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             if (g.key.isEmpty()) { Row r = new Row(); r.item = shown.get(g.items.get(0)); rows.add(r); ordered.add(r.item); continue; }
             Row h = new Row();
             h.group = g.key;
-            groupNames.add(g.key);
+            groupNames.put(g.key, Math.max(groupNames.containsKey(g.key) ? groupNames.get(g.key) : 0, g.items.size()));
             h.members = new ArrayList<>();
             for (int i : g.items) h.members.add(shown.get(i)); // 已经按集数排好
             ordered.addAll(h.members);
@@ -668,6 +696,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             items.add("从头播放"); acts.add(() -> { { SharedPreferences.Editor ce = pos.edit(); Progress.clearPos(ce, it.file.getAbsolutePath()); ce.apply(); } play(it); });
         }
         items.add("改名…"); acts.add(() -> askRename(it));
+        items.add("属性"); acts.add(() -> showProps(it));
         if (it.hid) { items.add("恢复显示（相册里重新看得到）"); acts.add(() -> restore(Collections.singletonList(it))); }
         else { items.add("隐藏（相册里看不到）"); acts.add(() -> askHide(Collections.singletonList(it))); }
         items.add("删除…"); acts.add(() -> askDelete(Collections.singletonList(it)));

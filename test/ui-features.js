@@ -585,6 +585,16 @@ app.whenReady().then(async () => {
   const added3 = after3.slice(0, after3.length - before3).reverse().map((t) => t.filename);
   check(JSON.stringify(added3) === JSON.stringify(['DM1.bin', 'DM2.bin', 'DM3.bin']), `一次交来 3 个（全部交给 DM）：按顺序全部加进列表，文件名 ${added3.join('、')}`);
 
+  // DM-player 全集下载交来的一集（名字已经定好）：直接加进列表，不弹“新建下载”
+  const before4 = (await js(`window.idw.list()`)).length;
+  const newDlg0 = BrowserWindow.getAllWindows().length;
+  await new Promise((resolve) => { const rq = http.request({ host: '127.0.0.1', port: 6801, path: '/add', method: 'POST', headers: { 'X-IDW': '1', 'Content-Type': 'application/json' } }, (r) => { r.resume(); r.on('end', resolve); });
+    rq.end(JSON.stringify({ urls: ['http://127.0.0.1:18998/files/ep-7.mp4'], filename: 'series-ep7.mp4', referrer: 'http://example.com/', kind: 'file', source: 'video', named: true })); });
+  await sleep(800);
+  const after4 = await js(`window.idw.list()`);
+  const dlgOpen = await js(`!!(document.getElementById('newDialog') && document.getElementById('newDialog').open)`).catch(() => false);
+  check(after4.length === before4 + 1 && after4.some((t) => t.filename === 'series-ep7.mp4') && !dlgOpen && BrowserWindow.getAllWindows().length <= newDlg0, `全集下载交来的一集：直接加进列表（${after4.length - before4} 个，${JSON.stringify(after4.slice(0, 2).map((t) => t.filename))}，窗口 ${newDlg0}→${BrowserWindow.getAllWindows().length}），不弹“新建下载”`);
+
   // 标题栏“帮助”在“关于”前面
   const hlp = await js(`(() => { const h = document.getElementById('btnHelp'), a = document.getElementById('btnAbout'); return { inTitle: !!h && !!h.closest('#titlebar'), before: !!h && h.getBoundingClientRect().right <= a.getBoundingClientRect().left + 1, text: h && h.textContent.trim() }; })()`);
   const wins0 = BrowserWindow.getAllWindows().length;

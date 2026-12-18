@@ -1261,11 +1261,12 @@ const player = (() => {
       // 已隐藏：播放、恢复、删除（选中多个时一起）
       const urls = sel.has(it.url) && sel.size > 1 ? [...sel] : [it.url];
       const n = urls.length > 1 ? ` ${urls.length} 个` : '';
-      const id = await window.dmp.popupMenu([].concat(view === 'hidden' && urls.length === 1 ? [{ id: 'play', label: '播放' }, { id: 'rename', label: '改名…' }, { type: 'separator' }] : [],
+      const id = await window.dmp.popupMenu([].concat(view === 'hidden' && urls.length === 1 ? [{ id: 'play', label: '播放' }, { id: 'rename', label: '改名…' }, { id: 'props', label: '属性' }, { type: 'separator' }] : [],
         [{ id: 'restore', label: `恢复${n}（文件挪回原来的位置，放回播放列表）` },
           { id: 'del', label: `删除${n}（文件移到回收站）` }]));
       if (id === 'play') load(i);
       else if (id === 'rename') askRename(i);
+      else if (id === 'props') showProps(it);
       else if (id === 'restore') restoreMany(urls);
       else if (id === 'del') removeMany(urls);
       return;
@@ -1290,6 +1291,7 @@ const player = (() => {
       { id: 'folder', label: '在文件夹中显示', enabled: !!it.path },
       { id: 'copy', label: '复制路径 / 地址' },
       { id: 'rename', label: '改名…' },
+      { id: 'props', label: '属性' },
       { type: 'separator' },
       { id: 'hide', label: '隐藏（电脑文件夹和其他播放器里看不到）', enabled: !!it.path },
       { id: 'remove', label: '删除…（Delete）' },
@@ -1300,9 +1302,30 @@ const player = (() => {
     else if (id === 'folder') window.dmp.showItem(it.path);
     else if (id === 'copy') navigator.clipboard.writeText(it.path || it.url);
     else if (id === 'rename') askRename(i);
+    else if (id === 'props') showProps(it);
     else if (id === 'hide') hideMany([it.url]);
     else if (id === 'remove') askDelete([it.url]);
     else if (id === 'others') { list = [it]; idx = i === idx ? 0 : -1; saveList(); renderList(); }
+  }
+  /** 属性：名字、文件位置、大小、下载地址、视频网页（下载地址和视频网页从电脑 DM 的下载记录里找） */
+  async function showProps(it) {
+    const info = (await window.dmp.dmTaskInfo(it.name).catch(() => null)) || {};
+    const rows = [['名字', it.name], ['文件位置', it.path || it.url], ['大小', it.size ? fmtSize(it.size) : '—'], ['下载地址', info.url || '—'], ['视频网页', info.referer || '—']];
+    $('#mTitle').textContent = '属性';
+    const body = $('#mBody');
+    body.innerHTML = `<div class="props">${rows.map(([k, v]) => `<div class="pr"><span class="pk">${esc(k)}</span><span class="pv" data-no-tr>${esc(v)}</span></div>`).join('')}</div>`;
+    const acts = $('#modal .actions');
+    const saved = [...acts.children];
+    acts.innerHTML = '';
+    const close = () => { $('#modal').hidden = true; acts.innerHTML = ''; saved.forEach((c) => acts.appendChild(c)); };
+    const btn = (label, fn, primary) => { const b = document.createElement('button'); b.className = 'btn' + (primary ? ' primary' : ''); b.textContent = label; b.onclick = fn; acts.appendChild(b); };
+    if (info.url) btn('复制下载地址', () => { navigator.clipboard.writeText(info.url); toast('已复制下载地址'); });
+    if (info.referer) {
+      btn('复制视频网页', () => { navigator.clipboard.writeText(info.referer); toast('已复制视频网页'); });
+      btn('打开视频网页', () => { close(); if (window.makeTab) makeTab(info.referer); }, true);
+    }
+    btn('关闭', close, !info.referer);
+    $('#modal').hidden = false;
   }
   function removeAt(i) {
     if (i === idx) { destroyEngines(); idx = -1; showWelcome(); }
@@ -1534,6 +1557,6 @@ const player = (() => {
     addToMain(items);
     return (mainList || store.get('playlist', [])).length - n0;
   }
-  return { render: () => renderList(), openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, askRename, askRenameGroup, refreshFps, progressOf: (url) => prog.pos(list.find((x) => x.url === url) || {}), get current() { return list[idx]; } };
+  return { hiddenNames: () => ((typeof vaultData !== 'undefined' && vaultData && vaultData.hidden) || []).map((x) => x.name || ''), render: () => renderList(), openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, askRename, askRenameGroup, refreshFps, progressOf: (url) => prog.pos(list.find((x) => x.url === url) || {}), get current() { return list[idx]; } };
 })();
 window.player = player;

@@ -152,7 +152,7 @@ public final class BrowserActivity extends Activity {
             cur.web.evaluateJavascript(epJs() + ";dmEpScan()", res -> {
                 try {
                     org.json.JSONObject o = new org.json.JSONObject(new org.json.JSONTokener(res).nextValue().toString());
-                    if (o.optInt("total") >= 2) { SeriesUpdate.save(this, name, null, o.optInt("total"), o.optString("state")); downloadSeries(o, name); return; }
+                    if (o.optInt("total") >= 2) { SeriesUpdate.save(this, name, null, o.optInt("total"), o.optString("state")); downloadSeries(o, name, true); return; }
                 } catch (Exception ignored) { }
                 if (tries < 20) seriesUpdate(name, tries + 1);
                 else Tr.toast(this, "网页上没找到选集，请在网页里点“全集下载”", Toast.LENGTH_LONG).show();
@@ -1492,15 +1492,23 @@ public final class BrowserActivity extends Activity {
         return epJsCode.isEmpty() ? null : epJsCode;
     }
 
-    private void downloadSeries(org.json.JSONObject ser) { downloadSeries(ser, null); }
+    private void downloadSeries(org.json.JSONObject ser) { downloadSeries(ser, null, false); }
 
     /** preset：名字（播放器里点“有 N 集新的 🔄”过来的，用原来的剧名，已经下过的自动跳过） */
-    private void downloadSeries(org.json.JSONObject ser, String preset) {
+    private void downloadSeries(org.json.JSONObject ser, String preset, boolean auto) {
         if (epJob != null && !epJob.over) { Tr.toast(this, "上一个全集下载还没完，请等它做完或先停止", Toast.LENGTH_LONG).show(); return; }
         final int total = ser.optInt("total");
         final java.util.Set<Integer> locked = new java.util.HashSet<>();
         org.json.JSONArray arr = ser.optJSONArray("eps");
         for (int i = 0; arr != null && i < arr.length(); i++) { org.json.JSONObject e = arr.optJSONObject(i); if (e != null && e.optBoolean("locked")) locked.add(e.optInt("n")); }
+        if (auto && preset != null && !preset.isEmpty()) {
+            // 播放器里点了“有 N 集新的 🔄”：不弹起名窗口，用原来的剧名和原来的起名方式（名字-第N集 / 名字N）直接下新出的集
+            boolean plain = false, epStyle = false;
+            String q = java.util.regex.Pattern.quote(preset);
+            for (String n : existingNames()) { if (n.matches(q + "[\\s\\-_]*第.*")) epStyle = true; else if (n.matches(q + "\\d+(\\..*)?")) plain = true; }
+            startSeries(cur, ser, preset, plain && !epStyle, total, locked);
+            return;
+        }
         String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
         final String def = preset != null && !preset.isEmpty() ? preset : t.isEmpty() ? "视频" : t;
         android.widget.EditText et = new android.widget.EditText(this);
@@ -1550,20 +1558,25 @@ public final class BrowserActivity extends Activity {
                     if (base.isEmpty()) base = def;
                     final boolean none = ep.getSelectedItemPosition() == 1;
                     prefs.edit().putString("epMode", none ? "none" : "ep").apply();
-                    // 记下这部剧是从哪个网页下的：播放器里每天查 4 次有没有新出的集
-                    SeriesUpdate.save(this, base, tab.web.getUrl(), total, ser.optString("state"));
-                    String[] sr = com.dm.core.NameSeq.series(base, total, existingNames(), none);
-                    EpJob job = new EpJob();
-                    job.url = tab.web.getUrl();
-                    job.ua = uaOf(tab);
-                    for (int i = 0; i < sr.length; i++) {
-                        if (sr[i] == null) job.skipped.add(i + 1);
-                        else if (locked.contains(i + 1)) job.locked.add(i + 1);
-                        else { job.eps.add(i + 1); job.names.add(sr[i]); }
-                    }
-                    if (job.eps.isEmpty()) { Tr.toast(this, "没有要下载的集（都已经下过了或带锁）", Toast.LENGTH_LONG).show(); return; }
-                    runEpJob(job);
+                    startSeries(tab, ser, base, none, total, locked);
                 }).show();
+    }
+
+    /** 开始全集下载：已经下过的、带锁的跳过 */
+    private void startSeries(Tab tab, org.json.JSONObject ser, String base, boolean none, int total, java.util.Set<Integer> locked) {
+        // 记下这部剧是从哪个网页下的：播放器里每天查 4 次有没有新出的集
+        SeriesUpdate.save(this, base, tab.web.getUrl(), total, ser.optString("state"));
+        String[] sr = com.dm.core.NameSeq.series(base, total, existingNames(), none);
+        EpJob job = new EpJob();
+        job.url = tab.web.getUrl();
+        job.ua = uaOf(tab);
+        for (int i = 0; i < sr.length; i++) {
+            if (sr[i] == null) job.skipped.add(i + 1);
+            else if (locked.contains(i + 1)) job.locked.add(i + 1);
+            else { job.eps.add(i + 1); job.names.add(sr[i]); }
+        }
+        if (job.eps.isEmpty()) { Tr.toast(this, "没有要下载的集（都已经下过了或带锁）", Toast.LENGTH_LONG).show(); return; }
+        runEpJob(job);
     }
 
     /** 一次全集下载 */

@@ -341,11 +341,12 @@ function postToDM(body) {
     req.end(data);
   });
 }
-async function sendToDM({ url, urls, filename, referer, ses, kind }) {
+async function sendToDM({ url, urls, filename, referer, ses, kind, named }) {
   let cookies = '';
   try { cookies = (await (ses || session.fromPartition(PARTITION)).cookies.get({ url })).map((c) => `${c.name}=${c.value}`).join('; '); } catch (_) { /* ignore */ }
   // urls：画面和声音分开的视频（kind=dash）两个文件一起交给 DM，DM 下完合成一个有声音的视频
   const body = { urls: Array.isArray(urls) && urls.length ? urls : [url], filename: filename || '', referrer: referer || '', cookies, userAgent: session.fromPartition(PARTITION).getUserAgent(), kind: kind || '', source: kind ? 'video' : 'browser' };
+  if (named) body.named = true; // 全集下载：名字已经定好了，DM 直接加进下载列表，不再弹“新建下载”（和安卓 DM 一样）
   if (await postToDM(body)) { log.w('交给 DM 下载', log.host(url), filename || ''); return true; }
   // DM 没在运行：先唤起（不弹窗口），最多等 15 秒
   if (!(await launchDM(false))) { log.w('交给 DM 失败：打不开 DM', log.host(url)); return false; }
@@ -869,6 +870,19 @@ ipcMain.handle('dm-task-sources', () => {
     const ref = (t) => String(t.referer || (t.headers && (t.headers.Referer || t.headers.referer)) || '');
     return list.filter((t) => t && t.filename && /^https?:/.test(ref(t))).map((t) => ({ filename: String(t.filename), referer: ref(t) }));
   } catch (_) { return []; }
+});
+// 属性：这个文件在电脑 DM 的下载记录里的下载地址和视频网页
+ipcMain.handle('dm-task-info', (_e, filename) => {
+  try {
+    const f = path.join(app.getPath('appData'), 'DM', 'data', 'tasks.json');
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const list = Array.isArray(j) ? j : (j.tasks || []);
+    const base = String(filename || '').toLowerCase();
+    const t = list.find((x) => x && String(x.filename || '').toLowerCase() === base);
+    if (!t) return null;
+    const h = t.headers || {};
+    return { url: String(t.url || ''), referer: String(t.referer || h.Referer || h.referer || ''), dir: String(t.dir || '') };
+  } catch (_) { return null; }
 });
 ipcMain.handle('qt-is-paired', async (_e, target) => {
   try { const h = await qt.hello(target); return { ok: true, paired: !!(h.id && qtPairs().get(h.id)), name: h.name }; } catch (err) { return { ok: false, error: err.message }; }

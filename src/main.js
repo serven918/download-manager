@@ -831,6 +831,18 @@ function startExtensionServer() {
           }
           const urls = (Array.isArray(d.urls) ? d.urls : [d.url]).filter((u) => /^https?:\/\//i.test(u || '')).slice(0, 2000);
           if (!urls.length) throw new Error('bad url');
+          // DM-player 全集下载交来的每一集：名字已经在 DM-player 里定好了，直接加进下载列表，不弹“新建下载”（和安卓 DM 一样）
+          if (d.named === true && urls.length === 1 && d.filename) {
+            const headers = {};
+            if (d.referrer) headers.Referer = d.referrer;
+            if (d.cookies) headers.Cookie = d.cookies;
+            if (d.userAgent) headers['User-Agent'] = d.userAgent;
+            const t = manager.add({ url: urls[0], filename: String(d.filename).slice(0, 200), headers, kind: d.kind === 'hls' ? 'hls' : undefined });
+            log.w(`全集下载：新建任务 [${t.id}] ${t.filename} 网站=${log.host(t.url)}`);
+            res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, id: t.id }));
+            return;
+          }
           const headers = {};
           if (d.referrer) headers.Referer = d.referrer;
           if (d.cookies) headers.Cookie = d.cookies;

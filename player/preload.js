@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('dmp', {
   onQtPairCode: on('qt-pair-code'),
   qtIsPaired: call('qt-is-paired'),
   dmTaskSources: call('dm-task-sources'),
+  dmTaskInfo: call('dm-task-info'),
   qtPairs: call('qt-pairs'),
   qtUnpair: call('qt-unpair'),
   onQtPaired: on('qt-paired'),
