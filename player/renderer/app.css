@@ -665,3 +665,19 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 .plg .gfold { font-size: 12px; font-weight: 700; padding: 4px 11px; border-radius: 12px; color: #fff; background: #e5484d; }
 .plg:hover .gfold { background: #f0595e; }
 .plg.open .gfold { background: #6b7280; }
+/* 快传配对卡片：在最上面 */
+.qtpair-mask { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; background: rgba(10, 10, 20, .6); backdrop-filter: blur(3px); animation: qtpIn .15s ease-out; }
+@keyframes qtpIn { from { opacity: 0; } to { opacity: 1; } }
+.qtpair-card { width: 340px; padding: 26px 24px 20px; border-radius: 18px; text-align: center; color: #fff;
+  background: linear-gradient(160deg, #2b2b4a, #1d1d33); border: 1px solid rgba(255, 255, 255, .08); box-shadow: 0 20px 60px rgba(0, 0, 0, .55); }
+.qtpair-ic { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 50%; display: grid; place-items: center; font-size: 30px;
+  background: linear-gradient(135deg, #6d5cff, #e5484d); box-shadow: 0 6px 20px rgba(109, 92, 255, .45); }
+.qtpair-card h3 { margin: 0 0 8px; font-size: 18px; }
+.qtpair-card p { margin: 0 0 18px; font-size: 13px; line-height: 1.7; color: #c8c8e0; }
+.qtpair-btns { display: flex; gap: 10px; justify-content: center; }
+.qtpair-b { flex: 1; padding: 10px 0; border-radius: 12px; border: 0; font-size: 14px; font-weight: 700; cursor: pointer; color: #fff; background: rgba(255, 255, 255, .12); }
+.qtpair-b:hover { filter: brightness(1.15); }
+.qtpair-b.yes { background: linear-gradient(135deg, #22c55e, #16a34a); }
+.qtpair-b.no { background: #e5484d; }
+.qtpair-code { font: 800 40px/1.1 ui-monospace, Consolas, monospace; letter-spacing: 12px; padding-left: 12px; margin: 4px 0 2px; color: #fff; text-shadow: 0 2px 12px rgba(109, 92, 255, .6); }
+.qtpair-cl { font-size: 11px; color: #9b9bc0; margin-bottom: 12px; }

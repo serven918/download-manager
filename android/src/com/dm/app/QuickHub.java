@@ -102,25 +102,93 @@ public final class QuickHub {
         return out;
     }
 
-    private static android.app.AlertDialog codeDlg;
-    /** 别人要和这台手机配对：在现在的界面上显示 4 位配对码（code 是 null 就收起） */
-    private static void showCode(String code, String from) {
-        if (codeDlg != null) { try { codeDlg.dismiss(); } catch (Exception ignored) { } codeDlg = null; }
-        if (code == null) return;
-        android.app.Activity a = DmApp.top.get();
-        if (a == null || a.isFinishing()) return;
-        TextView big = new TextView(a);
-        big.setText(code);
-        big.setTextSize(40);
-        big.setLetterSpacing(0.3f);
-        big.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
-        big.setGravity(android.view.Gravity.CENTER);
-        big.setPadding(0, 30, 0, 10);
-        codeDlg = new Tr.Builder(a).setTitle("快传配对")
-                .setMessage(Tr.t("“") + from + Tr.t("”想和这台手机配对，配好以后它发的文件直接收。在“") + from + Tr.t("”上输入这个配对码（不是你自己的设备就不要告诉对方）："))
-                .setView(big)
-                .setPositiveButton("关闭", null)
-                .show();
+    /**
+     * 别人要和这台手机配对：在最前面的界面上弹出卡片“拒绝 / 接受”，等用户点（最多 2 分钟）。
+     * DM 没在前面（看不到界面）就发一条通知，点通知打开 DM 再问。
+     */
+    private static int askPairUi(String from, String code) {
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final int[] ans = {-1};
+        final android.app.Dialog[] dlg = {null};
+        h.post(() -> {
+            android.app.Activity a = DmApp.top.get();
+            if (a == null || a.isFinishing() || a.isDestroyed()) { notifyPair(from); done.countDown(); return; }
+            dlg[0] = pairCard(a, from, code, yes -> { ans[0] = yes ? 1 : 0; done.countDown(); });
+        });
+        try { done.await(2, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException ignored) { }
+        h.post(() -> { if (dlg[0] != null) try { dlg[0].dismiss(); } catch (Exception ignored) { } });
+        if (ans[0] == 0) h.post(() -> { if (appCtx != null) Tr.toast(appCtx, Tr.t("已拒绝“") + from + Tr.t("”，3 分钟内它不能再来"), Toast.LENGTH_SHORT).show(); });
+        return ans[0];
+    }
+
+    /** 配对卡片：圆形图标、标题、说明，下面红色“拒绝”、绿色“接受” */
+    static android.app.Dialog pairCard(android.app.Activity a, String from, String code, java.util.function.Consumer<Boolean> cb) {
+        android.app.Dialog d = new android.app.Dialog(a);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(a);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        int p = com.dm.app.Ui.dp(a, 24);
+        box.setPadding(p, p, p, com.dm.app.Ui.dp(a, 18));
+        box.setBackground(com.dm.app.Ui.gradient(0xFF2B2B4A, 0xFF1D1D33, com.dm.app.Ui.dp(a, 20)));
+        TextView ic = new TextView(a);
+        ic.setText("💻");
+        ic.setTextSize(30);
+        ic.setGravity(android.view.Gravity.CENTER);
+        ic.setBackground(com.dm.app.Ui.gradient(0xFF6D5CFF, 0xFFE5484D, com.dm.app.Ui.dp(a, 32)));
+        box.addView(ic, new android.widget.LinearLayout.LayoutParams(com.dm.app.Ui.dp(a, 64), com.dm.app.Ui.dp(a, 64)));
+        TextView t = com.dm.app.Ui.text(a, Tr.t("快传配对"), 19, android.graphics.Color.WHITE, true);
+        t.setGravity(android.view.Gravity.CENTER);
+        box.addView(t, com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-1, -2), a, 0, 12, 0, 6));
+        if (code != null && !code.isEmpty()) {
+            // 配对码：两边屏幕上一样就是对的设备
+            TextView cd = com.dm.app.Ui.text(a, code, 38, android.graphics.Color.WHITE, true);
+            cd.setGravity(android.view.Gravity.CENTER);
+            cd.setLetterSpacing(0.35f);
+            cd.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+            box.addView(cd, new android.widget.LinearLayout.LayoutParams(-1, -2));
+            TextView cl = com.dm.app.Ui.text(a, Tr.t("配对码"), 11, 0xFF9B9BC0, false);
+            cl.setGravity(android.view.Gravity.CENTER);
+            box.addView(cl, com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-1, -2), a, 0, 0, 0, 10));
+        }
+        TextView m = com.dm.app.Ui.text(a, Tr.t("“") + from + Tr.t("”想和这台手机配对。") + "\n" + (code != null && !code.isEmpty() ? Tr.t("对方屏幕上的配对码也是这 4 个数字的话，点“接受”。") : "") + Tr.t("接受以后，它发来的文件直接收。") + "\n" + Tr.t("不认识的设备请点“拒绝”（3 分钟内它不能再来）。"), 13.5f, 0xFFC8C8E0, false);
+        m.setGravity(android.view.Gravity.CENTER);
+        m.setLineSpacing(0, 1.3f);
+        box.addView(m, com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-1, -2), a, 0, 0, 0, 18));
+        android.widget.LinearLayout btns = new android.widget.LinearLayout(a);
+        final boolean[] answered = {false};
+        for (int k = 0; k < 2; k++) {
+            final boolean yes = k == 1;
+            TextView b = com.dm.app.Ui.text(a, Tr.t(yes ? "接受" : "拒绝"), 15, android.graphics.Color.WHITE, true);
+            b.setGravity(android.view.Gravity.CENTER);
+            b.setPadding(0, com.dm.app.Ui.dp(a, 12), 0, com.dm.app.Ui.dp(a, 12));
+            b.setBackground(yes ? com.dm.app.Ui.gradient(0xFF22C55E, 0xFF16A34A, com.dm.app.Ui.dp(a, 14)) : com.dm.app.Ui.round(0xFFE5484D, com.dm.app.Ui.dp(a, 14)));
+            b.setOnClickListener(v -> { if (answered[0]) return; answered[0] = true; cb.accept(yes); try { d.dismiss(); } catch (Exception ignored) { } });
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, -2, 1);
+            if (k == 0) lp.setMargins(0, 0, com.dm.app.Ui.dp(a, 10), 0);
+            btns.addView(b, lp);
+        }
+        box.addView(btns, new android.widget.LinearLayout.LayoutParams(-1, -2));
+        d.setContentView(box);
+        d.setCancelable(false);
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            d.getWindow().setLayout(Math.min(com.dm.app.Ui.dp(a, 340), a.getResources().getDisplayMetrics().widthPixels - com.dm.app.Ui.dp(a, 40)), -2);
+        }
+        d.show();
+        return d;
+    }
+
+    /** DM 不在前面：发通知，点了打开快传界面（对方过一会儿再发就会弹出卡片） */
+    private static void notifyPair(String from) {
+        if (appCtx == null) return;
+        try {
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(appCtx, DmApp.CH_PROGRESS) : new android.app.Notification.Builder(appCtx);
+            b.setSmallIcon(com.dm.downloader.R.drawable.ic_stat_dm).setContentTitle(Tr.t("快传配对"))
+                    .setContentText(Tr.t("“") + from + Tr.t("”想和这台手机配对，打开 DM 再让对方发一次")).setAutoCancel(true)
+                    .setContentIntent(android.app.PendingIntent.getActivity(appCtx, 8, new android.content.Intent(appCtx, QuickActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK), android.app.PendingIntent.FLAG_IMMUTABLE));
+            ((android.app.NotificationManager) appCtx.getSystemService(Context.NOTIFICATION_SERVICE)).notify(47126, b.build());
+        } catch (Exception ignored) { }
     }
 
     /** 开始等着收（重复调用没关系） */
@@ -150,7 +218,7 @@ public final class QuickHub {
             }
         });
         q.setPairs(pairs(app), new QuickTransfer.PairListener() {
-            @Override public void pairCode(String code, String from) { h.post(() -> showCode(code, from)); }
+            @Override public int askPair(String from, String code) { return askPairUi(from, code); }
             @Override public void paired(String from) { h.post(() -> Tr.toast(app, Tr.t("已和“") + from + Tr.t("”配对，以后它发的文件直接收"), Toast.LENGTH_LONG).show()); }
         });
         new Thread(() -> {

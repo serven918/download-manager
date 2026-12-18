@@ -733,7 +733,7 @@ async function logUploadSetup(then) {
   box.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 6px">上传日志的设置</h3>
     <div class="muted small">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上，DM 和 DM-player 共用。</div>
     <div class="logup-auto">手机上填过密钥的话不用在这里填：在手机 DM 里点“关于 → 上传日志的设置 → 把密钥发给电脑”，这里会自动填好。</div>
-    <input class="logup-in" data-k="repo" placeholder="仓库，例如 serven918/download-manager" value="${esc(cfg.repo)}">
+    <input class="logup-in" data-k="repo" placeholder="仓库，例如 serven918/dm-logs" value="${esc(cfg.repo)}">
     <input class="logup-in" data-k="token" type="password" placeholder="${cfg.own ? '已经填过；不改就留空' : 'GitHub 密钥（github_pat_ 开头）'}">
     <div class="muted small" data-k="state">${cfg.builtin ? '现在不用填：日志会交给开发者。想传到自己的仓库，再填自己的密钥。' : cfg.hasToken ? (cfg.from ? `已经有密钥（${esc(cfg.from)} 发来的）` : '已经有密钥') : '还没有密钥，等手机发过来…'}</div>
     <div class="actions"><button class="btn" data-a="clear">清除密钥</button><span class="grow"></span><button class="btn" data-a="cancel">取消</button><button class="btn primary" data-a="ok">保存</button></div></div>`;

@@ -802,6 +802,9 @@ const qtName = () => require('os').hostname() || '电脑';
 const qtDir = () => path.join(app.getPath('downloads'), 'DM快传');
 // DM-player 开着（缩到托盘也算）就一直能收：不用先打开“快传”窗口，也不用点“接收”，收到后提示并加进播放列表（用户要求）
 let qtPairStore = null;
+let qtPairSeq = 0;
+const qtPairAsks = new Map();
+ipcMain.handle('qt-pair-answer', (_e, id, yes) => { const r = qtPairAsks.get(String(id)); qtPairAsks.delete(String(id)); if (r) r(!!yes); try { if (win) win.flashFrame(false); } catch (_) { /* */ } });
 const qtPairs = () => qtPairStore || (qtPairStore = qt.pairStore(path.join(app.getPath('userData'), 'qt-pairs.json')));
 async function ensureQt() {
   if (qtSvc) return qtSvc;
@@ -810,7 +813,14 @@ async function ensureQt() {
       name: qtName(), kind: 'pc', dir: qtDir(), log: (...a) => log.w(...a),
       ask: () => true, // 配对过的直接收（没配对的在 quicktransfer 里就拒了）
       pairs: qtPairs(),
-      onPairCode: (c) => qtSend('qt-pair-code', c), // 对方要配对：显示 4 位配对码（null = 收起）
+      // 对方要配对：把窗口拿到最前面，弹窗问“接受 / 拒绝”
+      askPair: (o) => new Promise((resolve) => {
+        const id = String(++qtPairSeq);
+        qtPairAsks.set(id, resolve);
+        try { if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); win.flashFrame(true); } } catch (_) { /* */ }
+        qtSend('qt-pair-ask', { id, from: o.from, code: o.code });
+      }),
+      onPairCancel: () => { for (const r of qtPairAsks.values()) r(false); qtPairAsks.clear(); qtSend('qt-pair-ask-close', {}); },
       onPaired: (d) => qtSend('qt-paired', d),
       // 手机发来上传日志的密钥：这台电脑还没有密钥，或者“上传日志的设置”正开着，才收下（只收密钥，仓库不改）
       onKey: (k) => {
@@ -856,11 +866,9 @@ ipcMain.handle('qt-send', async (e, target, files) => {
     return { ok: false, error: err.message };
   }
 });
-ipcMain.handle('qt-pair-req', async (_e, target) => {
-  try { await qt.pairRequest({ host: target.host, port: target.port, pairs: qtPairs(), name: qtName() }); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; }
-});
-ipcMain.handle('qt-pair-confirm', async (_e, target, code) => {
-  try { const r = await qt.pairConfirm({ host: target.host, port: target.port, pairs: qtPairs(), name: qtName(), code }); if (r.ok) log.w('快传：和', r.name, '配对好了'); return r; } catch (err) { return { ok: false, error: err.message }; }
+ipcMain.handle('qt-pair-code', () => qt.pairCode());
+ipcMain.handle('qt-pair-req', async (_e, target, code) => {
+  try { const r = await qt.pairRequest({ host: target.host, port: target.port, pairs: qtPairs(), name: qtName(), code }); if (r.ok) log.w('快传：和', r.name, '配对好了'); return r; } catch (err) { return { ok: false, error: err.message }; }
 });
 ipcMain.handle('qt-pairs', () => qtPairs().list());
 ipcMain.handle('qt-unpair', (_e, id) => { qtPairs().remove(id); return qtPairs().list(); });

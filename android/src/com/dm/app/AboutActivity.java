@@ -201,7 +201,9 @@ public final class AboutActivity extends Activity {
     private void uploadLog() { uploadLog(false); }
 
     private void uploadLog(boolean agreed) {
-        final boolean own = !logPrefs().getString("token", "").isEmpty();
+        final String ownRepo = logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO);
+        // 自己填了密钥、仓库不是以前那个公开的代码仓库：传到自己的仓库；否则交给开发者
+        final boolean own = !logPrefs().getString("token", "").isEmpty() && !com.dm.core.LogUpload.OLD_REPO.equals(ownRepo);
         final com.dm.core.LogUpload.Builtin bi = own ? null : builtinLog();
         if (!own && bi == null) { logUploadSetup(this::uploadLog); return; }
         // 没填自己的密钥：日志交给开发者。第一次先说清楚传什么、给谁
@@ -223,7 +225,7 @@ public final class AboutActivity extends Activity {
                     com.dm.core.LogUpload.upload(bi.repo, bi.token, bi.branch, path, buildLog());
                     msg = Tr.t("日志已经交给开发者：") + path.substring(path.lastIndexOf('/') + 1);
                 } else {
-                    com.dm.core.LogUpload.upload(logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO), logPrefs().getString("token", ""), path, buildLog());
+                    com.dm.core.LogUpload.upload(ownRepo, logPrefs().getString("token", ""), com.dm.core.LogUpload.DEFAULT_REPO.equals(ownRepo) ? "main" : com.dm.core.LogUpload.BRANCH, path, buildLog());
                     msg = Tr.t("日志已上传：") + path.substring(path.lastIndexOf('/') + 1) + "\n\n" + Tr.t("跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。");
                 }
                 ok = true;
@@ -248,9 +250,10 @@ public final class AboutActivity extends Activity {
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), 0);
         box.addView(Ui.text(this, Tr.t("日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。\n\n密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥只存在这台手机上。"), 12.5f, Ui.MUTED, false));
         android.widget.EditText repo = new android.widget.EditText(this);
-        repo.setHint(Tr.t("仓库，例如 serven918/download-manager"));
+        repo.setHint(Tr.t("仓库，例如 serven918/dm-logs"));
         repo.setSingleLine(true);
-        repo.setText(logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO));
+        String savedRepo = logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO);
+        repo.setText(com.dm.core.LogUpload.OLD_REPO.equals(savedRepo) ? com.dm.core.LogUpload.DEFAULT_REPO : savedRepo);
         box.addView(repo, Ui.margins(Ui.lp(-1, -2), this, 0, 10, 0, 0));
         android.widget.EditText tok = new android.widget.EditText(this);
         tok.setHint(Tr.t("GitHub 密钥（github_pat_ 开头）"));

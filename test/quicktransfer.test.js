@@ -32,25 +32,25 @@ const assert = require('assert');
   assert(qt.safeName('../../etc/passwd') === 'passwd' && qt.safeName('a<b>.mp4') === 'a_b_.mp4');
   console.log('✓ 文件名里带路径的去掉，只留名字');
   svc.stop();
-  // 配对：没配对的不收；配对码对了以后直接收
+  // 配对：没配对的不收；对方点“接受”就配好，点“拒绝”3 分钟内不能再来
   {
-    const pa = qt.pairStore(path.join(tmp, 'pa.json')), pb = qt.pairStore(path.join(tmp, 'pb.json'));
-    let shown = null, paired = null;
+    const pa = qt.pairStore(path.join(tmp, 'pa.json')), pb = qt.pairStore(path.join(tmp, 'pb.json')), pc = qt.pairStore(path.join(tmp, 'pc.json'));
+    let asked = [], paired = null;
     const before = fs.readdirSync(recv).length;
-    const rx = await qt.start({ name: '电脑B', kind: 'pc', dir: recv, udpPort: 47997, ask: () => true, pairs: pb, onPairCode: (c) => { shown = c; }, onPaired: (x) => { paired = x; } });
-    // 不带签名直接发：不收
+    const rx = await qt.start({ name: '电脑B', kind: 'pc', dir: recv, udpPort: 47997, ask: () => true, pairs: pb,
+      askPair: async (o) => { asked.push(o.from); return o.from === '手机A'; }, onPaired: (x) => { paired = x; } });
     let r = await qt.send({ host: '127.0.0.1', port: rx.port, files: [src], from: '陌生人' });
     assert(!r.ok && fs.readdirSync(recv).length === before, '没配对的不收：' + JSON.stringify(r));
     r = await qt.send({ host: '127.0.0.1', port: rx.port, files: [src], from: '手机A', pairs: pa });
     assert(!r.ok && r.needPair && r.peer.name === '电脑B', '没配对：要先配对');
-    await qt.pairRequest({ host: '127.0.0.1', port: rx.port, pairs: pa, name: '手机A' });
-    assert(shown && /^\d{4}$/.test(shown.code) && shown.from === '手机A', '对方屏幕上显示配对码');
-    const wrongCode = shown.code === '0000' ? '1111' : '0000';
-    let c = await qt.pairConfirm({ host: '127.0.0.1', port: rx.port, pairs: pa, name: '手机A', code: wrongCode });
-    assert(!c.ok && c.wrong, '配对码错了不行');
-    c = await qt.pairConfirm({ host: '127.0.0.1', port: rx.port, pairs: pa, name: '手机A', code: shown.code });
-    assert(c.ok && paired && paired.from === '手机A' && pa.list().length === 1 && pb.list().length === 1 && shown === null, '配对码对了：两边都记下');
-    console.log('✓ 没配对的发不进来；对方显示配对码，填对了就配好');
+    let c = await qt.pairRequest({ host: '127.0.0.1', port: rx.port, pairs: pa, name: '手机A' });
+    assert(c.ok && asked[0] === '手机A' && paired && paired.from === '手机A' && pa.list().length === 1 && pb.list().length === 1, '对方点“接受”：两边都记下');
+    console.log('✓ 没配对的发不进来；对方弹窗点“接受”就配好，不用输配对码');
+    c = await qt.pairRequest({ host: '127.0.0.1', port: rx.port, pairs: pc, name: '别人C' });
+    assert(!c.ok && c.rejected && c.wait === 180 && pc.list().length === 0, '对方点“拒绝”：' + JSON.stringify(c));
+    c = await qt.pairRequest({ host: '127.0.0.1', port: rx.port, pairs: pc, name: '别人C' });
+    assert(!c.ok && c.blocked && c.wait > 170 && asked.length === 2, '拒绝后 3 分钟内再来：不再弹窗，直接不行：' + JSON.stringify(c));
+    console.log('✓ 点“拒绝”：3 分钟内它再来也不弹窗');
     r = await qt.send({ host: '127.0.0.1', port: rx.port, files: [src], from: '手机A', pairs: pa });
     assert(r.ok && r.sent === 1 && fs.readdirSync(recv).length === before + 1, '配对后直接收');
     pb.remove(pa.id);

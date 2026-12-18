@@ -349,10 +349,9 @@ public final class QuickActivity extends Activity {
                         }, myCtl);
                 QuickHub.hideProgress(this, true);
                 if (r.needPair) {
-                    // 还没配对：请对方显示配对码，这边输入，配好了接着发
-                    QuickTransfer.pairRequest(d.host, d.port, QuickHub.pairs(this), myName());
+                    // 还没配对：请对方点“接受”，配好了接着发
                     final String who = r.peerName.isEmpty() ? d.name : r.peerName;
-                    h.post(() -> { sending = false; showProg(null, 0, 0); askCode(d, files, who, Tr.t("第一次发给“") + who + Tr.t("”，要先配对（只要一次）。“") + who + Tr.t("”的屏幕上现在显示了 4 位配对码，请输入：")); });
+                    h.post(() -> { sending = false; showProg(null, 0, 0); pairThenSend(d, files, who); });
                     return;
                 }
                 msg = r.ok ? Tr.t("已发给 ") + d.name + "：" + r.sent + Tr.t(" 个文件")
@@ -373,33 +372,40 @@ public final class QuickActivity extends Activity {
         }, "DM-快传-发送").start();
     }
 
-    /** 输入对方屏幕上的配对码，配好了接着发 */
-    private void askCode(DeviceLite d, List<QuickTransfer.Source> files, String who, String msg) {
+    /** 请对方点“接受”配对：等的时候显示“等待对方同意”，配好了接着发 */
+    private void pairThenSend(DeviceLite d, List<QuickTransfer.Source> files, String who) {
         if (!alive) return;
-        android.widget.EditText in = new android.widget.EditText(this);
-        in.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        in.setHint(Tr.t("4 位数字"));
-        in.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
-        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
-        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
-        box.addView(in);
-        new Tr.Builder(this).setTitle("和对方配对").setMessage(msg).setView(box)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("配对", (dd, w) -> {
-                    String code = in.getText().toString();
-                    new Thread(() -> {
-                        int r;
-                        try { r = QuickTransfer.pairConfirm(d.host, d.port, QuickHub.pairs(this), myName(), code); } catch (Exception e) { r = -2; }
-                        final int fr = r;
-                        h.post(() -> {
-                            if (fr == 1) { Tr.toast(this, Tr.t("已和“") + who + Tr.t("”配对，以后直接发"), Toast.LENGTH_SHORT).show(); drawPairs(); doSend(d, files); }
-                            else if (fr == 0) askCode(d, files, who, Tr.t("配对码不对，请再看一下“") + who + Tr.t("”屏幕上的 4 位数字："));
-                            else Tr.toast(this, "配对码错太多次或者超时了，请重新发一次", Toast.LENGTH_LONG).show();
-                        });
-                    }, "DM-快传-配对").start();
-                })
+        final boolean[] canceled = {false};
+        final String code = QuickTransfer.newPairCode();
+        TextView cd = Ui.text(this, code, 38, Ui.TEXT, true);
+        cd.setGravity(android.view.Gravity.CENTER);
+        cd.setLetterSpacing(0.35f);
+        cd.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        cd.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
+        final android.app.AlertDialog wait = new Tr.Builder(this).setTitle("等待对方同意")
+                .setMessage(Tr.t("第一次发给“") + who + Tr.t("”，要先配对（只要一次）。") + "\n" + Tr.t("看一下“") + who + Tr.t("”上显示的配对码是不是也是这 4 个数字，一样就在那边点“接受”。"))
+                .setView(cd)
+                .setNegativeButton("取消", (dd, w) -> canceled[0] = true)
+                .setCancelable(false)
                 .show();
-        in.requestFocus();
+        new Thread(() -> {
+            QuickTransfer.PairResult pr;
+            String err = null;
+            try { pr = QuickTransfer.pairRequest(d.host, d.port, QuickHub.pairs(this), myName(), code); } catch (Exception e) { pr = null; err = e.getMessage(); }
+            final QuickTransfer.PairResult fr = pr;
+            final String fe = err;
+            h.post(() -> {
+                try { wait.dismiss(); } catch (Exception ignored) { }
+                if (canceled[0] || !alive) return;
+                if (fr == null) { Tr.toast(this, Tr.t("配对失败：") + fe, Toast.LENGTH_LONG).show(); return; }
+                if (fr.ok) { Tr.toast(this, Tr.t("已和“") + who + Tr.t("”配对，以后直接发"), Toast.LENGTH_SHORT).show(); drawPairs(); doSend(d, files); return; }
+                String m = fr.rejected ? Tr.t("“") + who + Tr.t("”拒绝了配对，3 分钟后才能再试")
+                        : fr.blocked ? Tr.t("“") + who + Tr.t("”刚拒绝过，") + Math.max(1, (fr.wait + 59) / 60) + Tr.t(" 分钟后再试")
+                        : fr.busy ? Tr.t("“") + who + Tr.t("”上正在问，请在对方设备上点“接受”")
+                        : Tr.t("“") + who + Tr.t("”没有回应，请在对方设备上看一下");
+                Tr.toast(this, m, Toast.LENGTH_LONG).show();
+            });
+        }, "DM-快传-配对").start();
     }
 
     @Override

@@ -5,9 +5,18 @@
   window.__dmFeedAds = 1;
   var LABEL = /^(광고|스폰서|Sponsored|Sponsorisé|Gesponsert|Patrocinado|Patrocinada|Sponsorizzato|Gesponsord|Sponsrad|Reklam|Реклама|広告|スポンサー|广告|廣告|赞助|贊助|赞助内容|贊助內容|โฆษณา|Iklan|Bersponsor|Được tài trợ|Quảng cáo|Ad|Promoted)$/i;
   var CARD = 'article, [role="article"], div[data-pagelet^="FeedUnit"]';
-  function hide(el) { el.style.setProperty('display', 'none', 'important'); el.setAttribute('data-dm-ad', '1'); }
+  // 查过的帖子记在这里，不往网页上写记号（Instagram 的网页一被改动就重画，往下翻几个视频后会一闪一闪）
+  var done = new WeakSet();
+  var IG = /(^|\.)instagram\.com$/i.test(location.hostname);
+  function hide(el) {
+    done.add(el);
+    // Instagram：只让广告看不见，不改它占的高度。它的列表是边滑边算高度的，广告一下子变没了，
+    // 后面的帖子会跳来跳去、视频一闪一闪（往下翻到第一个广告，一般是第五、六个帖子时开始）
+    if (IG) el.style.setProperty('visibility', 'hidden', 'important');
+    else el.style.setProperty('display', 'none', 'important');
+  }
   function check(card) {
-    if (card.hasAttribute('data-dm-ad') || card.hasAttribute('data-dm-ok')) return;
+    if (done.has(card)) return;
     var top = card.getBoundingClientRect().top;
     var els = card.querySelectorAll('span, a, div, h2, h3');
     for (var i = 0; i < els.length && i < 400; i++) {
@@ -21,7 +30,7 @@
       return;
     }
     // 加载完、有内容了还没有标签的帖子：不再反复检查
-    if ((card.textContent || '').length > 40 && card.getBoundingClientRect().height > 200) card.setAttribute('data-dm-ok', '1');
+    if ((card.textContent || '').length > 40 && card.getBoundingClientRect().height > 200) done.add(card);
   }
   function scan() {
     var cards = document.querySelectorAll(CARD);

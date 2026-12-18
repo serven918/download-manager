@@ -11,7 +11,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULT_REPO = 'serven918/download-manager';
+const DEFAULT_REPO = 'serven918/dm-logs';
+// 以前的默认仓库（公开的代码仓库）：日志已经搬到私有的 dm-logs，以前填的这个不再用，改用软件里带的
+const OLD_REPO = 'serven918/download-manager';
 const BRANCH = 'dm-logs';
 const MAX_BYTES = 3 * 1024 * 1024;
 let API = 'https://api.github.com';
@@ -85,13 +87,15 @@ function store(dir, safe, peers = [], builtinDir = __dirname) {
   return {
     get() {
       const o = read(), b = best(), bi = builtinOf();
-      return { repo: o.repo || (b && b.repo) || DEFAULT_REPO, hasToken: !!b || !!bi, own: !!b, builtin: !b && !!bi, from: (b && b.from) || '', agreed: !!o.agreed };
+      return { repo: (o.repo && o.repo !== OLD_REPO ? o.repo : '') || (b && b.repo !== OLD_REPO && b.repo) || DEFAULT_REPO, hasToken: !!b || !!bi, own: !!b, builtin: !b && !!bi, from: (b && b.from) || '', agreed: !!o.agreed };
     },
     token() { const b = best(); if (b) return dec(b); const bi = builtinOf(); return bi ? bi.token : ''; },
     /** 这次传到哪里：自己填了密钥就传自己的仓库，没填就传开发者日志仓库 */
     target() {
       const b = best();
-      if (b) return { repo: read().repo || b.repo || DEFAULT_REPO, token: dec(b), branch: BRANCH, builtin: false };
+      const repo = b ? read().repo || b.repo || DEFAULT_REPO : '';
+      // 自己填了密钥：传到自己的仓库（dm-logs 这种只放日志的仓库用 main 分支）；以前默认的公开代码仓库不再用
+      if (b && repo !== OLD_REPO) return { repo, token: dec(b), branch: repo === DEFAULT_REPO ? 'main' : BRANCH, builtin: false };
       const bi = builtinOf();
       return bi ? { repo: bi.repo, token: bi.token, branch: bi.branch, builtin: true } : null;
     },

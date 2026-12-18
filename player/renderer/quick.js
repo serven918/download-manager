@@ -41,7 +41,7 @@
   function render() {
     box.innerHTML = `<div class="qt-card">
       <div class="qt-head"><b>内网快传</b><span class="grow"></span><button class="ib small" data-a="close" title="关闭">✕</button></div>
-      <div class="muted small">同一个 Wi-Fi 里的电脑和手机互相传视频，不经过网络、不限大小。对方开着 DM 就能找到。第一次发给一台设备要配对一次（输对方屏幕上的 4 位配对码），以后直接收，不用点接收。</div>
+      <div class="muted small">同一个 Wi-Fi 里的电脑和手机互相传视频，不经过网络、不限大小。对方开着 DM 就能找到。第一次发给一台设备要配对一次（对方点“接受”），以后直接收，不用点接收。</div>
       <div class="qt-me">本机：<b>${esc(info.name)}</b><span class="muted">　地址 ${esc((info.ips[0] || '127.0.0.1') + ':' + info.port)}</span>${info.udpOk ? '' : '<div class="qt-warn">自动发现用不了：让对方手动填上面的地址</div>'}</div>
       ${preset ? `<div class="qt-preset">要发的：${preset.length} 个文件。点下面设备旁边的“发文件”就发过去</div>` : ''}
       <div class="qt-sec">附近的设备<span class="muted small" id="qtScan">　正在找…</span></div>
@@ -169,31 +169,43 @@
       showProg('', 0, 0);
     }
   }
-  /** 和对方配对：对方屏幕上出现 4 位配对码，在这里输入 */
+  /** 和对方配对：对方屏幕上弹出“接受 / 拒绝”，这边等它点 */
   async function pair(d, peerName) {
     const who = peerName || d.name;
-    const q = await window.dmp.qtPairReq({ host: d.host, port: d.port });
-    if (!q.ok) { toast('配对失败：' + (q.error || ''), 4000); return false; }
-    let msg = `第一次发给“${who}”，要先配对（只要一次）。“${who}”的屏幕上现在显示了 4 位配对码，请输入：`;
-    for (;;) {
-      const c = await choose('和对方配对', msg, [{ id: 'ok', label: '配对', primary: true }], [{ key: 'code', placeholder: '4 位数字' }]);
-      if (!c) return false;
-      const r = await window.dmp.qtPairConfirm({ host: d.host, port: d.port }, c.values.code);
-      if (r.ok) { toast(`已和“${r.name || who}”配对，以后直接发`); renderPairs(); return true; }
-      if (r.wrong) { msg = `配对码不对，请再看一下“${who}”屏幕上的 4 位数字：`; continue; }
-      toast(r.error ? '配对失败：' + r.error : '配对码错太多次或者超时了，请重新发一次', 4000);
-      return false;
-    }
+    const code = await window.dmp.qtPairCode();
+    const w = pairCard({ icon: '⇄', title: '等待对方同意', code, text: `第一次发给“${who}”，要先配对（只要一次）。\n看一下“${who}”上显示的配对码是不是也是这 4 个数字，一样就在那边点“接受”。`, buttons: [{ id: 'cancel', label: '取消' }] });
+    let canceled = false;
+    w.on((id) => { if (id === 'cancel') { canceled = true; w.close(); } });
+    const r = await window.dmp.qtPairReq({ host: d.host, port: d.port }, code);
+    w.close();
+    if (canceled) return false;
+    if (r.ok) { toast(`已和“${r.name || who}”配对，以后直接发`); renderPairs(); return true; }
+    if (r.rejected) toast(`“${who}”拒绝了配对，3 分钟后才能再试`, 4000);
+    else if (r.blocked) toast(`“${who}”刚拒绝过，${Math.ceil((r.wait || 0) / 60)} 分钟后再试`, 4000);
+    else if (r.timeout) toast(`“${who}”没有回应，请在对方设备上看一下`, 4000);
+    else if (r.busy) toast(`“${who}”上正在问，请在对方设备上点“接受”`, 4000);
+    else toast('配对失败：' + (r.error || ''), 4000);
+    return false;
   }
-  // 别人要和这台电脑配对：显示配对码（配好了或者作废了就收起）
-  let codeBox = null;
-  window.dmp.onQtPairCode((c) => {
-    if (!c) { if (codeBox) codeBox.hidden = true; return; }
-    if (!codeBox) { codeBox = document.createElement('div'); codeBox.id = 'qtPairBox'; codeBox.className = 'logup-mask'; document.body.appendChild(codeBox); }
-    codeBox.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 8px">快传配对</h3><div class="m-text">“${esc(c.from)}”想和这台电脑配对，配好以后它发的文件直接收。<br>在“${esc(c.from)}”上输入这个配对码：</div><div class="bm-code" data-no-tr>${esc(c.code)}</div><div class="muted small">不是你自己的设备就不要告诉对方，关掉这个窗口就行。</div><div class="actions"><span class="grow"></span><button class="btn" data-a="x">关闭</button></div></div>`;
-    codeBox.hidden = false;
-    $('[data-a=x]', codeBox).onclick = () => { codeBox.hidden = true; };
+  /** 配对用的卡片（在最上面）：图标、标题、说明、按钮 */
+  function pairCard({ icon, title, text, buttons, code }) {
+    const m = document.createElement('div');
+    m.className = 'qtpair-mask';
+    m.innerHTML = `<div class="qtpair-card"><div class="qtpair-ic">${esc(icon)}</div><h3>${esc(title)}</h3>${code ? `<div class="qtpair-code" data-no-tr>${esc(code)}</div><div class="qtpair-cl">配对码</div>` : ''}<p>${esc(text).replace(/\n/g, '<br>')}</p><div class="qtpair-btns">${buttons.map((b) => `<button class="qtpair-b ${b.cls || ''}" data-id="${b.id}">${esc(b.label)}</button>`).join('')}</div></div>`;
+    document.body.appendChild(m);
+    let cb = () => {};
+    m.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => cb(b.dataset.id); });
+    return { on: (f) => { cb = f; }, close: () => m.remove(), el: m };
+  }
+  // 别人要和这台电脑配对：弹在最上面，“接受”就配好，“拒绝”的话 3 分钟内它不能再来
+  const asks = new Map();
+  window.dmp.onQtPairAsk((o) => {
+    const c = pairCard({ icon: '📱', title: '快传配对', code: o.code, text: `“${o.from}”想和这台电脑配对。\n${o.code ? '对方屏幕上的配对码也是这 4 个数字的话，点“接受”。' : ''}接受以后，它发来的文件直接收。\n不认识的设备请点“拒绝”（3 分钟内它不能再来）。`,
+      buttons: [{ id: 'no', label: '拒绝', cls: 'no' }, { id: 'yes', label: '接受', cls: 'yes' }] });
+    asks.set(o.id, c);
+    c.on((id) => { window.dmp.qtPairAnswer(o.id, id === 'yes'); asks.delete(o.id); c.close(); if (id === 'no') toast(`已拒绝“${o.from}”`); });
   });
+  window.dmp.onQtPairAskClose(() => { for (const c of asks.values()) c.close(); asks.clear(); });
   window.dmp.onQtPaired((d) => { toast(`已和“${d.from}”配对，以后它发的文件直接收`, 4000); renderPairs(); });
   window.dmp.onQtSendProgress((p) => { if (box && $('[data-a=pause]', box) && $('[data-a=pause]', box).textContent === '继续') return; showProg(`正在发送 ${p.i + 1} / ${p.count}：${p.name}`, p.totalSent, p.total); });
   window.dmp.onQtRecvProgress((p) => showProg(`正在接收（来自 ${p.from}）：${p.name}`, p.got, p.size));

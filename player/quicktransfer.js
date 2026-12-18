@@ -10,9 +10,8 @@
  * 4. 收到的文件放进接收文件夹，同名的自动加 (1)、(2)…，不会覆盖
  * 5. 配对（和书签同步一样，只要配一次）：没配对过的设备发不进来。
  *    POST /hello → {id, name, kind}（对方的编号）
- *    POST /pair-req {id, name} → 对方屏幕上显示 4 位配对码；POST /pair {id, name, code} → 码对了回 {ok, key, id, name}，两边记下同一个密钥
+ *    POST /pair-req {id, name} → 对方弹窗问“接受 / 拒绝”：接受回 {ok, key, id, name}，两边记下同一个密钥；拒绝的话 3 分钟内不能再请求
  *    以后 /offer 带 X-DM-Pair（自己的编号）、X-DM-Time、X-DM-Sig（用密钥对“时间\n内容”算的签名），对方认得才收；
- *    配对码错 5 次就作废，要重新请求
  */
 const dgram = require('dgram');
 const http = require('http');
@@ -23,7 +22,7 @@ const crypto = require('crypto');
 
 const UDP_PORT = 47124;
 const ASK_TIMEOUT = 120 * 1000;
-const PAIR_TIMEOUT = 3 * 60 * 1000;
+const BLOCK_MS = 3 * 60 * 1000; // 拒绝配对后 3 分钟内不能再来
 function sign(key, ts, body) { return crypto.createHmac('sha256', key).update(String(ts) + '\n' + body).digest('hex'); }
 
 function lanIPs() {
@@ -64,10 +63,11 @@ function uniquePath(dir, name) {
  *  onProgress({token, i, name, got, size})、onFile({path, name, size, from})、onDone({token, from, count})
  * 返回 Promise<{ port, ips, udpOk, stop() }>
  */
-function start({ name, kind = 'pc', dir, ask, pairs = null, onPairCode = () => {}, onPaired = () => {}, onKey = () => false, onProgress = () => {}, onFile = () => {}, onDone = () => {}, log = () => {}, udpPort = UDP_PORT }) {
+function start({ name, kind = 'pc', dir, ask, pairs = null, askPair = () => false, onPairCancel = () => {}, onPaired = () => {}, onKey = () => false, onProgress = () => {}, onFile = () => {}, onDone = () => {}, log = () => {}, udpPort = UDP_PORT }) {
   return new Promise((resolve, reject) => {
     const offers = new Map(); // token → {files, from, got:Set}
-    let pending = null; // 正在配对：{pid, from, code, wrong, t}
+    const blocked = new Map(); // 拒绝过的：对方编号 → 到什么时候之前不能再来
+    const asking = new Set(); // 正在问的
     const server = http.createServer((req, res) => {
       const done = (status, body) => { if (!res.headersSent) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); } };
       const u = new URL(req.url, 'http://x');
@@ -80,27 +80,22 @@ function start({ name, kind = 'pc', dir, ask, pairs = null, onPairCode = () => {
       };
       if (u.pathname === '/hello') { req.resume(); return done(200, { id: pairs ? pairs.id : '', name, kind }); }
       if (u.pathname === '/pair-req' && pairs) {
-        return readJson((o) => {
-          const pid = String(o.id || '').slice(0, 64), from = String(o.name || '').slice(0, 60) || '对方';
+        // 别人要配对：这边弹窗问“接受 / 拒绝”。接受就配好（不用输配对码）；拒绝的话 3 分钟内它不能再来
+        return readJson(async (o) => {
+          const pid = String(o.id || '').slice(0, 64), from = String(o.name || '').slice(0, 60) || '对方', code = /^\d{4}$/.test(String(o.code || '')) ? String(o.code) : '';
           if (!pid) return done(400, { error: 'bad' });
-          pending = { pid, from, code: String(crypto.randomInt(0, 10000)).padStart(4, '0'), wrong: 0, t: Date.now() };
+          const until = blocked.get(pid) || 0;
+          if (until > Date.now()) return done(403, { error: 'blocked', wait: Math.ceil((until - Date.now()) / 1000) });
+          if (asking.has(pid)) return done(409, { error: 'busy' });
+          asking.add(pid);
           log('快传：', from, '要配对');
-          onPairCode({ code: pending.code, from });
-          done(200, { ok: true });
-        });
-      }
-      if (u.pathname === '/pair' && pairs) {
-        return readJson((o) => {
-          const pid = String(o.id || '').slice(0, 64);
-          if (!pending || pending.pid !== pid || Date.now() - pending.t > PAIR_TIMEOUT) return done(403, { error: 'expired' });
-          if (String(o.code || '') !== pending.code) {
-            if (++pending.wrong >= 5) { pending = null; onPairCode(null); return done(403, { error: 'expired' }); }
-            return done(403, { error: 'code' });
-          }
-          const from = pending.from;
-          pending = null;
+          let yes = false, timer;
+          try { yes = await Promise.race([Promise.resolve(askPair({ from, code, ip: req.socket.remoteAddress })), new Promise((r) => { timer = setTimeout(() => r(null), ASK_TIMEOUT); })]); } catch (_) { yes = false; }
+          clearTimeout(timer);
+          asking.delete(pid);
+          if (yes === null) { onPairCancel({ from }); return done(403, { error: 'timeout' }); }
+          if (!yes) { blocked.set(pid, Date.now() + BLOCK_MS); log('快传：拒绝了', from, '的配对'); return done(403, { error: 'rejected', wait: BLOCK_MS / 1000 }); }
           const key = pairs.add(pid, from);
-          onPairCode(null);
           onPaired({ from });
           log('快传：和', from, '配对好了');
           done(200, { ok: true, key, id: pairs.id, name });
@@ -335,16 +330,17 @@ async function send({ host, port, files, from, pairs = null, ctl = {}, onProgres
   return { ok: true, sent };
 }
 
-/** 请对方显示配对码 */
-async function pairRequest({ host, port, pairs, name }) {
-  const r = await post(host, port, '/pair-req', JSON.stringify({ id: pairs.id, name }), { 'Content-Type': 'application/json' });
-  if (r.status !== 200) throw new Error(r.status === 404 ? '对方的 DM 版本太旧，请先更新' : '对方出错了（' + r.status + '）');
-}
-/** 填对方屏幕上的配对码：对了就记下密钥，返回 {ok}；错了 {ok:false, wrong:true}；作废了 {ok:false, expired:true} */
-async function pairConfirm({ host, port, pairs, name, code }) {
-  const r = await post(host, port, '/pair', JSON.stringify({ id: pairs.id, name, code: String(code || '').trim() }), { 'Content-Type': 'application/json' });
+/**
+ * 请对方配对：对方弹窗点“接受”就配好（返回 {ok:true, name}）；
+ * 点“拒绝” {ok:false, rejected:true, wait 秒}；3 分钟内再来 {ok:false, blocked:true, wait}；没人点 {ok:false, timeout:true}
+ */
+/** code：两边屏幕上都显示的 4 位配对码，用来确认是同一台设备（不用输入） */
+async function pairRequest({ host, port, pairs, name, code = '' }) {
+  const r = await post(host, port, '/pair-req', JSON.stringify({ id: pairs.id, name, code }), { 'Content-Type': 'application/json' });
   if (r.status === 200 && r.body.ok && r.body.key && r.body.id) { pairs.add(String(r.body.id), String(r.body.name || ''), String(r.body.key)); return { ok: true, name: r.body.name }; }
-  return { ok: false, wrong: r.body && r.body.error === 'code', expired: !(r.body && r.body.error === 'code') };
+  if (r.status === 404) throw new Error('对方的 DM 版本太旧，请先更新');
+  const e = (r.body && r.body.error) || '';
+  return { ok: false, rejected: e === 'rejected', blocked: e === 'blocked', timeout: e === 'timeout', busy: e === 'busy', wait: Number(r.body && r.body.wait) || 0 };
 }
 
 /** 配对记录存在一个 json 文件里：{id, pairs:{对方编号:{key,name,at}}} */
@@ -379,4 +375,7 @@ async function sendKey({ host, port, from, token }) {
   return r.status === 200 && !!r.body.ok;
 }
 
-module.exports = { start, find, send, sendKey, pairRequest, pairConfirm, pairStore, lanIPs, safeName, UDP_PORT };
+/** 生成 4 位配对码 */
+const pairCode = () => String(crypto.randomInt(0, 10000)).padStart(4, '0');
+
+module.exports = { pairCode, start, find, send, sendKey, pairRequest, pairStore, lanIPs, safeName, UDP_PORT };

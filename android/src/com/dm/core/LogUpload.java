@@ -18,7 +18,9 @@ public final class LogUpload {
     private LogUpload() { }
 
     public static String api = "https://api.github.com";
-    public static final String DEFAULT_REPO = "serven918/download-manager";
+    public static final String DEFAULT_REPO = "serven918/dm-logs";
+    /** 以前的默认仓库（公开的代码仓库）：日志已经搬到私有的 dm-logs，以前填的这个不再用 */
+    public static final String OLD_REPO = "serven918/download-manager";
     public static final String BRANCH = "dm-logs";
     /** 日志太长时只传最后这么多（GitHub 一次最好别太大） */
     public static final int MAX_BYTES = 3 * 1024 * 1024;

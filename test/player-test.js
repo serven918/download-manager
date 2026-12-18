@@ -649,14 +649,16 @@ app.whenReady().then(async () => {
       // 没配对的发不进来；配对：电脑上显示 4 位配对码，手机输入后以后直接收
       const pa = qtm.pairStore(pathx.join(osx.tmpdir(), 'qt-test-pairs-' + Date.now() + '.json'));
       const s0 = await qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机', pairs: pa });
-      await qtm.pairRequest({ host: '127.0.0.1', port, pairs: pa, name: '测试手机' });
+      const pq = qtm.pairRequest({ host: '127.0.0.1', port, pairs: pa, name: '测试手机' });
+      await sleep(600);
+      const card = await js(`(function(){var m=document.querySelector('.qtpair-mask');if(!m)return null;var z=getComputedStyle(m).zIndex;return {text:m.textContent,z:+z,btns:[...m.querySelectorAll('button')].map(function(b){return b.textContent})};})()`);
+      await shot('p-qtpair.png');
+      await js(`document.querySelector('.qtpair-mask .qtpair-b.yes').click()`);
+      const pc = await pq;
       await sleep(500);
-      const code = await js(`(document.querySelector('#qtPairBox .bm-code') || {}).textContent || ''`);
-      const pc = await qtm.pairConfirm({ host: '127.0.0.1', port, pairs: pa, name: '测试手机', code });
-      await sleep(500);
-      const boxGone = await js(`!document.getElementById('qtPairBox') || document.getElementById('qtPairBox').hidden`);
+      const boxGone = await js(`!document.querySelector('.qtpair-mask')`);
       const pairRows = await js(`document.querySelectorAll('#qtPairs .qt-row').length`);
-      check(s0.needPair && /^\d{4}$/.test(code) && pc.ok && boxGone && pairRows === 1, `快传配对：没配对的发不进来；电脑上显示配对码（${code}），手机输入后配好，列在“已配对的设备”里`);
+      check(s0.needPair && card && /测试手机/.test(card.text) && card.z >= 400 && card.btns.join() === '拒绝,接受' && pc.ok && boxGone && pairRows === 1, `快传配对：没配对的发不进来；电脑上最上面弹出“拒绝 / 接受”，点接受就配好，列在“已配对的设备”里（${JSON.stringify(card && card.btns)}）`);
       const sendP = qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机', pairs: pa });
       const sr = await sendP; // 配对过：不用点“接收”，直接收
       await sleep(1200);
@@ -675,7 +677,7 @@ app.whenReady().then(async () => {
       await js(`__dmpLogup.uploadLog()`);
       await sleep(600);
       const setupShown = await js(`!!document.getElementById('logupBox') && !document.getElementById('logupBox').hidden`);
-      await js(`document.querySelector('#logupBox [data-k=repo]').value = 'serven918/download-manager'; document.querySelector('#logupBox [data-k=token]').value = 'github_pat_test'; document.querySelector('#logupBox [data-a=ok]').click()`);
+      await js(`document.querySelector('#logupBox [data-k=repo]').value = 'serven918/dm-logs'; document.querySelector('#logupBox [data-k=token]').value = 'github_pat_test'; document.querySelector('#logupBox [data-a=ok]').click()`);
       for (let i = 0; i < 20 && !ghGot.length; i++) await sleep(300);
       const g = ghGot[0] || {};
       let body = {};
@@ -683,8 +685,8 @@ app.whenReady().then(async () => {
       const txt = body.content ? Buffer.from(body.content, 'base64').toString('utf8') : '';
       await sleep(500);
       const done = await js(`document.querySelector('#logupBox h3') ? document.querySelector('#logupBox h3').textContent : ''`);
-      check(done === '上传好了' && setupShown && g.m === 'PUT' && /^\/repos\/serven918\/download-manager\/contents\/logs\/player\//.test(g.u) && g.auth === 'Bearer github_pat_test' && body.branch === 'dm-logs' && /== 日志 ==/.test(txt),
-        `上传日志：第一次先填仓库和密钥，填好后传到 dm-logs 分支，传完弹出“${done}”（${g.m} ${g.u}）`);
+      check(done === '上传好了' && setupShown && g.m === 'PUT' && /^\/repos\/serven918\/dm-logs\/contents\/logs\/player\//.test(g.u) && g.auth === 'Bearer github_pat_test' && body.branch === 'main' && /== 日志 ==/.test(txt),
+        `上传日志：第一次先填仓库和密钥，填好后传到私有的 dm-logs 仓库，传完弹出“${done}”（${g.m} ${g.u}）`);
       await js(`document.querySelector('#logupBox [data-a=ok]') && document.querySelector('#logupBox [data-a=ok]').click()`);
     }
 

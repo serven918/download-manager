@@ -55,11 +55,14 @@ function dmDlButton(send) {
   // 不插进 Instagram 自己的页面里（它的页面是程序一直在重画的，插进去会让它出错、变白），而是浮在保存图标左边
   function igSave(x) {
     if (!IG) return null;
+    if (x.sb && x.sb.isConnected && x.sbArt && x.sbArt.contains(x.v)) return x.sb; // 找过了就不再找
     var art = x.v.closest('article');
     if (!art) return null;
     var sv = art.querySelector(SAVE);
     if (!sv) return null;
-    return sv.closest('[role=button],button,a') || sv;
+    x.sbArt = art;
+    x.sb = sv.closest('[role=button],button,a') || sv;
+    return x.sb;
   }
   function igInline(x) {
     var sb = igSave(x);
@@ -166,8 +169,11 @@ function dmDlButton(send) {
       for (var k = btns.length - 1; k >= 0; k--) {
         var x = btns[k];
         if (!x.v.isConnected) { x.b.remove(); if (x.ib) x.ib.remove(); btns.splice(k, 1); continue; }
-        if (igInline(x)) { set(x.b, 'display', 'none'); continue; } // Instagram 帖子：图标在下面那一排
         var r = x.v.getBoundingClientRect();
+        // 离屏幕远的视频（Instagram 往下翻，上面翻过的都还留着）：直接藏起来，不再去量、去找，
+        // 不然翻到第五、六个视频以后每次滑动要算很多东西，网页会卡、一闪一闪
+        if (r.bottom < -300 || r.top > innerHeight + 300) { set(x.b, 'display', 'none'); if (x.ib) set(x.ib, 'display', 'none'); continue; }
+        if (igInline(x)) { set(x.b, 'display', 'none'); continue; } // Instagram 帖子：图标在下面那一排
         var cs = getComputedStyle(x.v);
         // 太小的（预览小图、广告角标）和看不见的不显示
         var ok = r.width >= 160 && r.height >= 90 && r.bottom > 50 && r.top < innerHeight - 50 && r.right > 50 && r.left < innerWidth - 50
@@ -178,7 +184,10 @@ function dmDlButton(send) {
           var bx = Math.round(Math.min(innerWidth - 92, Math.max(4, r.right - 92))); // 比右上角再往左一格，免得挡住网页自己右上角的按钮
           var by = Math.round(Math.min(innerHeight - 46, Math.max(4, r.top + 8)));
           // 视频上半截被网站顶栏（搜索框那一条）盖着时：往下挪，直到真的落在视频画面上
-          by = freeY(x, bx + 19, by, Math.min(r.bottom - 60, innerHeight - 46));
+          // （只在视频位置变了时才重新找，找一次要问网页好几次“这里最上面是什么”）
+          var fk = bx + ',' + Math.round(r.top) + ',' + Math.round(r.bottom);
+          if (x.fk !== fk) { x.fk = fk; x.fy = freeY(x, bx + 19, by, Math.min(r.bottom - 60, innerHeight - 46)); }
+          by = x.fy;
           set(x.b, 'left', bx + 'px');
           set(x.b, 'top', by + 'px');
         }
@@ -187,7 +196,9 @@ function dmDlButton(send) {
     } catch (e) { /* 网页还没准备好 */ }
   }
   setInterval(update, 600);
-  addEventListener('scroll', update, true);
+  // 滑动时一帧最多更新一次（滑动事件一秒能来几十次）
+  var queued = false;
+  addEventListener('scroll', function () { if (queued) return; queued = true; requestAnimationFrame(function () { queued = false; update(); }); }, true);
   addEventListener('resize', update);
   update();
 }
