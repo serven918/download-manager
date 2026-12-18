@@ -795,27 +795,33 @@ ipcMain.handle('vault-unhide', (_e, ids) => { const back = vault.unhide(ids); lo
 ipcMain.handle('vault-delete-hidden', async (_e, ids) => { const r = await vault.deleteHidden(ids); forgetInDM(r.origs); log.w(`删除隐藏的视频 ${r.count} 个（${r.files} 个文件移到回收站）`); return r; });
 // ---------- 内网快传（和安卓 DM 播放器互相传文件，见 quicktransfer.js） ----------
 const qt = require('./quicktransfer');
-let qtSvc = null, qtSender = null, qtAskN = 0;
+let qtSvc = null, qtSender = null, qtAskN = 0, qtStarting = null;
 const qtAsks = new Map();
-const qtSend = (ch, x) => { try { if (qtSender && !qtSender.isDestroyed()) qtSender.send(ch, x); } catch (_) { /* 窗口关了 */ } };
+const qtSend = (ch, x) => { const w = qtSender && !qtSender.isDestroyed() ? qtSender : (win && !win.isDestroyed() ? win.webContents : null); try { if (w) w.send(ch, x); } catch (_) { /* 窗口关了 */ } };
 const qtName = () => require('os').hostname() || '电脑';
 const qtDir = () => path.join(app.getPath('downloads'), 'DM快传');
-ipcMain.handle('qt-open', async (e) => {
-  qtSender = e.sender;
-  if (!qtSvc) {
-    qtSvc = await qt.start({
+// DM-player 开着（缩到托盘也算）就一直能收：不用先打开“快传”窗口，也不用点“接收”，收到后提示并加进播放列表（用户要求）
+async function ensureQt() {
+  if (qtSvc) return qtSvc;
+  if (!qtStarting) {
+    qtStarting = qt.start({
       name: qtName(), kind: 'pc', dir: qtDir(), log: (...a) => log.w(...a),
-      // 对方要发文件过来：问一声（页面里弹框），2 分钟没回答就算不接收
-      ask: (o) => new Promise((resolve) => { const id = ++qtAskN; qtAsks.set(id, resolve); qtSend('qt-ask', { id, from: o.from, files: o.files }); }),
+      ask: () => true, // 直接收
       onProgress: (p) => qtSend('qt-recv-progress', p),
       onFile: (f) => qtSend('qt-file', f),
       onDone: (d) => qtSend('qt-recv-done', d),
-    });
+    }).then((s) => { qtSvc = s; return s; }).finally(() => { qtStarting = null; });
   }
-  return { name: qtName(), port: qtSvc.port, ips: qt.lanIPs(), udpOk: qtSvc.udpOk, dir: qtDir() };
+  return qtStarting;
+}
+app.whenReady().then(() => { if (!RESTORE_ONLY) setTimeout(() => ensureQt().then(() => { if (!qtSender && win) qtSender = win.webContents; }).catch((e) => log.w('快传打不开', e.message)), 2000); });
+ipcMain.handle('qt-open', async (e) => {
+  qtSender = e.sender;
+  const s = await ensureQt();
+  return { name: qtName(), port: s.port, ips: qt.lanIPs(), udpOk: s.udpOk, dir: qtDir() };
 });
 ipcMain.handle('qt-answer', (_e, id, yes) => { const r = qtAsks.get(id); qtAsks.delete(id); if (r) r(!!yes); });
-ipcMain.handle('qt-close', () => { if (qtSvc) { qtSvc.stop(); qtSvc = null; log.w('快传：停止等待'); } for (const r of qtAsks.values()) r(false); qtAsks.clear(); });
+ipcMain.handle('qt-close', () => { /* 关掉窗口也一直能收，不停 */ });
 ipcMain.handle('qt-find', async () => (await qt.find({ timeout: 1200 })).filter((d) => !(d.self && qtSvc && d.port === qtSvc.port)));
 ipcMain.handle('qt-pick', async () => {
   const r = await dialog.showOpenDialog(win, { title: '选择要发给对方的文件', properties: ['openFile', 'multiSelections'],
@@ -990,6 +996,8 @@ ipcMain.handle('set-play-headers', (_e, url, headers) => { playHeaders.set(url, 
 ipcMain.handle('always-on-top', (_e, on) => { win.setAlwaysOnTop(!!on, 'floating'); return win.isAlwaysOnTop(); });
 ipcMain.handle('toggle-fullscreen', (_e, on) => { win.setFullScreen(on == null ? !win.isFullScreen() : !!on); return win.isFullScreen(); });
 ipcMain.handle('version', () => app.getVersion());
+// 版本更新内容：读软件里带的 CHANGELOG.md（“关于”里看每个版本改了什么）
+ipcMain.handle('changelog', () => { try { return mdl.parseChangelog(fs.readFileSync(path.join(__dirname, 'CHANGELOG.md'), 'utf8')).slice(0, 40); } catch (_) { return []; } });
 // 导出日志：存到“下载”文件夹并打开所在位置
 ipcMain.handle('export-log', () => {
   const ex = exts.info().map((x) => `${x.name} v${x.version} ${x.enabled ? '开' : '关'}${x.error ? ' 加载失败：' + x.error : ''}${x.rules ? ' 拦截规则 ' + x.rules + ' 条' : ''}`).join('\n');

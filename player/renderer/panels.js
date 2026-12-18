@@ -349,6 +349,17 @@ async function scanEpisodes(t) {
     return r && r.total >= 2 ? r : null;
   } catch (_) { return null; }
 }
+/** 看一下这个网页是不是连续剧（有选集）：是的话工具栏按钮写“全集下载”。每个网页查一次，网页往后加载的再查一两次 */
+window.__dmpSeriesCheck = async (t) => {
+  if (t.serBusy) return;
+  t.serBusy = true;
+  t.serChecked = true;
+  const r = await scanEpisodes(t);
+  t.isSeries = !!r;
+  t.serBusy = false;
+  if (!r && (t.serTries = (t.serTries || 0) + 1) < 3) setTimeout(() => { t.serChecked = false; }, 3000); // 选集可能还没出来，过一会儿再查
+  if (t === active) updateSniff();
+};
 async function downloadSeries(t, ser) {
   if (epJob && !epJob.over) return toast('上一个全集下载还没完，请等它做完或先停止', 3200);
   const def = pageTitle(t) || '视频';
@@ -604,6 +615,7 @@ async function showAbout() {
     <button class="share-big" data-a="share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span><b>分享 DM-player 给朋友</b><small>复制介绍和下载地址，粘贴到微信、QQ 发出去</small></span></button>
     <div class="about-rows">
       <div class="about-row"><div class="grow">检查更新<span class="sub updmsg">打开软件时会自动检查，也可以立即检查</span></div><button class="btn primary" data-a="update">检查更新</button></div>
+      <div class="about-row"><div class="grow">版本更新内容<span class="sub">每个版本改了什么</span></div><button class="btn" data-a="notes">查看</button></div>
       <div class="about-row"><div class="grow">导出日志<span class="sub">遇到问题时导出发给开发者（只存在这台电脑上，不会自动上传）</span></div><button class="btn" data-a="log">导出日志</button></div>
       <div class="about-row"><div class="grow">上传日志<span class="sub">出了问题点这里：把日志传到你自己设置的 GitHub 私有仓库（点了才传）</span></div><button class="btn" data-a="logset">设置</button><button class="btn" data-a="logup">上传日志</button></div>
     </div>
@@ -617,6 +629,7 @@ async function showAbout() {
     try { await navigator.clipboard.writeText(text); toast('已复制分享内容，粘贴到微信、QQ 发给朋友就行'); } catch (e) { toast('复制失败：' + e.message); }
   };
 
+  $('[data-a=notes]', box).onclick = () => showChangelog();
   $('[data-a=logup]', box).onclick = () => uploadLog();
   $('[data-a=logset]', box).onclick = () => logUploadSetup(null);
   $('[data-a=log]', box).onclick = async () => { try { toast('日志已保存到：' + await window.dmp.exportLog()); } catch (e) { toast('导出日志失败：' + e.message); } };
@@ -662,20 +675,45 @@ window.dmp.onUpdateProgress((p) => {
 });
 // 打开软件时发现新版本：提醒并更新（和 DM 一样，需要先更新才能继续用）
 window.dmp.onUpdateAvailable((r) => showUpdate(r, true));
+/** 版本更新内容：每个版本改了什么（最新的在上面） */
+async function showChangelog() {
+  const list = await window.dmp.changelog();
+  let box = $('#notesBox');
+  if (!box) { box = document.createElement('div'); box.id = 'notesBox'; box.className = 'logup-mask'; document.body.appendChild(box); }
+  box.innerHTML = `<div class="upd-card notes-card"><div style="display:flex;align-items:center"><h3 style="margin:0">版本更新内容</h3><span class="grow"></span><button class="ib small" data-a="x" title="关闭">✕</button></div>
+    <div class="notes-list">${list.length ? list.map((e) => `<div class="notes-ver"><b>v${esc(e.version)}</b>${e.date ? `<span class="muted small">　${esc(e.date)}</span>` : ''}<ul>${(e.items || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('') : '<div class="muted">没有找到更新内容</div>'}</div></div>`;
+  box.hidden = false;
+  box.onclick = (e) => { if (e.target === box) box.hidden = true; };
+  $('[data-a=x]', box).onclick = () => { box.hidden = true; };
+}
 // ---- 上传日志（点了才传，传到用户自己的 GitHub 私有仓库的 dm-logs 分支；和电脑 DM、安卓 DM 一样） ----
 async function uploadLog() {
-  toast('正在上传日志…');
+  // 上传时就弹出窗口显示“正在上传…”，完了在窗口里明确告诉结果（和电脑 DM 一样）
+  const show = (title, text, btns) => {
+    let box = $('#logupBox');
+    if (!box) { box = document.createElement('div'); box.id = 'logupBox'; box.className = 'logup-mask'; document.body.appendChild(box); }
+    box.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 8px">${esc(title)}</h3><div class="logup-msg">${esc(text)}</div><div class="actions"><span class="grow"></span>${btns}</div></div>`;
+    box.hidden = false;
+    return box;
+  };
+  show('正在上传日志…', '正在把日志传到你的 GitHub 仓库，稍等…', '');
   const r = await window.dmp.logupUpload();
   if (r.needSetup) return logUploadSetup(uploadLog);
-  if (r.ok) return toast(`日志已上传：${r.path.split('/').pop()}。跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方`, 7000);
-  toast('上传失败：' + r.error, 6000);
+  if (r.ok) {
+    const b = show('上传好了', `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`, '<button class="btn primary" data-a="ok">知道了</button>');
+    $('[data-a=ok]', b).onclick = () => { b.hidden = true; };
+    return;
+  }
+  const b = show('没有上传', '上传失败：' + r.error, '<button class="btn" data-a="ok">知道了</button><button class="btn primary" data-a="set">改设置</button>');
+  $('[data-a=ok]', b).onclick = () => { b.hidden = true; };
+  $('[data-a=set]', b).onclick = () => logUploadSetup(uploadLog);
 }
 async function logUploadSetup(then) {
   const cfg = await window.dmp.logupConfig();
   let box = $('#logupBox');
   if (!box) { box = document.createElement('div'); box.id = 'logupBox'; box.className = 'logup-mask'; document.body.appendChild(box); }
   box.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 6px">上传日志的设置</h3>
-    <div class="muted small">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 → Settings → Developer settings → Fine-grained tokens → Generate new token：Repository access 选这个仓库，Permissions 里 Contents 选 Read and write。密钥加密存在这台电脑上。</div>
+    <div class="muted small">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上。</div>
     <input class="logup-in" data-k="repo" placeholder="仓库，例如 serven918/download-manager" value="${esc(cfg.repo)}">
     <input class="logup-in" data-k="token" type="password" placeholder="${cfg.hasToken ? '已经填过；不改就留空' : 'GitHub 密钥（github_pat_ 开头）'}">
     <div class="actions"><button class="btn" data-a="clear">清除密钥</button><span class="grow"></span><button class="btn" data-a="cancel">取消</button><button class="btn primary" data-a="ok">保存</button></div></div>`;

@@ -52,6 +52,9 @@ public final class QuickActivity extends Activity {
     private final List<File> received = new ArrayList<>();
     private ArrayList<String> preset; // 从播放器多选带进来的文件
     private boolean alive = true;
+    private LinearLayout manRow;
+    private TextView showMan;
+    private int emptyScans;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -67,7 +70,7 @@ public final class QuickActivity extends Activity {
         sv.addView(body);
         page.addView(sv, Ui.lp(-1, 0, 1));
 
-        body.addView(Ui.text(this, Tr.t("同一个 Wi-Fi 里的手机和电脑互相传视频，不经过网络、不限大小。对方也要打开“快传”（电脑：DM-player 顶部的“快传”）。"), 13, Ui.MUTED, false));
+        body.addView(Ui.text(this, Tr.t("同一个 Wi-Fi 里的手机和电脑互相传视频，不经过网络、不限大小。对方开着 DM 就能找到，发过去直接收，不用点接收。"), 13, Ui.MUTED, false));
         meText = Ui.text(this, Tr.t("正在打开…"), 13, Ui.TEXT, false);
         meText.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         meText.setBackground(Ui.round(Ui.soft ? 0x14000000 : 0xFFEFF2F6, Ui.dp(this, 12)));
@@ -102,6 +105,13 @@ public final class QuickActivity extends Activity {
             sendTo(new DeviceLite(ip, Integer.parseInt(m.group(2)), ip));
         });
         man.addView(go, Ui.lp(-2, -2));
+        man.setVisibility(View.GONE); // 找了几次还没找到才显示
+        manRow = man;
+        showMan = Ui.text(this, Tr.t("找不到对方？手动填地址"), 13, Ui.ACCENT, false);
+        showMan.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        showMan.setVisibility(View.GONE);
+        showMan.setOnClickListener(v -> { man.setVisibility(View.VISIBLE); showMan.setVisibility(View.GONE); });
+        body.addView(showMan);
         body.addView(man, Ui.margins(Ui.lp(-1, -2), this, 0, 8, 0, 0));
 
         progText = Ui.text(this, "", 13, Ui.TEXT, false);
@@ -120,37 +130,31 @@ public final class QuickActivity extends Activity {
         startService();
     }
 
-    private String myName() {
-        String m = Build.MODEL == null ? "" : Build.MODEL;
-        return m.isEmpty() ? Tr.t("手机") : m;
-    }
+    private String myName() { return QuickHub.myName(); }
 
+    private final QuickHub.Ui ui = new QuickHub.Ui() {
+        @Override public void progress(String from, String name, long got, long size) { showProg(Tr.t("正在接收（来自 ") + from + "）：" + name, got, size); }
+        @Override public void file(File f, String from) { received.add(f); renderRecv(); }
+        @Override public void done(String from, int count) { showProg(null, 0, 0); }
+    };
+
+    /** 接收一直在后台开着（QuickHub，DM 一打开就开始）：这里只显示本机地址、找设备、发文件 */
     private void startService() {
-        new Thread(() -> {
-            QuickTransfer q = new QuickTransfer(myName(), "phone", DmApp.downloadDir(), new QuickTransfer.Listener() {
-                @Override public boolean ask(String from, List<QuickTransfer.FileInfo> files, String ip) { return askAccept(from, files); }
-                @Override public void progress(String from, String name, long got, long size) { h.post(() -> showProg(Tr.t("正在接收（来自 ") + from + "）：" + name, got, size)); }
-                @Override public void file(File f, String from) { DmApp.mediaChanged(QuickActivity.this, f.getAbsolutePath()); h.post(() -> { received.add(f); renderRecv(); }); }
-                @Override public void done(String from, int count) {
-                    h.post(() -> { showProg(null, 0, 0); Tr.toast(QuickActivity.this, Tr.t("收到 ") + from + Tr.t(" 发来的 ") + count + Tr.t(" 个文件，播放器里就能看到"), Toast.LENGTH_LONG).show(); });
-                }
-            });
-            try {
-                q.start();
-            } catch (IOException e) {
-                h.post(() -> meText.setText(Tr.t("快传打不开：") + e.getMessage()));
-                return;
-            }
-            qt = q;
-            List<String> ips = QuickTransfer.lanIPs();
-            String addr = (ips.isEmpty() ? "?" : ips.get(0)) + ":" + q.port;
-            DmLog.w("快传：开始等待 " + addr);
-            h.post(() -> {
-                if (!alive) { q.stop(); return; }
-                meText.setText(Tr.t("本机：") + myName() + Tr.t("　地址 ") + addr + (q.udpOk ? "" : "\n" + Tr.t("自动发现用不了：让对方手动填上面的地址")));
+        QuickHub.start(this);
+        QuickHub.addUi(ui);
+        h.post(new Runnable() {
+            int tries;
+            @Override public void run() {
+                if (!alive) return;
+                QuickTransfer q = QuickHub.get();
+                if (q == null && ++tries < 20) { h.postDelayed(this, 300); return; }
+                qt = q;
+                List<String> ips = QuickTransfer.lanIPs();
+                String addr = (ips.isEmpty() ? "?" : ips.get(0)) + (q != null ? ":" + q.port : "");
+                meText.setText(Tr.t("本机：") + myName() + Tr.t("　地址 ") + addr + (q == null ? "\n" + Tr.t("接收打不开（端口被占用？）") : q.udpOk ? "" : "\n" + Tr.t("自动发现用不了：让对方手动填上面的地址")));
                 scanLoop();
-            });
-        }, "DM-快传-开始").start();
+            }
+        });
     }
 
     private void scanLoop() {
@@ -172,9 +176,11 @@ public final class QuickActivity extends Activity {
     private void renderDevices(List<QuickTransfer.Device> ds) {
         if (!alive) return;
         devBox.removeAllViews();
-        scanText.setText(ds.isEmpty() ? Tr.t("　正在找…（对方要打开快传）") : "");
+        scanText.setText(ds.isEmpty() ? Tr.t("　正在找…") : "");
+        emptyScans = ds.isEmpty() ? emptyScans + 1 : 0;
+        if (manRow.getVisibility() != View.VISIBLE) showMan.setVisibility(emptyScans >= 3 ? View.VISIBLE : View.GONE);
         if (ds.isEmpty()) {
-            devBox.addView(Ui.text(this, Tr.t("还没找到。电脑上打开 DM-player，点顶部的“快传”；或者在下面填对方的地址。"), 12, Ui.MUTED, false));
+            devBox.addView(Ui.text(this, Tr.t("还没找到。请在电脑上打开 DM-player，并连同一个 Wi-Fi。"), 12, Ui.MUTED, false));
             return;
         }
         for (QuickTransfer.Device d : ds) {
@@ -221,31 +227,6 @@ public final class QuickActivity extends Activity {
         if (text == null) return;
         progText.setText(text + (total > 0 ? "\n" + Util.fmtBytes(done) + " / " + Util.fmtBytes(total) : ""));
         progBar.setProgress(total > 0 ? (int) (done * 1000 / total) : 0);
-    }
-
-    /** 对方要发过来：弹框问（后台线程里等用户点） */
-    private boolean askAccept(String from, List<QuickTransfer.FileInfo> files) {
-        final boolean[] yes = {false};
-        CountDownLatch l = new CountDownLatch(1);
-        long total = 0;
-        StringBuilder names = new StringBuilder();
-        for (int i = 0; i < files.size(); i++) {
-            total += files.get(i).size;
-            if (i < 3) names.append(i > 0 ? "、" : "").append(files.get(i).name);
-        }
-        if (files.size() > 3) names.append(Tr.t(" 等 ")).append(files.size()).append(Tr.t(" 个"));
-        final String msg = names + "\n\n" + Tr.t("共 ") + Util.fmtBytes(total);
-        h.post(() -> {
-            if (!alive) { l.countDown(); return; }
-            new Tr.Builder(this).setTitle("“" + from + Tr.t("”想发给你 ") + files.size() + Tr.t(" 个文件"))
-                    .setMessage(msg)
-                    .setCancelable(false)
-                    .setNegativeButton("不接收", (d, w) -> l.countDown())
-                    .setPositiveButton("接收", (d, w) -> { yes[0] = true; l.countDown(); })
-                    .show();
-        });
-        try { l.await(115, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
-        return yes[0];
     }
 
     private DeviceLite target;
@@ -307,7 +288,7 @@ public final class QuickActivity extends Activity {
     private void doSend(DeviceLite d, List<QuickTransfer.Source> files) {
         for (QuickTransfer.Source s : files) if (s.size() < 0) { Tr.toast(this, "读不到文件大小：" + s.name(), Toast.LENGTH_LONG).show(); return; }
         sending = true;
-        showProg(Tr.t("等 ") + d.name + Tr.t(" 点“接收”…"), 0, 0);
+        showProg(Tr.t("正在连接 ") + d.name + "…", 0, 0);
         new Thread(() -> {
             String msg;
             try {
@@ -339,7 +320,7 @@ public final class QuickActivity extends Activity {
     protected void onDestroy() {
         alive = false;
         h.removeCallbacksAndMessages(null);
-        if (qt != null) { qt.stop(); DmLog.w("快传：停止等待"); }
+        QuickHub.removeUi(ui); // 接收一直开着，不停
         super.onDestroy();
     }
 }

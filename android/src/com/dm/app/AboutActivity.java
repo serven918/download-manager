@@ -216,7 +216,7 @@ public final class AboutActivity extends Activity {
     private void logUploadSetup(Runnable done) {
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), 0);
-        box.addView(Ui.text(this, Tr.t("日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。\n\n密钥这样建：GitHub 网页 → 右上角头像 → Settings → Developer settings → Fine-grained tokens → Generate new token：Repository access 选这个仓库，Permissions 里 Contents 选 Read and write。密钥只存在这台手机上。"), 12.5f, Ui.MUTED, false));
+        box.addView(Ui.text(this, Tr.t("日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。\n\n密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥只存在这台手机上。"), 12.5f, Ui.MUTED, false));
         android.widget.EditText repo = new android.widget.EditText(this);
         repo.setHint(Tr.t("仓库，例如 serven918/download-manager"));
         repo.setSingleLine(true);

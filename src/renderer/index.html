@@ -261,6 +261,23 @@
   </form>
 </dialog>
 
+<dialog id="logupDialog">
+  <form id="logupForm">
+    <h2 id="logupTitle">上传日志的设置</h2>
+    <div id="logupSetup">
+      <p class="muted small-note">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br>密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上。</p>
+      <div class="field">仓库<input id="logupRepo" type="text" spellcheck="false" placeholder="serven918/download-manager"></div>
+      <div class="field">GitHub 密钥<input id="logupToken" type="password" spellcheck="false" placeholder="github_pat_ 开头"></div>
+    </div>
+    <p id="logupMsg" class="small-note"></p>
+    <div class="actions">
+      <button type="button" class="btn" id="logupClear">清除密钥</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn" id="logupCancel">取消</button>
+      <button type="submit" class="btn primary" id="logupOk">保存</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="renameDialog">
   <form id="renameForm">
     <h2>重命名</h2>

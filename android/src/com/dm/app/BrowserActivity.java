@@ -82,6 +82,8 @@ public final class BrowserActivity extends Activity {
         volatile int blocked;      // 本页已拦截的广告数
         volatile String ua;        // 这个窗口的浏览器身份（后台线程不能读 WebView，先存一份）
         volatile boolean trOn, trBusy, trWarned; // 双语翻译
+        volatile boolean isSeries, serChecked, serBusy; // 这个网页是不是连续剧（有选集）：底部按钮写“全集下载”
+        int serTries;
         final LinkedHashMap<String, String> sniffed = new LinkedHashMap<>(); // 嗅探到的音视频 → 来源网页
         // 下面几个和 sniffed 一起加锁，“清除重新检测”用（com.dm.core.Redetect）：
         final LinkedHashMap<String, String> seenAll = new LinkedHashMap<>(); // 这个网页加载过的全部音视频（清除后也留着）
@@ -478,6 +480,7 @@ public final class BrowserActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView v, String u, Bitmap icon) {
+                if (!u.equals(t.url)) { t.isSeries = false; t.serChecked = false; t.serTries = 0; }
                 if (!u.equals(t.url)) { synchronized (t.sniffed) { t.sniffed.clear(); t.seenAll.clear(); t.lastSeen.clear(); t.segOwner.clear(); t.masterOf.clear(); t.segAt.clear(); t.dirAt.clear(); } t.blocked = 0; }
                 if (u.startsWith("http") || u.startsWith("file")) t.atHome = false; // 打开了真正的网页
                 else if (t.atHome && !isHome(u)) u = HOME;
@@ -1104,8 +1107,28 @@ public final class BrowserActivity extends Activity {
     private void updateVideoBtn() {
         int n;
         synchronized (cur.sniffed) { n = isHome(cur.url) ? 0 : cur.sniffed.size(); }
-        videoBtn.setText(n > 0 ? "视频 " + n : "视频");
+        // 连续剧网页（网页上列着选集）：写“全集下载”，其他网页写“视频”（和电脑 DM-player 一样）
+        videoBtn.setText(n > 0 ? (cur.isSeries ? Tr.t("全集下载") : Tr.t("视频") + " " + n) : Tr.t("视频"));
+        if (n > 0 && !cur.serChecked) seriesCheck(cur);
         videoBtn.setTextColor(n > 0 ? Ui.ACCENT : Ui.MUTED);
+    }
+
+    /** 看一下这个网页是不是连续剧：每个网页查一次，选集还没出来的过 3 秒再查（最多 3 次） */
+    private void seriesCheck(Tab t) {
+        if (t.serBusy || epJs() == null || isHome(t.url)) return;
+        t.serBusy = true;
+        t.serChecked = true;
+        t.web.evaluateJavascript(epJs() + ";dmEpScan()", res -> {
+            boolean yes = false;
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(new org.json.JSONTokener(res).nextValue().toString());
+                yes = o.optInt("total") >= 2;
+            } catch (Exception ignored) { }
+            t.isSeries = yes;
+            t.serBusy = false;
+            if (!yes && ++t.serTries < 3) h.postDelayed(() -> t.serChecked = false, 3000);
+            if (t == cur) updateVideoBtn();
+        });
     }
 
     private void showSniffed() {

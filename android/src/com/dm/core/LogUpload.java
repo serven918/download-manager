@@ -53,8 +53,8 @@ public final class LogUpload {
             int code = c.getResponseCode();
             String resp = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
             if (code == 401) throw new IOException("GitHub 密钥不对或已经过期，请重新填");
-            if (code == 403) throw new IOException("这个密钥没有往仓库里写文件的权限（要勾选 Contents：Read and write）");
-            if (code == 404) throw new IOException("找不到仓库“" + repo + "”，或者密钥不能用这个仓库");
+            if (code == 403) throw new IOException("这个密钥没有往仓库里写文件的权限：到 GitHub 的密钥页面点“编辑”，在“存储库权限”里把“内容”改成“读取和写入”");
+            if (code == 404) throw new IOException("找不到仓库“" + repo + "”，或者密钥没有选这个仓库：到 GitHub 的密钥页面点“编辑”，在“存储库访问”里选上它");
             if (code == 422) throw new IOException("仓库里没有 " + BRANCH + " 分支");
             if (code != 200 && code != 201) throw new IOException("GitHub 返回 HTTP " + code);
             JSONObject j = new JSONObject(resp);

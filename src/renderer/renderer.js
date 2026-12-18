@@ -864,41 +864,51 @@ document.getElementById('btnExportLog').onclick = async () => {
   try { const f = await api.exportLog(); toast('日志已保存到：' + f); } catch (e) { toast('导出日志失败：' + e.message); }
 };
 // ---- 上传日志（点了才传，传到用户自己的 GitHub 私有仓库的 dm-logs 分支；和 DM-player、安卓 DM 一样） ----
+// 用 DM 自己的对话框（<dialog>，在“关于”窗口上面也看得见）；上传时显示“正在上传…”，完了明确告诉结果
+const logupDlg = () => document.getElementById('logupDialog');
+function logupShow(mode, text) {
+  const setup = mode === 'setup';
+  document.getElementById('logupTitle').textContent = setup ? '上传日志的设置' : mode === 'busy' ? '正在上传日志…' : mode === 'ok' ? '上传好了' : '没有上传';
+  document.getElementById('logupSetup').hidden = !setup;
+  document.getElementById('logupClear').hidden = !setup;
+  document.getElementById('logupCancel').hidden = mode === 'busy' || mode === 'ok';
+  const ok = document.getElementById('logupOk');
+  ok.hidden = mode === 'busy';
+  ok.textContent = setup ? '保存' : mode === 'fail' ? '改设置' : '知道了';
+  const msg = document.getElementById('logupMsg');
+  msg.textContent = text || '';
+  msg.className = 'small-note' + (mode === 'fail' ? ' err' : '');
+  if (!logupDlg().open) logupDlg().showModal();
+}
 async function uploadLog() {
-  toast('正在上传日志…');
+  logupShow('busy', '正在把日志传到你的 GitHub 仓库，稍等…');
   const r = await api.logupUpload();
-  if (r.needSetup) return logUploadSetup(uploadLog);
-  if (r.ok) return toast(`日志已上传：${r.path.split('/').pop()}。跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方`);
-  toast('上传失败：' + r.error);
+  if (r.needSetup) return logUploadSetup(true);
+  if (r.ok) return logupShow('ok', `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`);
+  logupShow('fail', '上传失败：' + r.error);
 }
+let logupThen = false;
 async function logUploadSetup(then) {
+  logupThen = !!then;
   const cfg = await api.logupConfig();
-  let box = document.getElementById('logupBox');
-  if (!box) {
-    box = document.createElement('div');
-    box.id = 'logupBox';
-    box.style.cssText = 'position:fixed;inset:0;z-index:300;display:grid;place-items:center;background:rgba(15,15,25,.55)';
-    document.body.appendChild(box);
-  }
-  const esc2 = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  box.innerHTML = `<div style="width:460px;max-width:calc(100vw - 40px);padding:20px 22px;border-radius:14px;background:#fff;color:#222;box-shadow:0 20px 60px rgba(0,0,0,.35)">
-    <h3 style="margin:0 0 6px">上传日志的设置</h3>
-    <div class="muted" style="font-size:12.5px">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 → Settings → Developer settings → Fine-grained tokens → Generate new token：Repository access 选这个仓库，Permissions 里 Contents 选 Read and write。密钥加密存在这台电脑上。</div>
-    <input data-k="repo" style="display:block;width:100%;box-sizing:border-box;margin-top:10px;padding:7px 10px" placeholder="仓库，例如 serven918/download-manager" value="${esc2(cfg.repo)}">
-    <input data-k="token" type="password" style="display:block;width:100%;box-sizing:border-box;margin-top:10px;padding:7px 10px" placeholder="${cfg.hasToken ? '已经填过；不改就留空' : 'GitHub 密钥（github_pat_ 开头）'}">
-    <div style="display:flex;gap:8px;margin-top:14px;align-items:center"><button type="button" class="btn" data-a="clear">清除密钥</button><span style="flex:1"></span><button type="button" class="btn" data-a="cancel">取消</button><button type="button" class="btn primary" data-a="ok">保存</button></div></div>`;
-  box.hidden = false;
-  box.querySelector('[data-a=cancel]').onclick = () => { box.hidden = true; };
-  box.querySelector('[data-a=clear]').onclick = async () => { await api.logupSet({ clear: true }); box.hidden = true; toast('已清除密钥'); };
-  box.querySelector('[data-a=ok]').onclick = async () => {
-    const repo = box.querySelector('[data-k=repo]').value.trim(), token = box.querySelector('[data-k=token]').value.trim();
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return toast('仓库要写成“用户名/仓库名”');
-    const c = await api.logupSet({ repo, token });
-    box.hidden = true;
-    if (!c.hasToken) return toast('还没有填密钥');
-    if (then) then(); else toast('已保存');
-  };
+  document.getElementById('logupRepo').value = cfg.repo;
+  document.getElementById('logupToken').value = '';
+  document.getElementById('logupToken').placeholder = cfg.hasToken ? '已经填过；不改就留空' : 'github_pat_ 开头';
+  logupShow('setup', '');
 }
+document.getElementById('logupCancel').onclick = () => logupDlg().close();
+document.getElementById('logupClear').onclick = async () => { await api.logupSet({ clear: true }); logupDlg().close(); toast('已清除密钥'); };
+document.getElementById('logupForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const mode = document.getElementById('logupOk').textContent;
+  if (mode === '知道了') return logupDlg().close();
+  if (mode === '改设置') return logUploadSetup(true);
+  const repo = document.getElementById('logupRepo').value.trim(), token = document.getElementById('logupToken').value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { document.getElementById('logupMsg').textContent = '仓库要写成“用户名/仓库名”'; return; }
+  const c = await api.logupSet({ repo, token });
+  if (!c.hasToken) { document.getElementById('logupMsg').textContent = '还没有填密钥'; return; }
+  if (logupThen) uploadLog(); else { logupDlg().close(); toast('已保存'); }
+};
 document.getElementById('btnLogUp').onclick = () => uploadLog();
 document.getElementById('btnLogSet').onclick = () => logUploadSetup(null);
 window.__dmLogup = { uploadLog, logUploadSetup };

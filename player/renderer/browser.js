@@ -81,6 +81,7 @@ function hookWebview(t) {
     if (settings.trBall !== false && /^https?:/i.test(wv.getURL())) wv.executeJavaScript('(' + dmTrBall.toString() + ')(function(){console.log("__DMTR__")},' + !!t.trOn + ')').catch(() => {});
     if (t.zoom !== 1) wv.setZoomFactor(t.zoom);
   });
+  wv.addEventListener('did-navigate', () => { t.isSeries = false; t.serChecked = false; t.serTries = 0; });
   wv.addEventListener('did-start-loading', () => { t.loading = true; renderTabs(); if (t === active) updateBar(); });
   wv.addEventListener('did-stop-loading', () => { t.loading = false; renderTabs(); if (t === active) updateBar(); scheduleFit(t); });
   wv.addEventListener('did-finish-load', () => scheduleFit(t));
@@ -850,6 +851,9 @@ window.dmp.onSniffed((s) => {
 });
 function updateSniff() {
   const n = active && isWeb(active) ? active.sniffed.length : 0;
+  // 连续剧网页（网页上列着选集）：按钮写“全集下载”，其他网页写“视频”
+  $('#sniffLabel').textContent = n && active.isSeries ? '全集下载' : '视频';
+  if (n && active && !active.serChecked && window.__dmpSeriesCheck) window.__dmpSeriesCheck(active);
   $('#sniffCount').textContent = n ? String(n) : '';
   $('#btnSniff').classList.toggle('has', n > 0);
 }

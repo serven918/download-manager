@@ -464,3 +464,9 @@ input.sw:checked { background: var(--accent, #3d7efb); }
 input.sw:checked::after { left: 16px; }
 body.theme-soft input.sw:checked { background: #3d8a7e; }
 body.theme-soft .silent-box { border-top-color: rgba(0, 0, 0, .06); }
+
+/* 上传日志 */
+#logupMsg { white-space: pre-wrap; line-height: 1.6; }
+#logupMsg.err { color: #c0392b; }
+#logupDialog .field input { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }
+#logupDialog .actions { display: flex; gap: 8px; align-items: center; }

@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('dmp', {
   translate: call('translate'),
   onExtOpenTab: on('ext-open-tab'),
   exportLog: call('export-log'),
+  changelog: call('changelog'),
   logupConfig: call('logup-config'),
   logupSet: call('logup-set'),
   logupUpload: call('logup-upload'),

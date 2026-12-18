@@ -610,17 +610,13 @@ app.whenReady().then(async () => {
       const src = pathx.join(osx.tmpdir(), 'qt-手机视频.mp4');
       fsx.copyFileSync(pathx.join(media, fsx.readdirSync(media).find((f) => /\.mp4$/.test(f))), src);
       const sendP = qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机' });
-      let asked = '';
-      for (let i = 0; i < 20 && !asked; i++) { await sleep(300); asked = await js(`!document.getElementById('modal').hidden ? document.getElementById('mTitle').textContent : ''`); }
-      await shot('p-quick-ask.png');
-      await js(`document.getElementById('mOk').click()`);
-      const sr = await sendP;
+      const sr = await sendP; // 不用点“接收”，直接收
       await sleep(1200);
       const rv = await js(`({ n: __dmpQuick.recvd.length, path: __dmpQuick.recvd[0] && __dmpQuick.recvd[0].path, rows: document.querySelectorAll('#qtRecv .qt-row').length })`);
       await shot('p-quick.png');
       const inList = await js(`[...document.querySelectorAll('#plItems .pli .m div')].some((d) => /qt-手机视频/.test(d.textContent)) || [...document.querySelectorAll('#plItems .plg')].length > 0`);
-      check(port > 0 && /测试手机/.test(asked) && sr.ok && rv.n === 1 && rv.rows === 1 && fsx.existsSync(rv.path) && inList,
-        `内网快传：工具栏“快传”打开窗口，手机发来文件先问一声，点“接收”后收到并加进播放列表（端口 ${port}，问：${asked.split('\n')[0]}，收到 ${rv.n} 个）`);
+      check(port > 0 && sr.ok && rv.n === 1 && rv.rows === 1 && fsx.existsSync(rv.path) && inList,
+        `内网快传：工具栏“快传”打开窗口，手机发来文件不用点接收，直接收到并加进播放列表（端口 ${port}，收到 ${rv.n} 个）`);
       await js(`__dmpQuick.close()`);
       try { fsx.rmSync(rv.path, { force: true }); fsx.rmSync(src, { force: true }); } catch (_) { /* ignore */ }
       await sleep(300);
@@ -637,8 +633,11 @@ app.whenReady().then(async () => {
       let body = {};
       try { body = JSON.parse(g.body); } catch (_) { /* */ }
       const txt = body.content ? Buffer.from(body.content, 'base64').toString('utf8') : '';
-      check(setupShown && g.m === 'PUT' && /^\/repos\/serven918\/download-manager\/contents\/logs\/player\//.test(g.u) && g.auth === 'Bearer github_pat_test' && body.branch === 'dm-logs' && /== 日志 ==/.test(txt),
-        `上传日志：第一次先填仓库和密钥，填好后传到 dm-logs 分支（${g.m} ${g.u}）`);
+      await sleep(500);
+      const done = await js(`document.querySelector('#logupBox h3') ? document.querySelector('#logupBox h3').textContent : ''`);
+      check(done === '上传好了' && setupShown && g.m === 'PUT' && /^\/repos\/serven918\/download-manager\/contents\/logs\/player\//.test(g.u) && g.auth === 'Bearer github_pat_test' && body.branch === 'dm-logs' && /== 日志 ==/.test(txt),
+        `上传日志：第一次先填仓库和密钥，填好后传到 dm-logs 分支，传完弹出“${done}”（${g.m} ${g.u}）`);
+      await js(`document.querySelector('#logupBox [data-a=ok]') && document.querySelector('#logupBox [data-a=ok]').click()`);
     }
 
     // 18. 播放列表：Ctrl 逐个多选、圈选、批量移除
@@ -674,7 +673,7 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('plSelNone').click()`);
     await sleep(200);
     const ms3 = await js(`({ bar: !document.getElementById('plSelBar').hidden, sel: document.querySelectorAll('#plItems .pli.sel').length })`);
-    check(JSON.stringify(ms.tabs.slice(0, 5)) === JSON.stringify(['影视', '音频', '隐藏', '多选', '导入']) && ms.bar && ms.n === '未选择' && ms.ck !== 'none' && JSON.stringify(ms.btns) === JSON.stringify(['全选', '反选', '隐藏', '删除', '取消'])
+    check(JSON.stringify(ms.tabs.slice(0, 5)) === JSON.stringify(['影视', '音频', '隐藏', '多选', '导入']) && ms.bar && ms.n === '未选择' && ms.ck !== 'none' && JSON.stringify(ms.btns) === JSON.stringify(['全选', '反选', '快传', '隐藏', '删除', '取消'])
       && ms2.sel === 1 && ms2.cur === msCur && ms2.n === '已选 1 个' && !ms3.bar && ms3.sel === 0,
       `“影视 / 音频 / 隐藏”后面有“多选”“导入”；点“多选”出现勾选框和“${ms.btns.join(' / ')}”，点一项是选中（不播放），点“取消”退出多选`);
     // 点左边的序号 / ▶，按下时手稍微动一下：也是播放，不会变成圈选

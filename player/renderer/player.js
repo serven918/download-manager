@@ -713,6 +713,7 @@ const player = (() => {
     $('#plSelHide').style.display = view === 'list' ? '' : 'none';
     $('#plSelRestore').style.display = view === 'list' ? 'none' : '';
     $('#plSelHide').disabled = !list.some((x) => sel.has(x.url) && x.path);
+    $('#plSelQuick').disabled = !list.some((x) => sel.has(x.url) && x.path);
     $('#plSelRestore').disabled = n < 1;
     $('#plSelRemove').textContent = '删除';
   }
@@ -955,6 +956,12 @@ const player = (() => {
   refreshVault();
   $('#plSelRemove').onclick = () => askDelete([...sel]);
   $('#plSelHide').onclick = () => hideMany([...sel]);
+  // 快传：把选中的（本机文件）发到手机，和安卓 DM 一样
+  $('#plSelQuick').onclick = () => {
+    const paths = list.filter((x) => sel.has(x.url) && x.path).map((x) => x.path);
+    if (!paths.length) return toast('请先勾选要发的视频（网络视频不能快传）');
+    if (window.__dmpQuick) window.__dmpQuick.open(paths);
+  };
   $('#plSelRestore').onclick = () => restoreMany([...sel]);
   $('#plSelAll').onclick = () => { list.forEach((x, k) => { if (visible(k)) sel.add(x.url); }); paintSel(); };
   $('#plSelInvert').onclick = () => { list.forEach((x, k) => { if (!visible(k)) return; if (sel.has(x.url)) sel.delete(x.url); else sel.add(x.url); }); paintSel(); };
@@ -1060,7 +1067,8 @@ const player = (() => {
       h.dataset.key = g.key;
       let watched = 0;
       for (const i of g.items) if (prog.seen(list[i])) watched++;
-      h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><span class="arrow">${isOpen ? '▾' : '▸'}</span><div class="m"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small>${g.items.length} 个${hasCur ? ' · 正在播放第 ' + (g.items.indexOf(idx) + 1) + ' 个' : watched ? ' · 看过 ' + watched + ' 个' : ''}</small></div>`;
+      // 左边：数量方块（一组几个一眼看出）；中间：名字、看过几个、看过的进度条；右边：“展开 / 收起”
+      h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><span class="gnum"><b>${g.items.length}</b><i>个</i></span><div class="m"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small>${hasCur ? '正在播放第 ' + (g.items.indexOf(idx) + 1) + ' 个' : watched ? '看过 ' + watched + ' 个' : '还没看'}</small><div class="gbar"><i style="width:${Math.round(watched / g.items.length * 100)}%"></i></div></div><span class="gfold">${isOpen ? '收起' : '展开'}</span>`;
       h.onclick = (e) => {
         if (e.target.closest('.ck')) { for (const i of g.items) { if (allSel) sel.delete(list[i].url); else sel.add(list[i].url); } paintSel(); renderList(); return; }
         if (hasCur) { if (isOpen) curClosed.add(g.key); else curClosed.delete(g.key); }

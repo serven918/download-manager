@@ -149,7 +149,7 @@ webview { position: absolute; inset: 0; width: 100%; height: 100%; }
 .btn.primary { border: 0; color: #fff; background: linear-gradient(90deg, var(--accent), var(--accent2)); box-shadow: 0 2px 8px rgba(124, 92, 255, .35); }
 .btn.primary:hover { filter: brightness(1.06); }
 #toast { position: fixed; left: 50%; top: 88px; transform: translateX(-50%); z-index: 1000; max-width: 70%; padding: 10px 18px; border-radius: 10px; background: rgba(32, 33, 36, .92); color: #fff; font-size: 13px; box-shadow: 0 4px 16px rgba(0, 0, 0, .3); }
-#modal { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(0, 0, 0, .35); }
+#modal { position: fixed; inset: 0; z-index: 260; display: grid; place-items: center; background: rgba(0, 0, 0, .35); }
 .modal-box { width: 420px; max-width: 92vw; padding: 20px 22px 16px; border-radius: 14px; background: #fff; box-shadow: 0 20px 50px rgba(0, 0, 0, .3); }
 .modal-box h3 { margin: 0 0 14px; font-size: 16px; }
 .modal-box label { display: block; margin: 8px 0; color: var(--muted); font-size: 12px; }
@@ -586,7 +586,7 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 .ext-tb.tr-tb.on .tr-ic { background: #16a34a; }
 
 /* 内网快传 */
-#qtBox { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: rgba(15, 15, 25, .55); }
+#qtBox { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; background: rgba(15, 15, 25, .55); }
 #qtBox[hidden] { display: none; }
 .qt-card { width: 520px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); overflow: auto; padding: 18px 20px; border-radius: 16px; background: #fff; color: #222; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); }
 .qt-head { display: flex; align-items: center; font-size: 17px; margin-bottom: 6px; }
@@ -608,3 +608,38 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 .logup-mask .actions { display: flex; gap: 8px; margin-top: 14px; align-items: center; }
 
 #plLock.pl-txt { width: auto; padding: 0 8px; font-size: 12px; }
+
+.logup-msg { white-space: pre-wrap; line-height: 1.6; font-size: 13px; }
+
+/* 播放列表里的组：数量方块 + 名字 + 看过的进度 + “展开 / 收起” */
+.plg { margin: 2px 0; padding: 9px 10px; background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .05); }
+.plg.open { background: rgba(124, 92, 255, .08); border-color: rgba(124, 92, 255, .25); }
+.plg .gnum { flex: none; width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; align-content: center; gap: 0;
+  background: linear-gradient(135deg, #6d5cff, #b45cff); color: #fff; line-height: 1; }
+.plg .gnum b { font-size: 15px; }
+.plg .gnum i { font-style: normal; font-size: 9px; opacity: .8; margin-top: 2px; }
+.plg .m small { display: block; margin-top: 2px; }
+.plg .gbar { height: 3px; margin-top: 5px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.plg .gbar i { display: block; height: 100%; background: #a99bff; }
+.plg .gfold { flex: none; font-size: 11px; padding: 3px 9px; border-radius: 10px; color: #c9c0ff; background: rgba(124, 92, 255, .18); }
+.plg:hover .gfold { background: rgba(124, 92, 255, .32); }
+.pli.child { margin-left: 14px; border-left: 2px solid rgba(124, 92, 255, .25); padding-left: 8px; }
+
+/* 版本更新内容 */
+.notes-card { width: 560px; }
+.notes-list { margin-top: 10px; max-height: 60vh; overflow: auto; padding-right: 6px; }
+.notes-ver { padding: 10px 0; border-bottom: 1px solid rgba(0, 0, 0, .07); }
+.notes-ver ul { margin: 6px 0 0; padding-left: 20px; font-size: 13px; line-height: 1.7; }
+
+/* 快传：显眼的按钮 */
+#btnQuick.quickbtn { background: linear-gradient(135deg, #6d5cff, #b45cff); color: #fff; font-weight: 600; padding: 0 12px; }
+#btnQuick.quickbtn:hover { filter: brightness(1.08); }
+#plQuick.quick-txt { width: auto; padding: 0 8px; font-size: 12px; color: #fff; background: linear-gradient(135deg, #6d5cff, #b45cff); border-radius: 8px; }
+
+.qt-preset { margin-top: 10px; font-weight: 600; color: #6d5cff; font-size: 13px; }
+/* 多选栏多了“快传”：按钮再紧凑一点，一行放得下 */
+#plSelBar { gap: 3px; padding-left: 8px; }
+#plSelBar button { padding: 4px 5px; white-space: nowrap; }
+#plSelBar b { white-space: nowrap; }
+#plSelBar button { padding: 4px 4px; font-size: 11.5px; }
+#plSelBar { margin: 0 6px 8px; }

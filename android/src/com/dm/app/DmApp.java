@@ -27,6 +27,7 @@ public final class DmApp extends Application {
         super.onCreate();
         instance = this;
         com.dm.core.DmLog.init(new java.io.File(getFilesDir(), "log"));
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> QuickHub.start(this), 1500); // 内网快传：DM 开着就能收
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> cleanMediaGhosts(this), 5000); // 媒体库里已经没了的文件的旧记录清掉
         android.content.SharedPreferences bp = getSharedPreferences("browser", MODE_PRIVATE);
         // 新加的默认过滤词：自己改过过滤词的也补进去（每个词只补一次，补过以后删掉也不会再加回来）

@@ -40,8 +40,8 @@ function upload({ repo, token, filePath, data }) {
       res.on('end', () => {
         const c = res.statusCode;
         if (c === 401) return reject(new Error('GitHub 密钥不对或已经过期，请重新填'));
-        if (c === 403) return reject(new Error('这个密钥没有往仓库里写文件的权限（要勾选 Contents：Read and write）'));
-        if (c === 404) return reject(new Error(`找不到仓库“${repo}”，或者密钥不能用这个仓库`));
+        if (c === 403) return reject(new Error('这个密钥没有往仓库里写文件的权限：到 GitHub 的密钥页面点“编辑”，在“存储库权限”里把“内容”改成“读取和写入”'));
+        if (c === 404) return reject(new Error(`找不到仓库“${repo}”，或者密钥没有选这个仓库：到 GitHub 的密钥页面点“编辑”，在“存储库访问”里选上它`));
         if (c === 422) return reject(new Error(`仓库里没有 ${BRANCH} 分支`));
         if (c !== 200 && c !== 201) return reject(new Error('GitHub 返回 HTTP ' + c));
         let j = {};
