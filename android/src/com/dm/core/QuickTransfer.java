@@ -70,7 +70,51 @@ public final class QuickTransfer {
     public interface SendProgress { void on(int i, int count, String name, long totalSent, long total); }
     public static final class Result {
         public final boolean ok, refused; public final int sent;
+        /** 还没和对方配对：要先配对（peerName：对方的名字） */
+        public boolean needPair, stopped; public String peerId = "", peerName = "";
         Result(boolean ok, boolean refused, int sent) { this.ok = ok; this.refused = refused; this.sent = sent; }
+    }
+    /** 发送时的暂停、停止（界面上点按钮改它） */
+    public static final class Control { public volatile boolean paused, stopped; }
+
+    /** 配对记录（和电脑 quicktransfer.js 的 pairStore 一样）：自己的编号、和每个对方共用的密钥 */
+    public interface Pairs {
+        String id();
+        /** 和这个对方的密钥，没配对过返回 null */
+        String key(String peerId);
+        void add(String peerId, String name, String key);
+        void remove(String peerId);
+    }
+    /** 别人要配对：显示配对码（code 是 null = 收起）；配好了 */
+    public interface PairListener {
+        void pairCode(String code, String from);
+        void paired(String from);
+    }
+    private Pairs pairs;
+    private PairListener pairListener;
+    private volatile String[] pending; // {对方编号, 名字, 配对码, 错了几次, 时间}
+    private static final long PAIR_TIMEOUT_MS = 3 * 60 * 1000;
+    /** 只收配对过的设备发来的文件 */
+    public void setPairs(Pairs p, PairListener l) { pairs = p; pairListener = l; }
+
+    static String sign(String key, long ts, String body) {
+        try {
+            javax.crypto.Mac m = javax.crypto.Mac.getInstance("HmacSHA256");
+            m.init(new javax.crypto.spec.SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] d = m.doFinal((ts + "\n" + body).getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format(Locale.ROOT, "%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+    static String randomHex(int n) {
+        byte[] b = new byte[n];
+        new SecureRandom().nextBytes(b);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format(Locale.ROOT, "%02x", x));
+        return sb.toString();
     }
 
     private final String name, kind;
@@ -151,7 +195,7 @@ public final class QuickTransfer {
     // ---------- 收 ----------
     private void handle(Socket s) {
         try (Socket sock = s) {
-            sock.setSoTimeout(60000);
+            sock.setSoTimeout(30 * 60 * 1000); // 对方暂停发送时连接一直连着，等久一点
             InputStream in = new BufferedInputStream(sock.getInputStream());
             OutputStream out = sock.getOutputStream();
             String line = readLine(in);
@@ -169,7 +213,45 @@ public final class QuickTransfer {
             Map<String, String> qs = parseQuery(query);
             long len = -1;
             try { len = Long.parseLong(h.getOrDefault("content-length", "-1")); } catch (NumberFormatException ignored) { }
-            if ("/offer".equals(path)) { handleOffer(in, out, len, sock.getInetAddress().getHostAddress()); return; }
+            if ("/hello".equals(path)) {
+                reply(out, 200, new JSONObject().put("id", pairs != null ? pairs.id() : "").put("name", name).put("kind", kind).toString());
+                return;
+            }
+            if (("/pair-req".equals(path) || "/pair".equals(path)) && pairs != null) {
+                if (len < 0 || len > 4096) { reply(out, 400, "{\"error\":\"bad\"}"); return; }
+                JSONObject o;
+                try { o = new JSONObject(new String(readN(in, (int) len), StandardCharsets.UTF_8)); } catch (Exception e) { reply(out, 400, "{\"error\":\"bad\"}"); return; }
+                String pid = o.optString("id", ""), from = o.optString("name", "");
+                if (pid.length() > 64) pid = pid.substring(0, 64);
+                if (from.length() > 60) from = from.substring(0, 60);
+                if (from.isEmpty()) from = "对方";
+                if (pid.isEmpty()) { reply(out, 400, "{\"error\":\"bad\"}"); return; }
+                if ("/pair-req".equals(path)) {
+                    String code = String.format(Locale.ROOT, "%04d", new SecureRandom().nextInt(10000));
+                    pending = new String[]{pid, from, code, "0", String.valueOf(System.currentTimeMillis())};
+                    DmLog.w("快传：" + from + " 要配对");
+                    if (pairListener != null) pairListener.pairCode(code, from);
+                    reply(out, 200, "{\"ok\":true}");
+                    return;
+                }
+                String[] pd = pending;
+                if (pd == null || !pd[0].equals(pid) || System.currentTimeMillis() - Long.parseLong(pd[4]) > PAIR_TIMEOUT_MS) { reply(out, 403, "{\"error\":\"expired\"}"); return; }
+                if (!pd[2].equals(o.optString("code", "").trim())) {
+                    int w = Integer.parseInt(pd[3]) + 1;
+                    if (w >= 5) { pending = null; if (pairListener != null) pairListener.pairCode(null, pd[1]); reply(out, 403, "{\"error\":\"expired\"}"); return; }
+                    pd[3] = String.valueOf(w);
+                    reply(out, 403, "{\"error\":\"code\"}");
+                    return;
+                }
+                pending = null;
+                String key = randomHex(24);
+                pairs.add(pid, pd[1], key);
+                if (pairListener != null) { pairListener.pairCode(null, pd[1]); pairListener.paired(pd[1]); }
+                DmLog.w("快传：和 " + pd[1] + " 配对好了");
+                reply(out, 200, new JSONObject().put("ok", true).put("key", key).put("id", pairs.id()).put("name", name).toString());
+                return;
+            }
+            if ("/offer".equals(path)) { handleOffer(in, out, len, sock.getInetAddress().getHostAddress(), h); return; }
             Offer offer = offers.get(qs.getOrDefault("token", ""));
             if (offer == null) { reply(out, 403, "{\"error\":\"token\"}"); return; }
             if ("/file".equals(path)) { handleFile(in, out, len, offer, qs); return; }
@@ -185,7 +267,7 @@ public final class QuickTransfer {
         }
     }
 
-    private void handleOffer(InputStream in, OutputStream out, long len, String ip) throws IOException {
+    private void handleOffer(InputStream in, OutputStream out, long len, String ip, Map<String, String> h) throws IOException {
         if (len < 0 || len > 1024 * 1024) { reply(out, 400, "{\"error\":\"bad\"}"); return; }
         String body = new String(readN(in, (int) len), StandardCharsets.UTF_8);
         List<FileInfo> files = new ArrayList<>();
@@ -202,6 +284,18 @@ public final class QuickTransfer {
         if (files.isEmpty()) { reply(out, 400, "{\"error\":\"no files\"}"); return; }
         if (from.length() > 60) from = from.substring(0, 60);
         if (from.isEmpty()) from = "对方";
+        // 只收配对过的设备发来的
+        if (pairs != null) {
+            String pid = h.getOrDefault("x-dm-pair", ""), sig = h.getOrDefault("x-dm-sig", "");
+            long ts = 0;
+            try { ts = Long.parseLong(h.getOrDefault("x-dm-time", "0")); } catch (NumberFormatException ignored) { }
+            String key = pid.isEmpty() ? null : pairs.key(pid);
+            if (key == null || ts == 0 || Math.abs(System.currentTimeMillis() - ts) > 10 * 60 * 1000 || !java.security.MessageDigest.isEqual(sig.getBytes(StandardCharsets.UTF_8), sign(key, ts, body).getBytes(StandardCharsets.UTF_8))) {
+                DmLog.w("快传：" + from + " 没有配对，不收");
+                reply(out, 403, "{\"ok\":false,\"error\":\"pair\"}");
+                return;
+            }
+        }
         DmLog.w("快传：" + from + " 想发来 " + files.size() + " 个文件");
         boolean yes;
         try { yes = listener.ask(from, files, ip); } catch (Exception e) { yes = false; }
@@ -304,29 +398,95 @@ public final class QuickTransfer {
         }
     }
 
-    public static Result send(String host, int port, String from, List<Source> files, SendProgress cb) throws IOException {
+    /** 发一个小请求，返回 {状态码, 回来的内容} */
+    static Object[] post(String host, int port, String path, String body) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + port + path).openConnection();
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(15000);
+        c.setRequestProperty("Content-Type", "application/json");
+        byte[] bb = body.getBytes(StandardCharsets.UTF_8);
+        c.setFixedLengthStreamingMode(bb.length);
+        try (OutputStream o = c.getOutputStream()) { o.write(bb); }
+        int code = c.getResponseCode();
+        InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+        String r = in == null ? "" : new String(readAll(in), StandardCharsets.UTF_8);
+        c.disconnect();
+        return new Object[]{code, r};
+    }
+    private static JSONObject json(String s) { try { return new JSONObject(s); } catch (Exception e) { return new JSONObject(); } }
+
+    /** 请对方显示配对码 */
+    public static void pairRequest(String host, int port, Pairs pairs, String name) throws IOException {
+        Object[] r;
+        try { r = post(host, port, "/pair-req", new JSONObject().put("id", pairs.id()).put("name", name).toString()); } catch (org.json.JSONException e) { throw new IOException(e.getMessage()); }
+        int code = (Integer) r[0];
+        if (code != 200) throw new IOException(code == 404 ? "对方的 DM 版本太旧，请先更新" : "对方出错了（" + code + "）");
+    }
+    /** 填对方屏幕上的配对码：1 = 配好了，0 = 码不对，-1 = 作废了（超时或错太多次） */
+    public static int pairConfirm(String host, int port, Pairs pairs, String name, String code) throws IOException {
+        Object[] r;
+        try { r = post(host, port, "/pair", new JSONObject().put("id", pairs.id()).put("name", name).put("code", code == null ? "" : code.trim()).toString()); } catch (org.json.JSONException e) { throw new IOException(e.getMessage()); }
+        JSONObject o = json((String) r[1]);
+        if ((Integer) r[0] == 200 && o.optBoolean("ok") && !o.optString("key").isEmpty() && !o.optString("id").isEmpty()) {
+            pairs.add(o.optString("id"), o.optString("name", ""), o.optString("key"));
+            return 1;
+        }
+        return "code".equals(o.optString("error")) ? 0 : -1;
+    }
+
+    public static Result send(String host, int port, String from, List<Source> files, SendProgress cb) throws IOException { return send(host, port, from, null, files, cb); }
+
+    /** pairs 不是 null：先问对方是谁，配对过才发（带签名）；没配对过返回 needPair */
+    public static Result send(String host, int port, String from, Pairs pairs, List<Source> files, SendProgress cb) throws IOException { return send(host, port, from, pairs, files, cb, new Control()); }
+
+    public static Result send(String host, int port, String from, Pairs pairs, List<Source> files, SendProgress cb, Control ctl) throws IOException {
         JSONArray a = new JSONArray();
         long total = 0;
         try {
             for (Source f : files) { a.put(new JSONObject().put("name", f.name()).put("size", f.size())); total += f.size(); }
             String body = new JSONObject().put("from", from).put("files", a).toString();
+            String peerKey = null;
+            if (pairs != null) {
+                JSONObject hi = json((String) post(host, port, "/hello", "")[1]);
+                peerKey = hi.optString("id").isEmpty() ? null : pairs.key(hi.optString("id"));
+                if (peerKey == null) { Result nr = new Result(false, false, 0); nr.needPair = true; nr.peerId = hi.optString("id"); nr.peerName = hi.optString("name"); return nr; }
+            }
             HttpURLConnection c = (HttpURLConnection) new URL("http://" + host + ":" + port + "/offer").openConnection();
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setConnectTimeout(8000);
             c.setReadTimeout(ASK_TIMEOUT_MS + 10000);
             c.setRequestProperty("Content-Type", "application/json");
+            if (pairs != null) {
+                long ts = System.currentTimeMillis();
+                c.setRequestProperty("X-DM-Pair", pairs.id());
+                c.setRequestProperty("X-DM-Time", String.valueOf(ts));
+                c.setRequestProperty("X-DM-Sig", sign(peerKey, ts, body));
+            }
             byte[] bb = body.getBytes(StandardCharsets.UTF_8);
             c.setFixedLengthStreamingMode(bb.length);
             try (OutputStream o = c.getOutputStream()) { o.write(bb); }
             int code = c.getResponseCode();
-            if (code == 403) return new Result(false, true, 0);
+            if (code == 403) {
+                InputStream es = c.getErrorStream();
+                JSONObject eo = json(es == null ? "" : new String(readAll(es), StandardCharsets.UTF_8));
+                if (pairs != null && "pair".equals(eo.optString("error"))) {
+                    // 对方那边没有这个配对了（重装、取消配对）：这边也删掉，重新配
+                    JSONObject hi = json((String) post(host, port, "/hello", "")[1]);
+                    if (!hi.optString("id").isEmpty()) pairs.remove(hi.optString("id"));
+                    Result nr = new Result(false, false, 0); nr.needPair = true; nr.peerId = hi.optString("id"); nr.peerName = hi.optString("name"); return nr;
+                }
+                return new Result(false, true, 0);
+            }
             if (code != 200) throw new IOException("对方出错了（" + code + "）");
             String token = new JSONObject(new String(readAll(c.getInputStream()), StandardCharsets.UTF_8)).optString("token");
             if (token.isEmpty()) throw new IOException("对方没有回应");
             long sentAll = 0;
             int sent = 0;
             for (int i = 0; i < files.size(); i++) {
+                if (ctl.stopped) break;
                 Source f = files.get(i);
                 HttpURLConnection fc = (HttpURLConnection) new URL("http://" + host + ":" + port + "/file?token=" + token + "&i=" + i).openConnection();
                 fc.setRequestMethod("POST");
@@ -336,15 +496,24 @@ public final class QuickTransfer {
                 fc.setRequestProperty("Content-Type", "application/octet-stream");
                 fc.setFixedLengthStreamingMode(f.size());
                 long mine = 0, last = 0;
+                try {
                 try (InputStream in = f.open(); OutputStream o = fc.getOutputStream()) {
                     byte[] buf = new byte[64 * 1024];
                     for (int n; (n = in.read(buf)) > 0; ) {
+                        // 暂停：停在这里不往下发；停止：断开，对方删掉没收完的这个
+                        while (ctl.paused && !ctl.stopped) { try { Thread.sleep(150); } catch (InterruptedException ie) { ctl.stopped = true; } }
+                        if (ctl.stopped) { fc.disconnect(); break; }
                         o.write(buf, 0, n);
                         mine += n;
                         long now = System.currentTimeMillis();
                         if (cb != null && now - last > 250) { last = now; cb.on(i, files.size(), f.name(), sentAll + mine, total); }
                     }
                 }
+                } catch (IOException e) {
+                    if (ctl.stopped) break; // 点了停止：没写完就断开了
+                    throw e;
+                }
+                if (ctl.stopped) break;
                 if (fc.getResponseCode() != 200) throw new IOException("对方没收好“" + f.name() + "”（" + fc.getResponseCode() + "）");
                 readAll(fc.getInputStream());
                 sentAll += f.size();
@@ -359,6 +528,7 @@ public final class QuickTransfer {
                 dc.getOutputStream().close();
                 dc.getResponseCode();
             } catch (IOException ignored) { }
+            if (ctl.stopped) { Result sr = new Result(false, false, sent); sr.stopped = true; return sr; }
             return new Result(true, false, sent);
         } catch (org.json.JSONException e) {
             throw new IOException("对方回的内容看不懂");

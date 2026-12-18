@@ -1,7 +1,9 @@
 'use strict';
 /**
- * 上传日志：只在用户点“上传日志”时，把日志传到用户自己设置的 GitHub 仓库（默认 serven918/download-manager 的 dm-logs 分支，
- * 和代码分开）。密钥是用户自己在 GitHub 上建的，加密存在这台电脑上，软件里不带任何密钥。
+ * 上传日志：只在用户点“上传日志”时才传。
+ * 没填自己的密钥时，用软件里带的“开发者日志仓库”（serven918/dm-logs，只放日志，没有代码）：
+ *   它的密钥只能管这一个仓库，打包时从不上传 GitHub 的 secret/dm-logkey.txt 生成 logkey.dat（打乱过，界面上看不到）。
+ * 填了自己的仓库和密钥，就传到自己的仓库（默认 serven918/download-manager 的 dm-logs 分支），密钥加密存在这台电脑上。
  * 电脑 DM（src/logupload.js）、DM-player（player/logupload.js）、安卓 DM（com.dm.core.LogUpload）规则一样。
  */
 const https = require('https');
@@ -21,13 +23,13 @@ function pathFor(kind, device, when = new Date()) {
   return `logs/${kind}/${stamp}${d ? '-' + d : ''}.txt`;
 }
 
-function upload({ repo, token, filePath, data }) {
+function upload({ repo, token, filePath, data, branch = BRANCH }) {
   return new Promise((resolve, reject) => {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) return reject(new Error('仓库要写成“用户名/仓库名”'));
     if (!token || !String(token).trim()) return reject(new Error('还没有填 GitHub 密钥'));
     let buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
     if (buf.length > MAX_BYTES) buf = buf.subarray(buf.length - MAX_BYTES);
-    const body = JSON.stringify({ message: '上传日志 ' + filePath, branch: BRANCH, content: buf.toString('base64') });
+    const body = JSON.stringify({ message: '上传日志 ' + filePath, branch, content: buf.toString('base64') });
     const u = new URL(API + '/repos/' + repo + '/contents/' + filePath.split('/').map(encodeURIComponent).join('/'));
     const req = (u.protocol === 'http:' ? http : https).request(u, {
       method: 'PUT',
@@ -42,7 +44,7 @@ function upload({ repo, token, filePath, data }) {
         if (c === 401) return reject(new Error('GitHub 密钥不对或已经过期，请重新填'));
         if (c === 403) return reject(new Error('这个密钥没有往仓库里写文件的权限：到 GitHub 的密钥页面点“编辑”，在“存储库权限”里把“内容”改成“读取和写入”'));
         if (c === 404) return reject(new Error(`找不到仓库“${repo}”，或者密钥没有选这个仓库：到 GitHub 的密钥页面点“编辑”，在“存储库访问”里选上它`));
-        if (c === 422) return reject(new Error(`仓库里没有 ${BRANCH} 分支`));
+        if (c === 422) return reject(new Error(`仓库里没有 ${branch} 分支`));
         if (c !== 200 && c !== 201) return reject(new Error('GitHub 返回 HTTP ' + c));
         let j = {};
         try { j = JSON.parse(d); } catch (_) { /* */ }
@@ -60,7 +62,8 @@ function upload({ repo, token, filePath, data }) {
  * 仓库和密钥存在 dir/logup.json（密钥用系统的加密存）。
  * peers：同一台电脑上另一个软件（DM 和 DM-player）的数据文件夹，密钥两边共用：用最后保存的那个。
  */
-function store(dir, safe, peers = []) {
+function store(dir, safe, peers = [], builtinDir = __dirname) {
+  const builtinOf = () => (process.env.DM_NO_BUILTIN_LOG ? null : builtin(builtinDir));
   const file = path.join(dir, 'logup.json');
   const readF = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return {}; } };
   const read = () => readF(file);
@@ -80,10 +83,21 @@ function store(dir, safe, peers = []) {
     return b;
   };
   return {
-    get() { const o = read(), b = best(); return { repo: o.repo || (b && b.repo) || DEFAULT_REPO, hasToken: !!b, from: (b && b.from) || '' }; },
-    token() { const b = best(); return b ? dec(b) : ''; },
-    set({ repo, token, clear, from }) {
+    get() {
+      const o = read(), b = best(), bi = builtinOf();
+      return { repo: o.repo || (b && b.repo) || DEFAULT_REPO, hasToken: !!b || !!bi, own: !!b, builtin: !b && !!bi, from: (b && b.from) || '', agreed: !!o.agreed };
+    },
+    token() { const b = best(); if (b) return dec(b); const bi = builtinOf(); return bi ? bi.token : ''; },
+    /** 这次传到哪里：自己填了密钥就传自己的仓库，没填就传开发者日志仓库 */
+    target() {
+      const b = best();
+      if (b) return { repo: read().repo || b.repo || DEFAULT_REPO, token: dec(b), branch: BRANCH, builtin: false };
+      const bi = builtinOf();
+      return bi ? { repo: bi.repo, token: bi.token, branch: bi.branch, builtin: true } : null;
+    },
+    set({ repo, token, clear, from, agreed }) {
       const o = read();
+      if (agreed) o.agreed = true;
       if (repo) o.repo = repo;
       if (clear) {
         delete o.tok; delete o.tokPlain; delete o.from;
@@ -106,7 +120,19 @@ function store(dir, safe, peers = []) {
   };
 }
 
+const MASK = Buffer.from('DM-logs·v1', 'utf8');
+const mix = (buf) => { const b = Buffer.from(buf); for (let i = 0; i < b.length; i++) b[i] ^= MASK[i % MASK.length] ^ ((i * 7) & 255); return b; };
+/** 软件里带的开发者日志仓库：{repo, branch, token}，没有就是 null */
+function builtin(dir = __dirname) {
+  try {
+    const o = JSON.parse(mix(Buffer.from(fs.readFileSync(path.join(dir, 'logkey.dat'), 'utf8').trim(), 'base64')).toString('utf8'));
+    return o && /^[\w.-]+\/[\w.-]+$/.test(o.repo || '') && looksLikeToken(o.token) ? { repo: o.repo, branch: o.branch || 'main', token: o.token } : null;
+  } catch (_) { return null; }
+}
+/** 打包前生成 logkey.dat 的内容 */
+const pack = (o) => mix(Buffer.from(JSON.stringify(o), 'utf8')).toString('base64');
+
 /** 像不像 GitHub 密钥 */
 const looksLikeToken = (t) => /^(github_pat_|ghp_)[A-Za-z0-9_]{20,250}$/.test(String(t || ''));
 
-module.exports = { upload, pathFor, store, looksLikeToken, DEFAULT_REPO, BRANCH, setApi: (a) => { API = a; } };
+module.exports = { upload, pathFor, store, looksLikeToken, builtin, pack, DEFAULT_REPO, BRANCH, setApi: (a) => { API = a; } };

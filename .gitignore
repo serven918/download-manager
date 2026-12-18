@@ -16,3 +16,7 @@ Thumbs.db
 .vscode/
 .idea/
 android/assets/legal.html
+
+# 开发者日志仓库的密钥（打包时生成 logkey.dat）：不要上传
+secret/
+logkey.dat

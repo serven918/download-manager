@@ -1060,8 +1060,8 @@ function registerIpc() {
   ipcMain.handle('app:logupConfig', () => logStore.get());
   ipcMain.handle('app:logupSet', (_e, o) => logStore.set(o || {}));
   ipcMain.handle('app:logupUpload', async () => {
-    const tok = logStore.token();
-    if (!tok) return { needSetup: true };
+    const tg = logStore.target();
+    if (!tg) return { needSetup: true };
     const p = logup.pathFor('pc', require('os').hostname());
     try {
       const tasks = manager.tasks.map((t) => `[${t.id}] ${t.filename} 状态=${t.state} 类型=${t.kind} 已下=${t.downloaded} 大小=${t.size} 网站=${log.host(t.url)}${t.error ? ' 错误=' + t.error : ''}`).join('\n');
@@ -1069,8 +1069,8 @@ function registerIpc() {
       const data = fs.readFileSync(f);
       fs.rm(f, { force: true }, () => {});
       log.w('上传日志：', p);
-      await logup.upload({ repo: logStore.get().repo, token: tok, filePath: p, data });
-      return { ok: true, path: p };
+      await logup.upload({ repo: tg.repo, token: tg.token, branch: tg.branch, filePath: p, data });
+      return { ok: true, path: p, builtin: tg.builtin };
     } catch (e) {
       log.w('上传日志失败：', e.message);
       return { ok: false, error: e.message };

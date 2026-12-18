@@ -43,28 +43,44 @@ function dmTrans() {
     return true;
   }
   var seq = window.__dmtrSeq || 0;
+  // 不用翻的段落记在这里（不往网页上写记号：Instagram、TikTok 这种网页一被改动就会重画，视频会一闪一闪）
+  var skipped = window.__dmtrSkip || (window.__dmtrSkip = new WeakSet());
   function collect(max) {
     window.__dmtrOn = true;
     max = max || 30;
     var out = [];
     var h = innerHeight || 800;
+    var all = document.body ? document.body.getElementsByTagName('*').length : 0;
+    // 网页没变、也没滑动：不用再找（每 1.5 秒找一次，大网页上全找一遍很费劲，会让视频卡顿、闪）
+    var sig = all + ':' + Math.round(scrollY) + ':' + Math.round(scrollX);
+    if (sig === window.__dmtrSig) return out;
+    // 视频上盖着的字（Instagram、TikTok 视频上的说明、按钮）不翻：翻了会挡住视频，视频那块也会跟着重画
+    var vids = [];
+    var vs = document.getElementsByTagName('video');
+    for (var k = 0; k < vs.length; k++) { var vr = vs[k].getBoundingClientRect(); if (vr.width > 80 && vr.height > 80) vids.push(vr); }
     var els = document.body ? document.body.querySelectorAll(BLOCK) : [];
-    for (var i = 0; i < els.length && out.length < max; i++) {
+    var more = false;
+    for (var i = 0; i < els.length; i++) {
       var e = els[i];
-      if (e.hasAttribute('data-dmtr')) continue;
-      if (!isBlock(e)) continue;
-      var t = own(e);
-      if (!worth(t)) { if (t.length >= 2) e.setAttribute('data-dmtr', 'skip'); continue; }
+      if (skipped.has(e) || e.hasAttribute('data-dmtr')) continue;
       var r = e.getBoundingClientRect();
       if (!r.width || !r.height) continue; // 看不见的
       if (r.top > h * 2.5 || r.bottom < -h) continue; // 离屏幕太远的等滑到附近再翻
-      if (skipEl(e)) { e.setAttribute('data-dmtr', 'skip'); continue; }
+      var t = own(e);
+      if (!worth(t)) { if (t.length >= 2) skipped.add(e); continue; }
+      if (!isBlock(e)) continue;
+      var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, onVid = false;
+      for (var j = 0; j < vids.length; j++) if (cx > vids[j].left && cx < vids[j].right && cy > vids[j].top && cy < vids[j].bottom) { onVid = true; break; }
+      if (onVid || skipEl(e)) { skipped.add(e); continue; }
+      if (out.length >= max) { more = true; break; }
       seq++;
       e.setAttribute('data-dmtr', 'wait');
       e.setAttribute('data-dmtr-id', String(seq));
       out.push({ id: seq, text: t });
     }
     window.__dmtrSeq = seq;
+    // 这次都找完了才记下“网页样子”，还有没找完的下次接着找
+    window.__dmtrSig = more || out.length ? '' : sig;
     return out;
   }
   function put(list) {
@@ -86,10 +102,13 @@ function dmTrans() {
     (ids || []).forEach(function (id) {
       var e = document.querySelector('[data-dmtr-id="' + id + '"]');
       if (e) { e.removeAttribute('data-dmtr'); e.removeAttribute('data-dmtr-id'); }
+      window.__dmtrSig = '';
     });
   }
   function clear() {
     window.__dmtrOn = false;
+    window.__dmtrSig = '';
+    window.__dmtrSkip = new WeakSet();
     document.querySelectorAll('[data-dmtr-out]').forEach(function (o) { o.remove(); });
     document.querySelectorAll('[data-dmtr]').forEach(function (e) { e.removeAttribute('data-dmtr'); e.removeAttribute('data-dmtr-id'); });
     return true;

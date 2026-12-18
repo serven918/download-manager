@@ -40,7 +40,7 @@ function dmDlButton(send) {
       try {
         var src = v.currentSrc || v.src || '';
         if (!/^https?:/i.test(src)) src = '';
-        send(src, isFinite(v.duration) ? v.duration : 0);
+        send(src, isFinite(v.duration) ? v.duration : 0, nameHint(v));
       } catch (x) { /* ignore */ }
     };
     b.addEventListener('click', fire, true);
@@ -50,7 +50,8 @@ function dmDlButton(send) {
   }
   // Instagram：下载图标放在帖子下面那一排（保存图标的左边），和点赞、评论、分享放在一起，不盖在视频上
   var IG = /(^|\.)instagram\.com$/i.test(location.hostname) || !!window.__dmIgTest; // __dmIgTest：自动测试用
-  var SAVE = 'svg[aria-label="Save"],svg[aria-label="Remove"],svg[aria-label="저장"],svg[aria-label="삭제"],svg[aria-label="保存"],svg[aria-label="取消保存"],svg[aria-label="移除"],svg[aria-label="儲存"]';
+  // Instagram 帖子下面那一排的“收藏/保存”图标（各种语言；中文网页叫“收藏”，收藏后变成“移除”）
+  var SAVE = 'svg[aria-label="Save"],svg[aria-label="Remove"],svg[aria-label="저장"],svg[aria-label="삭제"],svg[aria-label="保存"],svg[aria-label="取消保存"],svg[aria-label="移除"],svg[aria-label="儲存"],svg[aria-label="收藏"],svg[aria-label="取消收藏"],svg[aria-label="已收藏"],svg[aria-label="Salvar"],svg[aria-label="Remover"],svg[aria-label="Guardar"],svg[aria-label="Quitar"],svg[aria-label="Eliminar"],svg[aria-label="Enregistrer"],svg[aria-label="Retirer"],svg[aria-label="Speichern"],svg[aria-label="Entfernen"],svg[aria-label="Salva"],svg[aria-label="Rimuovi"],svg[aria-label="Сохранить"],svg[aria-label="Удалить"],svg[aria-label="Kaydet"],svg[aria-label="Kaldır"],svg[aria-label="Simpan"],svg[aria-label="Hapus"],svg[aria-label="Lưu"],svg[aria-label="Gỡ"],svg[aria-label="บันทึก"],svg[aria-label="ลบ"],svg[aria-label="保存済み"],svg[aria-label="削除"]';
   // 不插进 Instagram 自己的页面里（它的页面是程序一直在重画的，插进去会让它出错、变白），而是浮在保存图标左边
   function igSave(x) {
     if (!IG) return null;
@@ -88,7 +89,7 @@ function dmDlButton(send) {
       ib.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
-        try { var src = v.currentSrc || v.src || ''; if (!/^https?:/i.test(src)) src = ''; send(src, isFinite(v.duration) ? v.duration : 0); } catch (y) { /* ignore */ }
+        try { var src = v.currentSrc || v.src || ''; if (!/^https?:/i.test(src)) src = ''; send(src, isFinite(v.duration) ? v.duration : 0, nameHint(v)); } catch (y) { /* ignore */ }
       }, true);
       ['pointerdown', 'mousedown', 'touchstart'].forEach(function (n) { ib.addEventListener(n, function (e) { e.stopPropagation(); }, true); });
       x.ib = ib;
@@ -104,6 +105,27 @@ function dmDlButton(send) {
     }
     if (!x.ib.isConnected) (document.body || document.documentElement).appendChild(x.ib);
     return x.ib;
+  }
+  /**
+   * TikTok、抖音这种一页很多视频的：用这个视频的作者和说明起名（例如“@小李 - 今天去海边”），
+   * 不用网页标题（网页标题是“推荐 热门视频”这种，每个视频都一样）。别的网站返回空，还是用网页标题。
+   */
+  function nameHint(v) {
+    if (!/(^|\.)(tiktok|douyin)\.com$/i.test(location.hostname) && !window.__dmTtTest) return '';
+    var txt = function (el) { return el ? (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim() : ''; };
+    for (var p = v.parentElement, k = 0; p && p !== document.body && k < 12; p = p.parentElement, k++) {
+      var d = p.querySelector('[data-e2e="video-desc"],[data-e2e="browse-video-desc"],[data-e2e*="desc"]');
+      var a = p.querySelector('[data-e2e="video-author-uniqueid"],[data-e2e="browse-username"],[data-e2e*="author-uniqueid"],[data-e2e*="username"]');
+      var al = a ? null : p.querySelector('a[href^="/@"]');
+      var author = txt(a) || (al ? decodeURIComponent((al.getAttribute('href').match(/^\/@([^/?#]+)/) || [])[1] || '') : '');
+      var desc = txt(d).replace(/(^|\s)#\S+/g, ' ').replace(/\s+/g, ' ').trim(); // 去掉 #话题
+      if (author || desc) {
+        if (author && author.charAt(0) !== '@') author = '@' + author;
+        if (desc.length > 40) desc = desc.slice(0, 40).trim();
+        return author && desc ? author + ' - ' + desc : author || desc;
+      }
+    }
+    return '';
   }
   function set(el, k, v) { if (el.style[k] !== v) el.style[k] = v; }
   /** 这个点上最上面的（不算 DM 自己的按钮）是不是视频或者视频播放器里的东西 */

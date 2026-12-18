@@ -12,7 +12,7 @@ git pull -q --depth 1 origin main || true
 # 仓库里原来的版本：用来判断这次更新了哪几个
 OLD_DM=$(ver "$REPO/package.json"); OLD_PL=$(ver "$REPO/player/package.json"); OLD_AN=$(ver "$REPO/android/version.json")
 [ -z "$OLD_AN" ] && OLD_AN="$OLD_DM"
-(cd "$SRC" && tar cf - --exclude=./node_modules --exclude=./dist --exclude=./android/out --exclude='*.jks' --exclude=./android/assets/help.html --exclude=./android/assets/legal.html --exclude=./android/src/com/dm/app/BuildInfo.java .) | tar xf -
+(cd "$SRC" && tar cf - --exclude=./node_modules --exclude=./dist --exclude=./android/out --exclude='*.jks' --exclude=./secret --exclude=logkey.dat --exclude=./android/assets/help.html --exclude=./android/assets/legal.html --exclude=./android/src/com/dm/app/BuildInfo.java .) | tar xf -
 mkdir -p release
 rm -f release/*.exe release/*.apk
 for f in "DM-Setup-$DM.exe" "DM-player-Setup-$PL.exe" "DM-$AN.apk"; do
@@ -47,6 +47,7 @@ if [ "$AN" != "$OLD_AN" ]; then TITLE="$TITLE 安卓版 $AN"; BODY="$BODY【安�
 $(top "$SRC/android/CHANGELOG.md")
 "; fi
 [ -z "$TITLE" ] && TITLE=" 同步代码"
+rm -rf secret; find . -name logkey.dat -not -path './.git/*' -delete
 git add -A
 git -c user.name="serven918" -c user.email="serven918@users.noreply.github.com" commit -q -m "${TITLE# }" -m "$BODY"
 git -c push.negotiate=true push origin main

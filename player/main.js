@@ -801,17 +801,22 @@ const qtSend = (ch, x) => { const w = qtSender && !qtSender.isDestroyed() ? qtSe
 const qtName = () => require('os').hostname() || '电脑';
 const qtDir = () => path.join(app.getPath('downloads'), 'DM快传');
 // DM-player 开着（缩到托盘也算）就一直能收：不用先打开“快传”窗口，也不用点“接收”，收到后提示并加进播放列表（用户要求）
+let qtPairStore = null;
+const qtPairs = () => qtPairStore || (qtPairStore = qt.pairStore(path.join(app.getPath('userData'), 'qt-pairs.json')));
 async function ensureQt() {
   if (qtSvc) return qtSvc;
   if (!qtStarting) {
     qtStarting = qt.start({
       name: qtName(), kind: 'pc', dir: qtDir(), log: (...a) => log.w(...a),
-      ask: () => true, // 直接收
+      ask: () => true, // 配对过的直接收（没配对的在 quicktransfer 里就拒了）
+      pairs: qtPairs(),
+      onPairCode: (c) => qtSend('qt-pair-code', c), // 对方要配对：显示 4 位配对码（null = 收起）
+      onPaired: (d) => qtSend('qt-paired', d),
       // 手机发来上传日志的密钥：这台电脑还没有密钥，或者“上传日志的设置”正开着，才收下（只收密钥，仓库不改）
       onKey: (k) => {
         if (!logup.looksLikeToken(k.token)) return false;
         const st = logStoreOf();
-        if (st.get().hasToken && !logupWaiting) { log.w('上传日志：', k.from, '发来密钥，这台电脑已经有了，没有收'); return false; }
+        if (st.get().own && !logupWaiting) { log.w('上传日志：', k.from, '发来密钥，这台电脑已经有了，没有收'); return false; }
         st.set({ token: k.token, from: k.from });
         log.w('上传日志：收到', k.from, '发来的密钥');
         qtSend('logup-key', { from: k.from });
@@ -838,16 +843,27 @@ ipcMain.handle('qt-pick', async () => {
     filters: [{ name: '视频和音频', extensions: ['mp4', 'm4v', 'mkv', 'webm', 'mov', 'avi', 'wmv', 'flv', 'ts', 'mpg', 'mpeg', '3gp', 'mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'srt', 'ass', 'vtt'] }, { name: '所有文件', extensions: ['*'] }] });
   return r.canceled ? [] : r.filePaths;
 });
+let qtCtl = {}; // 正在发送：暂停、停止
+ipcMain.handle('qt-ctl', (_e, act) => { if (act === 'pause') qtCtl.paused = true; else if (act === 'resume') qtCtl.paused = false; else if (act === 'stop') qtCtl.stopped = true; return { paused: !!qtCtl.paused }; });
 ipcMain.handle('qt-send', async (e, target, files) => {
+  qtCtl = {};
   try {
-    const r = await qt.send({ host: target.host, port: target.port, files, from: qtName(), onProgress: (p) => { try { e.sender.send('qt-send-progress', p); } catch (_) { /* */ } } });
-    log.w('快传：发给', target.host, r.ok ? `${r.sent} 个文件` : '对方没接收');
+    const r = await qt.send({ host: target.host, port: target.port, files, from: qtName(), pairs: qtPairs(), ctl: qtCtl, onProgress: (p) => { try { e.sender.send('qt-send-progress', p); } catch (_) { /* */ } } });
+    log.w('快传：发给', target.host, r.ok ? `${r.sent} 个文件` : r.stopped ? `停止了（发完 ${r.sent} 个）` : r.needPair ? '还没配对' : '对方没接收');
     return r;
   } catch (err) {
     log.w('快传：发送失败', err.message);
     return { ok: false, error: err.message };
   }
 });
+ipcMain.handle('qt-pair-req', async (_e, target) => {
+  try { await qt.pairRequest({ host: target.host, port: target.port, pairs: qtPairs(), name: qtName() }); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('qt-pair-confirm', async (_e, target, code) => {
+  try { const r = await qt.pairConfirm({ host: target.host, port: target.port, pairs: qtPairs(), name: qtName(), code }); if (r.ok) log.w('快传：和', r.name, '配对好了'); return r; } catch (err) { return { ok: false, error: err.message }; }
+});
+ipcMain.handle('qt-pairs', () => qtPairs().list());
+ipcMain.handle('qt-unpair', (_e, id) => { qtPairs().remove(id); return qtPairs().list(); });
 ipcMain.handle('qt-show-dir', () => { fs.mkdirSync(qtDir(), { recursive: true }); shell.openPath(qtDir()); });
 
 // ---------- 书签局域网同步（和安卓 DM 浏览器） ----------
@@ -1026,16 +1042,16 @@ ipcMain.handle('logup-wait', (_e, on) => { logupWaiting = !!on; ensureQt().catch
 ipcMain.handle('logup-config', () => logStoreOf().get());
 ipcMain.handle('logup-set', (_e, o) => logStoreOf().set(o || {}));
 ipcMain.handle('logup-upload', async () => {
-  const tok = logStoreOf().token();
-  if (!tok) return { needSetup: true };
+  const tg = logStoreOf().target();
+  if (!tg) return { needSetup: true };
   const p = logup.pathFor('player', require('os').hostname());
   try {
     const f = log.exportTo(app.getPath('temp'), '== 扩展程序 ==\n' + (exts.info().map((x) => `${x.name} v${x.version} ${x.enabled ? '开' : '关'}`).join('\n') || '（没有）'));
     const data = fs.readFileSync(f);
     fs.rm(f, { force: true }, () => {});
     log.w('上传日志：', p);
-    await logup.upload({ repo: logStoreOf().get().repo, token: tok, filePath: p, data });
-    return { ok: true, path: p };
+    await logup.upload({ repo: tg.repo, token: tg.token, branch: tg.branch, filePath: p, data });
+    return { ok: true, path: p, builtin: tg.builtin };
   } catch (e) {
     log.w('上传日志失败：', e.message);
     return { ok: false, error: e.message };

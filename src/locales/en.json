@@ -701,5 +701,15 @@
  "改设置": "Change settings",
  "已经填过；不改就留空": "Already entered; leave blank to keep it",
  "密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上，DM 和 DM-player 共用。": "To create the key: GitHub → your avatar (top right) → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token. Under Repository access choose “Only select repositories” and pick this repository; under Repository permissions set Contents to “Read and write”. The key is stored encrypted on this PC. DM and DM-player share it.",
- "手机上填过密钥的话不用在这里填：在手机 DM 里点“关于 → 上传日志的设置 → 把密钥发给电脑”，这里会自动填好。": "If you already entered the key on your phone, you don't need to type it here: in phone DM tap \"About → Log upload settings → Send key to PC\" and it will be filled in automatically."
+ "手机上填过密钥的话不用在这里填：在手机 DM 里点“关于 → 上传日志的设置 → 把密钥发给电脑”，这里会自动填好。": "If you already entered the key on your phone, you don't need to type it here: in phone DM tap \"About → Log upload settings → Send key to PC\" and it will be filled in automatically.",
+ "日志会交给开发者，用来查出问题在哪里。": "The log will be sent to the developer to find out what went wrong.",
+ "日志里有手机型号、下载任务的文件名和网站名，没有密码。": "It contains your phone model, download file names and site names — no passwords.",
+ "日志里有电脑型号、下载任务的文件名和网站名，没有密码。": "It contains your PC model, download file names and site names — no passwords.",
+ "日志里有电脑型号、扩展程序和网站名，没有密码。": "It contains your PC model, extensions and site names — no passwords.",
+ "只在你点“上传日志”时才传。": "It is only sent when you tap \"Upload log\".",
+ "正在把日志交给开发者…": "Sending the log to the developer…",
+ "正在把日志交给开发者，稍等…": "Sending the log to the developer, please wait…",
+ "日志已经交给开发者：": "Log sent to the developer: ",
+ "现在不用填：日志会交给开发者。想传到自己的仓库，再填自己的密钥。": "No need to fill this in: logs go to the developer. To use your own repository, enter your own key.",
+ "上传": "Upload"
 }

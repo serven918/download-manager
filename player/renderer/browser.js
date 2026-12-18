@@ -76,7 +76,7 @@ function hookWebview(t) {
   wv.addEventListener('dom-ready', () => {
     if (!t.wcId) { try { t.wcId = wv.getWebContentsId(); if (t === active && window.dmp.extActiveTab) window.dmp.extActiveTab(t.wcId); } catch (_) { /* ignore */ } }
     // 网页里的视频右上角放下载图标：点一下只下载这一个（见 dlbutton.js）
-    if (settings.dlIcon !== false && /^https?:/i.test(wv.getURL())) wv.executeJavaScript('(' + dmDlButton.toString() + ')(function(s,d){console.log("__DMDL__"+JSON.stringify({s:s,d:d}))})').catch(() => {});
+    if (settings.dlIcon !== false && /^https?:/i.test(wv.getURL())) wv.executeJavaScript('(' + dmDlButton.toString() + ')(function(s,d,n){console.log("__DMDL__"+JSON.stringify({s:s,d:d,n:n||""}))})').catch(() => {});
     // 网页右边的“译”悬浮按钮（和沉浸式翻译一样，见 trball.js）
     if (settings.trBall !== false && /^https?:/i.test(wv.getURL())) wv.executeJavaScript('(' + dmTrBall.toString() + ')(function(){console.log("__DMTR__")},' + !!t.trOn + ')').catch(() => {});
     if (t.zoom !== 1) wv.setZoomFactor(t.zoom);
@@ -102,7 +102,7 @@ function hookWebview(t) {
     if (typeof e.message !== 'string' || !e.message.startsWith('__DMDL__')) return;
     let m = {};
     try { m = JSON.parse(e.message.slice(8)); } catch (_) { return; }
-    downloadThis(t, String(m.s || ''), Number(m.d) || 0);
+    downloadThis(t, String(m.s || ''), Number(m.d) || 0, String(m.n || ''));
   });
   wv.addEventListener('found-in-page', (e) => {
     const r = e.result;

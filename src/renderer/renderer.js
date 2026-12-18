@@ -868,23 +868,27 @@ document.getElementById('btnExportLog').onclick = async () => {
 const logupDlg = () => document.getElementById('logupDialog');
 function logupShow(mode, text) {
   const setup = mode === 'setup';
-  document.getElementById('logupTitle').textContent = setup ? '上传日志的设置' : mode === 'busy' ? '正在上传日志…' : mode === 'ok' ? '上传好了' : '没有上传';
+  document.getElementById('logupTitle').textContent = setup ? '上传日志的设置' : mode === 'agree' ? '上传日志' : mode === 'busy' ? '正在上传日志…' : mode === 'ok' ? '上传好了' : '没有上传';
   document.getElementById('logupSetup').hidden = !setup;
   document.getElementById('logupClear').hidden = !setup;
   document.getElementById('logupCancel').hidden = mode === 'busy' || mode === 'ok';
   const ok = document.getElementById('logupOk');
   ok.hidden = mode === 'busy';
-  ok.textContent = setup ? '保存' : mode === 'fail' ? '改设置' : '知道了';
+  ok.textContent = setup ? '保存' : mode === 'agree' ? '上传' : mode === 'fail' ? '改设置' : '知道了';
   const msg = document.getElementById('logupMsg');
   msg.textContent = text || '';
   msg.className = 'small-note' + (mode === 'fail' ? ' err' : '');
   if (!logupDlg().open) logupDlg().showModal();
 }
-async function uploadLog() {
-  logupShow('busy', '正在把日志传到你的 GitHub 仓库，稍等…');
+async function uploadLog(agreed) {
+  // 没填自己的密钥：日志交给开发者。第一次先说清楚传什么、给谁
+  const cfg = await api.logupConfig();
+  if (cfg.builtin && !cfg.agreed && !agreed) return logupShow('agree', '日志会交给开发者，用来查出问题在哪里。\n日志里有电脑型号、下载任务的文件名和网站名，没有密码。\n只在你点“上传日志”时才传。');
+  if (agreed) await api.logupSet({ agreed: true });
+  logupShow('busy', cfg.builtin ? '正在把日志交给开发者，稍等…' : '正在把日志传到你的 GitHub 仓库，稍等…');
   const r = await api.logupUpload();
   if (r.needSetup) return logUploadSetup(true);
-  if (r.ok) return logupShow('ok', `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`);
+  if (r.ok) return logupShow('ok', r.builtin ? `日志已经交给开发者（${r.path.split('/').pop()}）。` : `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`);
   logupShow('fail', '上传失败：' + r.error);
 }
 let logupThen = false;
@@ -893,8 +897,8 @@ async function logUploadSetup(then) {
   const cfg = await api.logupConfig();
   document.getElementById('logupRepo').value = cfg.repo;
   document.getElementById('logupToken').value = '';
-  document.getElementById('logupToken').placeholder = cfg.hasToken ? '已经填过；不改就留空' : 'github_pat_ 开头';
-  logupShow('setup', cfg.hasToken ? (cfg.from ? `已经有密钥（${cfg.from} 发来的）` : '已经有密钥') : '还没有密钥，等手机发过来…');
+  document.getElementById('logupToken').placeholder = cfg.own ? '已经填过；不改就留空' : 'github_pat_ 开头';
+  logupShow('setup', cfg.builtin ? '现在不用填：日志会交给开发者。想传到自己的仓库，再填自己的密钥。' : cfg.hasToken ? (cfg.from ? `已经有密钥（${cfg.from} 发来的）` : '已经有密钥') : '还没有密钥，等手机发过来…');
   api.logupWait(true);
 }
 document.getElementById('logupCancel').onclick = () => logupDlg().close();
@@ -911,14 +915,15 @@ document.getElementById('logupForm').onsubmit = async (e) => {
   e.preventDefault();
   const mode = document.getElementById('logupOk').textContent;
   if (mode === '知道了') return logupDlg().close();
+  if (mode === '上传') return uploadLog(true);
   if (mode === '改设置') return logUploadSetup(true);
   const repo = document.getElementById('logupRepo').value.trim(), token = document.getElementById('logupToken').value.trim();
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { document.getElementById('logupMsg').textContent = '仓库要写成“用户名/仓库名”'; return; }
   const c = await api.logupSet({ repo, token });
   if (!c.hasToken) { document.getElementById('logupMsg').textContent = '还没有填密钥'; return; }
-  if (logupThen) uploadLog(); else { logupDlg().close(); toast('已保存'); }
+  if (logupThen) uploadLog(false); else { logupDlg().close(); toast('已保存'); }
 };
-document.getElementById('btnLogUp').onclick = () => uploadLog();
+document.getElementById('btnLogUp').onclick = () => uploadLog(false);
 document.getElementById('btnLogSet').onclick = () => logUploadSetup(null);
 window.__dmLogup = { uploadLog, logUploadSetup };
 document.getElementById('btnCheckUpdate').onclick = async () => {

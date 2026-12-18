@@ -20,6 +20,7 @@ const ghPort = 47000 + Math.floor(Math.random() * 900);
 ghSrv.listen(ghPort, '127.0.0.1');
 ghSrv.unref();
 process.env.DM_LOGUP_API = 'http://127.0.0.1:' + ghPort;
+process.env.DM_NO_BUILTIN_LOG = '1'; // 测试里不用软件里带的开发者日志仓库
 
 // 假的 Chrome：装了一个扩展（往网页里加标记，带弹出窗口）
 const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
@@ -141,7 +142,7 @@ const site = http.createServer((req, res) => {
   if (u.startsWith('/igpost')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(`<!doctype html><meta charset="utf-8"><title>ig</title><script>window.__dmIgTest=1</script><article><video id="v" muted src="/media/${encodeURIComponent('第01集.mp4')}" style="width:480px;height:270px;display:block"></video>
-<section id="bar" style="display:flex"><span><button aria-label="like"><svg aria-label="Like" width="24" height="24"></svg></button></span><span style="flex:1"></span><div><div role="button" id="save"><svg aria-label="Save" width="24" height="24"></svg></div></div></section></article>`);
+<section id="bar" style="display:flex"><span><button aria-label="like"><svg aria-label="Like" width="24" height="24"></svg></button></span><span style="flex:1"></span><div><div role="button" id="save"><svg aria-label="收藏" width="24" height="24"></svg></div></div></section></article>`);
   }
   // 像芒果TV：网站顶栏固定在上面，视频上半截被顶栏盖住
   if (u.startsWith('/hdrcover')) {
@@ -645,8 +646,19 @@ app.whenReady().then(async () => {
       const fsx = require('fs'), osx = require('os'), pathx = require('path');
       const src = pathx.join(osx.tmpdir(), 'qt-手机视频.mp4');
       fsx.copyFileSync(pathx.join(media, fsx.readdirSync(media).find((f) => /\.mp4$/.test(f))), src);
-      const sendP = qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机' });
-      const sr = await sendP; // 不用点“接收”，直接收
+      // 没配对的发不进来；配对：电脑上显示 4 位配对码，手机输入后以后直接收
+      const pa = qtm.pairStore(pathx.join(osx.tmpdir(), 'qt-test-pairs-' + Date.now() + '.json'));
+      const s0 = await qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机', pairs: pa });
+      await qtm.pairRequest({ host: '127.0.0.1', port, pairs: pa, name: '测试手机' });
+      await sleep(500);
+      const code = await js(`(document.querySelector('#qtPairBox .bm-code') || {}).textContent || ''`);
+      const pc = await qtm.pairConfirm({ host: '127.0.0.1', port, pairs: pa, name: '测试手机', code });
+      await sleep(500);
+      const boxGone = await js(`!document.getElementById('qtPairBox') || document.getElementById('qtPairBox').hidden`);
+      const pairRows = await js(`document.querySelectorAll('#qtPairs .qt-row').length`);
+      check(s0.needPair && /^\d{4}$/.test(code) && pc.ok && boxGone && pairRows === 1, `快传配对：没配对的发不进来；电脑上显示配对码（${code}），手机输入后配好，列在“已配对的设备”里`);
+      const sendP = qtm.send({ host: '127.0.0.1', port, files: [src], from: '测试手机', pairs: pa });
+      const sr = await sendP; // 配对过：不用点“接收”，直接收
       await sleep(1200);
       const rv = await js(`({ n: __dmpQuick.recvd.length, path: __dmpQuick.recvd[0] && __dmpQuick.recvd[0].path, rows: document.querySelectorAll('#qtRecv .qt-row').length })`);
       await shot('p-quick.png');

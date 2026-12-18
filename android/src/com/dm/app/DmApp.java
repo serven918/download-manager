@@ -15,6 +15,9 @@ import java.io.File;
 
 /** 整个 App 共用一个下载管理器；有任务时启动前台服务，保证切到后台也能继续下载。 */
 public final class DmApp extends Application {
+    /** 现在在前面的界面（快传配对码要弹在这上面） */
+    static java.lang.ref.WeakReference<android.app.Activity> top = new java.lang.ref.WeakReference<>(null);
+
     public static final String CH_PROGRESS = "progress";
     public static final String CH_DONE = "done";
     private static DmApp instance;
@@ -61,7 +64,7 @@ public final class DmApp extends Application {
                 // 英文、韩文界面：每个界面打开时装上自动翻译（每个界面只装一次）
                 if (Tr.on() && !translated.containsKey(a)) { translated.put(a, Boolean.TRUE); Tr.watch(a); }
             }
-            @Override public void onActivityResumed(android.app.Activity a) { }
+            @Override public void onActivityResumed(android.app.Activity a) { top = new java.lang.ref.WeakReference<>(a); }
             @Override public void onActivityPaused(android.app.Activity a) { }
             @Override public void onActivityStopped(android.app.Activity a) { }
             @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { }

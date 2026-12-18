@@ -1127,7 +1127,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(Ui.card(a, selecting && sel == rw.members.size() ? 0xFFE3EDFF : Color.WHITE));
             row.setElevation(Ui.dp(a, 1));
-            row.setPadding(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12));
+            row.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 10));
             if (selecting) {
                 android.widget.CheckBox cb = new android.widget.CheckBox(a);
                 cb.setChecked(sel == rw.members.size());
@@ -1135,28 +1135,22 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                 cb.setFocusable(false);
                 row.addView(cb);
             }
-            // 左边：数量方块（一组几个一眼看出）；中间：名字、看过几个、看过的进度条；右边：“展开 / 收起”（和电脑 DM-player 一样）
-            LinearLayout num = Ui.col(a);
-            num.setGravity(Gravity.CENTER);
-            num.setBackground(Ui.gradient(0xFF6D5CFF, 0xFFB45CFF, Ui.dp(a, 10)));
-            num.addView(Ui.text(a, String.valueOf(rw.members.size()), 16, Color.WHITE, true));
-            num.addView(Ui.text(a, Tr.t("个"), 9, 0xCCFFFFFF, false));
-            row.addView(num, Ui.margins(Ui.lp(Ui.dp(a, 44), Ui.dp(a, 44)), a, 0, 0, 12, 0));
+            // 直接写名字，后面写这一组有几个视频（用户要求：不要方块、不要图片）
             LinearLayout mid = Ui.col(a);
+            LinearLayout line = Ui.row(a);
+            line.setGravity(Gravity.CENTER_VERTICAL);
             TextView name = Ui.text(a, rw.group, 15, Ui.TEXT, true);
             name.setMaxLines(2);
             name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            mid.addView(name);
-            mid.addView(Ui.text(a, seen > 0 ? Tr.t("看过 ") + seen + Tr.t(" 个") : Tr.t("还没看"), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-2, -2), a, 0, 3, 0, 0));
-            android.widget.ProgressBar bar = new android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(rw.members.size());
-            bar.setProgress(seen);
-            Ui.tintProgress(bar, 0xFF8B7BFF);
-            mid.addView(bar, Ui.margins(Ui.lp(-1, Ui.dp(a, 4)), a, 0, 6, 0, 0));
+            line.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView cnt = Ui.text(a, rw.members.size() + Tr.t(" 个视频"), 13, Ui.MUTED, false);
+            line.addView(cnt, Ui.margins(Ui.lp(-2, -2), a, 8, 0, 0, 0));
+            mid.addView(line, Ui.lp(-1, -2));
             row.addView(mid, Ui.lp(0, -2, 1));
-            TextView fold = Ui.text(a, Tr.t(open ? "收起" : "展开"), 12, 0xFF6D5CFF, true);
-            fold.setPadding(Ui.dp(a, 10), Ui.dp(a, 4), Ui.dp(a, 10), Ui.dp(a, 4));
-            fold.setBackground(Ui.round(0x1F6D5CFF, Ui.dp(a, 12)));
+            // 红底白字，一眼看得清（用户要求）
+            TextView fold = Ui.text(a, Tr.t(open ? "收起" : "展开"), 13, Color.WHITE, true);
+            fold.setPadding(Ui.dp(a, 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));
+            fold.setBackground(Ui.round(open ? 0xFF8A94A6 : 0xFFE5484D, Ui.dp(a, 14)));
             row.addView(fold, Ui.margins(Ui.lp(-2, -2), a, 8, 0, 0, 0));
             if (!selecting) {
                 // 组的“⋮”：整组改名

@@ -24,7 +24,27 @@ public final class LogUpload {
     public static final int MAX_BYTES = 3 * 1024 * 1024;
 
     /** 上传：返回在 GitHub 上看的地址。path 例如 logs/android/20261219-003000-SM-S938N.txt */
-    public static String upload(String repo, String token, String path, byte[] data) throws IOException {
+    public static String upload(String repo, String token, String path, byte[] data) throws IOException { return upload(repo, token, BRANCH, path, data); }
+
+    /** 软件里带的开发者日志仓库（只放日志、没有代码；打包时从不上传 GitHub 的 secret/dm-logkey.txt 生成 assets/logkey.dat，打乱过） */
+    public static final class Builtin { public final String repo, branch, token; Builtin(String r, String b, String t) { repo = r; branch = b; token = t; } }
+    private static final byte[] MASK = "DM-logs·v1".getBytes(StandardCharsets.UTF_8);
+    /** 读 logkey.dat 的内容，读不出来返回 null；和电脑版 logupload.js 的 builtin() 一样 */
+    public static Builtin builtin(String dat) {
+        try {
+            if (dat == null) return null;
+            byte[] b = Base64Compat.decode(dat.trim());
+            for (int i = 0; i < b.length; i++) b[i] = (byte) (b[i] ^ MASK[i % MASK.length] ^ ((i * 7) & 255));
+            JSONObject o = new JSONObject(new String(b, StandardCharsets.UTF_8));
+            String r = o.optString("repo"), t = o.optString("token");
+            if (!r.matches("[\\w.-]+/[\\w.-]+") || !t.matches("(github_pat_|ghp_)[A-Za-z0-9_]{20,250}")) return null;
+            return new Builtin(r, o.optString("branch", "main"), t);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static String upload(String repo, String token, String branch, String path, byte[] data) throws IOException {
         if (repo == null || !repo.matches("[\\w.-]+/[\\w.-]+")) throw new IOException("仓库要写成“用户名/仓库名”");
         if (token == null || token.trim().isEmpty()) throw new IOException("还没有填 GitHub 密钥");
         if (data.length > MAX_BYTES) {
@@ -35,7 +55,7 @@ public final class LogUpload {
         try {
             String body = new JSONObject()
                     .put("message", "上传日志 " + path)
-                    .put("branch", BRANCH)
+                    .put("branch", branch)
                     .put("content", Base64Compat.encode(data))
                     .toString();
             HttpURLConnection c = (HttpURLConnection) new URL(api + "/repos/" + repo + "/contents/" + encodePath(path)).openConnection();
@@ -55,7 +75,7 @@ public final class LogUpload {
             if (code == 401) throw new IOException("GitHub 密钥不对或已经过期，请重新填");
             if (code == 403) throw new IOException("这个密钥没有往仓库里写文件的权限：到 GitHub 的密钥页面点“编辑”，在“存储库权限”里把“内容”改成“读取和写入”");
             if (code == 404) throw new IOException("找不到仓库“" + repo + "”，或者密钥没有选这个仓库：到 GitHub 的密钥页面点“编辑”，在“存储库访问”里选上它");
-            if (code == 422) throw new IOException("仓库里没有 " + BRANCH + " 分支");
+            if (code == 422) throw new IOException("仓库里没有 " + branch + " 分支");
             if (code != 200 && code != 201) throw new IOException("GitHub 返回 HTTP " + code);
             JSONObject j = new JSONObject(resp);
             JSONObject content = j.optJSONObject("content");
@@ -95,6 +115,18 @@ public final class LogUpload {
     static final class Base64Compat {
         private static final char[] T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();
         /** 安卓 7 没有 java.util.Base64，自己编码 */
+        static byte[] decode(String s) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            int buf = 0, bits = 0;
+            for (int i = 0; i < s.length(); i++) {
+                char ch = s.charAt(i);
+                int v = ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= 'a' && ch <= 'z' ? ch - 'a' + 26 : ch >= '0' && ch <= '9' ? ch - '0' + 52 : ch == '+' ? 62 : ch == '/' ? 63 : -1;
+                if (v < 0) continue;
+                buf = (buf << 6) | v; bits += 6;
+                if (bits >= 8) { bits -= 8; o.write((buf >> bits) & 0xFF); }
+            }
+            return o.toByteArray();
+        }
         static String encode(byte[] d) {
             StringBuilder sb = new StringBuilder((d.length + 2) / 3 * 4);
             for (int i = 0; i < d.length; i += 3) {

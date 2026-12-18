@@ -186,16 +186,46 @@ public final class AboutActivity extends Activity {
     // ================= 上传日志（点了才传，传到用户自己的 GitHub 私有仓库） =================
     private android.content.SharedPreferences logPrefs() { return getSharedPreferences("logup", MODE_PRIVATE); }
 
-    private void uploadLog() {
-        if (logPrefs().getString("token", "").isEmpty()) { logUploadSetup(this::uploadLog); return; }
-        android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, null, Tr.t("正在上传日志…"), true, false);
+    /** 软件里带的开发者日志仓库（assets/logkey.dat），没有就是 null */
+    private com.dm.core.LogUpload.Builtin builtinLog() {
+        try (java.io.InputStream in = getAssets().open("logkey.dat")) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[1024];
+            for (int n; (n = in.read(buf)) > 0; ) bo.write(buf, 0, n);
+            return com.dm.core.LogUpload.builtin(new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void uploadLog() { uploadLog(false); }
+
+    private void uploadLog(boolean agreed) {
+        final boolean own = !logPrefs().getString("token", "").isEmpty();
+        final com.dm.core.LogUpload.Builtin bi = own ? null : builtinLog();
+        if (!own && bi == null) { logUploadSetup(this::uploadLog); return; }
+        // 没填自己的密钥：日志交给开发者。第一次先说清楚传什么、给谁
+        if (bi != null && !agreed && !logPrefs().getBoolean("agreed", false)) {
+            new Tr.Builder(this).setTitle("上传日志")
+                    .setMessage(Tr.t("日志会交给开发者，用来查出问题在哪里。") + "\n" + Tr.t("日志里有手机型号、下载任务的文件名和网站名，没有密码。") + "\n" + Tr.t("只在你点“上传日志”时才传。"))
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("上传", (d, w) -> { logPrefs().edit().putBoolean("agreed", true).apply(); uploadLog(true); })
+                    .show();
+            return;
+        }
+        android.app.ProgressDialog pd = android.app.ProgressDialog.show(this, null, Tr.t(bi != null ? "正在把日志交给开发者…" : "正在上传日志…"), true, false);
         new Thread(() -> {
             String msg, path = com.dm.core.LogUpload.pathFor("android", android.os.Build.MODEL, new java.util.Date());
             boolean ok = false;
             try {
                 com.dm.core.DmLog.w("上传日志：" + path);
-                com.dm.core.LogUpload.upload(logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO), logPrefs().getString("token", ""), path, buildLog());
-                msg = Tr.t("日志已上传：") + path.substring(path.lastIndexOf('/') + 1) + "\n\n" + Tr.t("跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。");
+                if (bi != null) {
+                    com.dm.core.LogUpload.upload(bi.repo, bi.token, bi.branch, path, buildLog());
+                    msg = Tr.t("日志已经交给开发者：") + path.substring(path.lastIndexOf('/') + 1);
+                } else {
+                    com.dm.core.LogUpload.upload(logPrefs().getString("repo", com.dm.core.LogUpload.DEFAULT_REPO), logPrefs().getString("token", ""), path, buildLog());
+                    msg = Tr.t("日志已上传：") + path.substring(path.lastIndexOf('/') + 1) + "\n\n" + Tr.t("跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。");
+                }
                 ok = true;
             } catch (Exception e) {
                 msg = Tr.t("上传失败：") + e.getMessage();
@@ -228,6 +258,8 @@ public final class AboutActivity extends Activity {
         tok.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         if (!logPrefs().getString("token", "").isEmpty()) tok.setHint(Tr.t("已经填过；不改就留空"));
         box.addView(tok, Ui.lp(-1, -2));
+        if (logPrefs().getString("token", "").isEmpty() && builtinLog() != null)
+            box.addView(Ui.text(this, Tr.t("现在不用填：日志会交给开发者。想传到自己的仓库，再填自己的密钥。"), 12.5f, 0xFF2E7D32, true), Ui.margins(Ui.lp(-1, -2), this, 0, 6, 0, 0));
         // 发给电脑：电脑上的 DM-player 开着（或者电脑 DM 的“上传日志的设置”开着）就会自动填好，电脑上不用再输入
         android.widget.Button toPc = new android.widget.Button(this);
         toPc.setText(Tr.t("把密钥发给电脑"));
@@ -246,7 +278,7 @@ public final class AboutActivity extends Activity {
                     android.content.SharedPreferences.Editor e = logPrefs().edit().putString("repo", r);
                     if (!t.isEmpty()) e.putString("token", t);
                     e.apply();
-                    if (logPrefs().getString("token", "").isEmpty()) { Tr.toast(this, "还没有填密钥", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                    if (logPrefs().getString("token", "").isEmpty() && builtinLog() == null) { Tr.toast(this, "还没有填密钥", android.widget.Toast.LENGTH_SHORT).show(); return; }
                     if (done != null) done.run(); else Tr.toast(this, "已保存", android.widget.Toast.LENGTH_SHORT).show();
                 })
                 .show();

@@ -1,5 +1,5 @@
 'use strict';
-/* global $, esc, fmtSize, toast, player, activate, tabs */
+/* global $, esc, fmtSize, toast, player, activate, tabs, choose, confirmBox */
 // ================= 内网快传（和安卓 DM 播放器互相传文件） =================
 // 打开窗口时开始等待接收、每 3 秒找一次开着快传的设备；关掉窗口就停止。收到的文件放进“下载\DM快传”，自动加进播放列表。
 (function () {
@@ -16,6 +16,7 @@
       box.onclick = (e) => { if (e.target === box) close(); };
     }
     box.hidden = false;
+    if (fl) fl.hidden = true;
     box.innerHTML = '<div class="qt-card"><div class="qt-head"><b>内网快传</b><span class="grow"></span><button class="ib small" data-a="close" title="关闭">✕</button></div><div class="muted small">正在打开…</div></div>';
     $('[data-a=close]', box).onclick = close;
     try { info = await window.dmp.qtOpen(); } catch (e) { info = null; }
@@ -40,19 +41,29 @@
   function render() {
     box.innerHTML = `<div class="qt-card">
       <div class="qt-head"><b>内网快传</b><span class="grow"></span><button class="ib small" data-a="close" title="关闭">✕</button></div>
-      <div class="muted small">同一个 Wi-Fi 里的电脑和手机互相传视频，不经过网络、不限大小。对方开着 DM 就能找到，发过去直接收，不用点接收。</div>
+      <div class="muted small">同一个 Wi-Fi 里的电脑和手机互相传视频，不经过网络、不限大小。对方开着 DM 就能找到。第一次发给一台设备要配对一次（输对方屏幕上的 4 位配对码），以后直接收，不用点接收。</div>
       <div class="qt-me">本机：<b>${esc(info.name)}</b><span class="muted">　地址 ${esc((info.ips[0] || '127.0.0.1') + ':' + info.port)}</span>${info.udpOk ? '' : '<div class="qt-warn">自动发现用不了：让对方手动填上面的地址</div>'}</div>
       ${preset ? `<div class="qt-preset">要发的：${preset.length} 个文件。点下面设备旁边的“发文件”就发过去</div>` : ''}
       <div class="qt-sec">附近的设备<span class="muted small" id="qtScan">　正在找…</span></div>
       <div class="qt-list" id="qtDevs"></div>
       <button class="dd-link" data-a="showman" id="qtShowMan" hidden>找不到对方？手动填地址</button>
       <div class="qt-manual" id="qtManual" hidden><input id="qtAddr" placeholder="对方快传窗口里写的地址，例如 192.168.1.5:50123"><button class="btn small" data-a="manual">发文件</button></div>
-      <div id="qtProg" hidden><div class="qt-ptext"></div><div class="upd-prog"><i></i><span></span></div></div>
+      <div id="qtProg" hidden><div class="qt-ptext"></div><div class="upd-prog"><div class="bar"><i></i></div><span></span></div><div class="qt-ctl" hidden><button class="btn small" data-a="pause">暂停</button><button class="btn small danger" data-a="stop">停止</button></div></div>
+      <div class="qt-sec">已配对的设备</div>
+      <div class="qt-list" id="qtPairs"></div>
       <div class="qt-sec">收到的文件<span class="grow"></span><button class="dd-link" data-a="dir">打开文件夹</button></div>
       <div class="qt-list" id="qtRecv"></div>
     </div>`;
     $('[data-a=close]', box).onclick = close;
     $('[data-a=dir]', box).onclick = () => window.dmp.qtShowDir();
+    // 发送时：暂停 / 继续、停止
+    $('[data-a=pause]', box).onclick = async (e) => {
+      const b = e.currentTarget, paused = b.textContent === '暂停';
+      await window.dmp.qtCtl(paused ? 'pause' : 'resume');
+      b.textContent = paused ? '继续' : '暂停';
+      if (paused) $('.qt-ptext', box).textContent = '已暂停，点“继续”接着发';
+    };
+    $('[data-a=stop]', box).onclick = () => window.dmp.qtCtl('stop');
     $('[data-a=showman]', box).onclick = () => { $('#qtManual', box).hidden = false; $('#qtShowMan', box).hidden = true; };
     $('[data-a=manual]', box).onclick = () => {
       const m = /^\s*(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})\s*$/.exec($('#qtAddr').value);
@@ -61,6 +72,20 @@
     };
     renderDevices();
     renderRecv();
+    renderPairs();
+  }
+  async function renderPairs() {
+    const el = box && $('#qtPairs', box);
+    if (!el) return;
+    const list = await window.dmp.qtPairs();
+    el.innerHTML = list.length ? '' : '<div class="dd-empty">还没有。第一次发文件时会配对，配对过的设备以后直接收</div>';
+    for (const p of list) {
+      const r = document.createElement('div');
+      r.className = 'qt-row';
+      r.innerHTML = `<span class="qt-ic">🔗</span><div class="dd-main"><div class="dd-t">${esc(p.name)}</div><div class="dd-u">${new Date(p.at).toLocaleDateString()} 配对</div></div><button class="btn small">取消配对</button>`;
+      r.querySelector('button').onclick = async () => { if (await confirmBox(`取消和“${p.name}”的配对？以后它要发文件过来，要重新配对。`, '取消配对')) { await window.dmp.qtUnpair(p.id); renderPairs(); } };
+      el.appendChild(r);
+    }
   }
   function renderDevices() {
     const el = box && $('#qtDevs', box);
@@ -90,13 +115,33 @@
       el.appendChild(r);
     }
   }
+  /** 快传窗口没打开时：右下角浮着一条进度（收、发都显示），点一下打开快传窗口 */
+  let fl = null;
+  function floatProg(text, done, total) {
+    if (!fl) {
+      fl = document.createElement('div');
+      fl.id = 'qtFloat';
+      fl.innerHTML = '<div class="qtf-t"></div><div class="upd-prog"><div class="bar"><i></i></div><span></span></div>';
+      fl.onclick = () => open();
+      document.body.appendChild(fl);
+    }
+    fl.hidden = !text || (box && !box.hidden);
+    if (fl.hidden) return;
+    $('.qtf-t', fl).textContent = text;
+    $('.upd-prog .bar i', fl).style.width = (total ? Math.round(done / total * 100) : 0) + '%';
+    $('.upd-prog span', fl).textContent = total ? `${fmtSize(done)} / ${fmtSize(total)}` : '';
+  }
   function showProg(text, done, total) {
+    floatProg(text, done, total);
     const p = box && $('#qtProg', box);
     if (!p) return;
     p.hidden = !text;
     $('.qt-ptext', p).textContent = text || '';
-    $('.upd-prog i', p).style.width = (total ? Math.round(done / total * 100) : 0) + '%';
+    $('.upd-prog .bar i', p).style.width = (total ? Math.round(done / total * 100) : 0) + '%';
     $('.upd-prog span', p).textContent = total ? `${fmtSize(done)} / ${fmtSize(total)}` : '';
+    const c = $('.qt-ctl', p);
+    c.hidden = !sending || !text;
+    if (!sending) $('[data-a=pause]', p).textContent = '暂停';
   }
 
   async function sendTo(d) {
@@ -106,8 +151,17 @@
     sending = true;
     showProg(`正在连接 ${d.name}…`, 0, 0);
     try {
-      const r = await window.dmp.qtSendFiles({ host: d.host, port: d.port }, files);
+      let r = await window.dmp.qtSendFiles({ host: d.host, port: d.port }, files);
+      // 还没配对：请对方显示配对码，这边输入，配好了接着发
+      if (r.needPair) {
+        showProg('', 0, 0);
+        if (!await pair(d, r.peer && r.peer.name)) return;
+        showProg(`正在连接 ${d.name}…`, 0, 0);
+        r = await window.dmp.qtSendFiles({ host: d.host, port: d.port }, files);
+      }
       if (r.ok) { toast(`已发给 ${d.name}：${r.sent} 个文件`); if (preset) { preset = null; render(); } }
+      else if (r.stopped) toast(`停止了：发完了 ${r.sent} 个，没发完的那个对方会删掉`, 4000);
+      else if (r.needPair) toast(`还没和 ${d.name} 配对好`);
       else if (r.refused) toast(`${d.name} 没有接收`);
       else toast('发送失败：' + (r.error || ''), 4000);
     } finally {
@@ -115,7 +169,33 @@
       showProg('', 0, 0);
     }
   }
-  window.dmp.onQtSendProgress((p) => showProg(`正在发送 ${p.i + 1} / ${p.count}：${p.name}`, p.totalSent, p.total));
+  /** 和对方配对：对方屏幕上出现 4 位配对码，在这里输入 */
+  async function pair(d, peerName) {
+    const who = peerName || d.name;
+    const q = await window.dmp.qtPairReq({ host: d.host, port: d.port });
+    if (!q.ok) { toast('配对失败：' + (q.error || ''), 4000); return false; }
+    let msg = `第一次发给“${who}”，要先配对（只要一次）。“${who}”的屏幕上现在显示了 4 位配对码，请输入：`;
+    for (;;) {
+      const c = await choose('和对方配对', msg, [{ id: 'ok', label: '配对', primary: true }], [{ key: 'code', placeholder: '4 位数字' }]);
+      if (!c) return false;
+      const r = await window.dmp.qtPairConfirm({ host: d.host, port: d.port }, c.values.code);
+      if (r.ok) { toast(`已和“${r.name || who}”配对，以后直接发`); renderPairs(); return true; }
+      if (r.wrong) { msg = `配对码不对，请再看一下“${who}”屏幕上的 4 位数字：`; continue; }
+      toast(r.error ? '配对失败：' + r.error : '配对码错太多次或者超时了，请重新发一次', 4000);
+      return false;
+    }
+  }
+  // 别人要和这台电脑配对：显示配对码（配好了或者作废了就收起）
+  let codeBox = null;
+  window.dmp.onQtPairCode((c) => {
+    if (!c) { if (codeBox) codeBox.hidden = true; return; }
+    if (!codeBox) { codeBox = document.createElement('div'); codeBox.id = 'qtPairBox'; codeBox.className = 'logup-mask'; document.body.appendChild(codeBox); }
+    codeBox.innerHTML = `<div class="upd-card"><h3 style="margin:0 0 8px">快传配对</h3><div class="m-text">“${esc(c.from)}”想和这台电脑配对，配好以后它发的文件直接收。<br>在“${esc(c.from)}”上输入这个配对码：</div><div class="bm-code" data-no-tr>${esc(c.code)}</div><div class="muted small">不是你自己的设备就不要告诉对方，关掉这个窗口就行。</div><div class="actions"><span class="grow"></span><button class="btn" data-a="x">关闭</button></div></div>`;
+    codeBox.hidden = false;
+    $('[data-a=x]', codeBox).onclick = () => { codeBox.hidden = true; };
+  });
+  window.dmp.onQtPaired((d) => { toast(`已和“${d.from}”配对，以后它发的文件直接收`, 4000); renderPairs(); });
+  window.dmp.onQtSendProgress((p) => { if (box && $('[data-a=pause]', box) && $('[data-a=pause]', box).textContent === '继续') return; showProg(`正在发送 ${p.i + 1} / ${p.count}：${p.name}`, p.totalSent, p.total); });
   window.dmp.onQtRecvProgress((p) => showProg(`正在接收（来自 ${p.from}）：${p.name}`, p.got, p.size));
   window.dmp.onQtRecvDone((d) => { showProg('', 0, 0); toast(`收到 ${d.from} 发来的 ${d.count} 个文件，已加进播放列表（下载\\DM快传）`, 5000); });
   window.dmp.onQtFile((f) => {

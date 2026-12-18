@@ -47,11 +47,34 @@ public final class QuickActivity extends Activity {
     private LinearLayout devBox, recvBox;
     private TextView meText, progText, scanText;
     private ProgressBar progBar;
+    private LinearLayout ctlRow;
+    private TextView pauseBtn;
+    private volatile QuickTransfer.Control ctl = new QuickTransfer.Control();
     private volatile boolean sending;
     private QuickTransfer.Device pickFor;
     private final List<File> received = new ArrayList<>();
     private ArrayList<String> preset; // 从播放器多选带进来的文件
     private boolean alive = true;
+    private LinearLayout pairBox;
+
+    /** 已配对的设备，每个可以取消配对 */
+    private void drawPairs() {
+        if (pairBox == null) return;
+        pairBox.removeAllViews();
+        java.util.List<String[]> ps = QuickHub.pairList(this);
+        if (ps.isEmpty()) { pairBox.addView(Ui.text(this, Tr.t("还没有。第一次发文件时会配对，配对过的设备以后直接收"), 12.5f, Ui.MUTED, false)); return; }
+        for (String[] p : ps) {
+            LinearLayout r = Ui.row(this);
+            r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            r.addView(Ui.text(this, "🔗  " + p[1], 14, Ui.TEXT, false), Ui.lp(0, -2, 1));
+            TextView un = Ui.text(this, Tr.t("取消配对"), 13, 0xFFC0392B, true);
+            un.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
+            un.setOnClickListener(v -> new Tr.Builder(this).setMessage(Tr.t("取消和“") + p[1] + Tr.t("”的配对？以后它要发文件过来，要重新配对。"))
+                    .setNegativeButton("不取消", null).setPositiveButton("取消配对", (d, w) -> { QuickHub.pairs(this).remove(p[0]); drawPairs(); }).show());
+            r.addView(un);
+            pairBox.addView(r, Ui.lp(-1, -2));
+        }
+    }
     private LinearLayout manRow;
     private TextView showMan;
     private int emptyScans;
@@ -119,9 +142,31 @@ public final class QuickActivity extends Activity {
         body.addView(progText, Ui.margins(Ui.lp(-1, -2), this, 0, 12, 0, 4));
         progBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progBar.setMax(1000);
+        progBar.setProgressDrawable(Ui.progressDrawable(this, Ui.GRAD_A, 0xFFEC4899, 0xFFE2E8F0, 0)); // 看得清的进度条
         progBar.setVisibility(View.GONE);
         body.addView(progBar, Ui.lp(-1, Ui.dp(this, 8)));
+        // 发送时：暂停 / 继续、停止
+        ctlRow = Ui.row(this);
+        ctlRow.setGravity(android.view.Gravity.END);
+        ctlRow.setVisibility(View.GONE);
+        pauseBtn = Ui.text(this, Tr.t("暂停"), 14, Ui.ACCENT, true);
+        pauseBtn.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        pauseBtn.setOnClickListener(v -> {
+            ctl.paused = !ctl.paused;
+            pauseBtn.setText(Tr.t(ctl.paused ? "继续" : "暂停"));
+            if (ctl.paused) progText.setText(Tr.t("已暂停，点“继续”接着发"));
+        });
+        TextView stopBtn = Ui.text(this, Tr.t("停止"), 14, 0xFFC0392B, true);
+        stopBtn.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        stopBtn.setOnClickListener(v -> ctl.stopped = true);
+        ctlRow.addView(pauseBtn);
+        ctlRow.addView(stopBtn);
+        body.addView(ctlRow, Ui.lp(-1, -2));
 
+        body.addView(Ui.text(this, Tr.t("已配对的设备"), 15, Ui.TEXT, true), Ui.margins(Ui.lp(-1, -2), this, 0, 18, 0, 6));
+        pairBox = Ui.col(this);
+        body.addView(pairBox, Ui.lp(-1, -2));
+        drawPairs();
         body.addView(Ui.text(this, Tr.t("收到的文件"), 15, Ui.TEXT, true), Ui.margins(Ui.lp(-1, -2), this, 0, 18, 0, 6));
         recvBox = Ui.col(this);
         body.addView(recvBox, Ui.lp(-1, -2));
@@ -223,6 +268,8 @@ public final class QuickActivity extends Activity {
 
     private void showProg(String text, long done, long total) {
         progText.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        if (ctlRow != null) ctlRow.setVisibility(text != null && sending ? View.VISIBLE : View.GONE);
+        if (ctl.paused && text != null && sending) return; // 暂停着：不刷新进度文字
         progBar.setVisibility(text == null ? View.GONE : View.VISIBLE);
         if (text == null) return;
         progText.setText(text + (total > 0 ? "\n" + Util.fmtBytes(done) + " / " + Util.fmtBytes(total) : ""));
@@ -288,15 +335,31 @@ public final class QuickActivity extends Activity {
     private void doSend(DeviceLite d, List<QuickTransfer.Source> files) {
         for (QuickTransfer.Source s : files) if (s.size() < 0) { Tr.toast(this, "读不到文件大小：" + s.name(), Toast.LENGTH_LONG).show(); return; }
         sending = true;
+        ctl = new QuickTransfer.Control();
+        final QuickTransfer.Control myCtl = ctl;
+        if (pauseBtn != null) pauseBtn.setText(Tr.t("暂停"));
         showProg(Tr.t("正在连接 ") + d.name + "…", 0, 0);
         new Thread(() -> {
             String msg;
             try {
-                QuickTransfer.Result r = QuickTransfer.send(d.host, d.port, myName(), files,
-                        (i, n, name, sent, total) -> h.post(() -> showProg(Tr.t("正在发送 ") + (i + 1) + " / " + n + "：" + name, sent, total)));
-                msg = r.ok ? Tr.t("已发给 ") + d.name + "：" + r.sent + Tr.t(" 个文件") : Tr.t(d.name + " 没有接收");
+                QuickTransfer.Result r = QuickTransfer.send(d.host, d.port, myName(), QuickHub.pairs(this), files,
+                        (i, n, name, sent, total) -> {
+                            QuickHub.showProgress(this, true, Tr.t("快传：正在发给 ") + d.name + "（" + (i + 1) + " / " + n + "）", sent, total);
+                            h.post(() -> showProg(Tr.t("正在发送 ") + (i + 1) + " / " + n + "：" + name, sent, total));
+                        }, myCtl);
+                QuickHub.hideProgress(this, true);
+                if (r.needPair) {
+                    // 还没配对：请对方显示配对码，这边输入，配好了接着发
+                    QuickTransfer.pairRequest(d.host, d.port, QuickHub.pairs(this), myName());
+                    final String who = r.peerName.isEmpty() ? d.name : r.peerName;
+                    h.post(() -> { sending = false; showProg(null, 0, 0); askCode(d, files, who, Tr.t("第一次发给“") + who + Tr.t("”，要先配对（只要一次）。“") + who + Tr.t("”的屏幕上现在显示了 4 位配对码，请输入：")); });
+                    return;
+                }
+                msg = r.ok ? Tr.t("已发给 ") + d.name + "：" + r.sent + Tr.t(" 个文件")
+                        : r.stopped ? Tr.t("停止了：发完了 ") + r.sent + Tr.t(" 个，没发完的那个对方会删掉") : Tr.t(d.name + " 没有接收");
                 DmLog.w("快传：发给 " + d.host + (r.ok ? " " + r.sent + " 个文件" : " 对方没接收"));
             } catch (Exception e) {
+                QuickHub.hideProgress(this, true);
                 msg = Tr.t("发送失败：") + e.getMessage();
                 DmLog.w("快传：发送失败 " + e);
             }
@@ -310,9 +373,38 @@ public final class QuickActivity extends Activity {
         }, "DM-快传-发送").start();
     }
 
+    /** 输入对方屏幕上的配对码，配好了接着发 */
+    private void askCode(DeviceLite d, List<QuickTransfer.Source> files, String who, String msg) {
+        if (!alive) return;
+        android.widget.EditText in = new android.widget.EditText(this);
+        in.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        in.setHint(Tr.t("4 位数字"));
+        in.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), 0);
+        box.addView(in);
+        new Tr.Builder(this).setTitle("和对方配对").setMessage(msg).setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("配对", (dd, w) -> {
+                    String code = in.getText().toString();
+                    new Thread(() -> {
+                        int r;
+                        try { r = QuickTransfer.pairConfirm(d.host, d.port, QuickHub.pairs(this), myName(), code); } catch (Exception e) { r = -2; }
+                        final int fr = r;
+                        h.post(() -> {
+                            if (fr == 1) { Tr.toast(this, Tr.t("已和“") + who + Tr.t("”配对，以后直接发"), Toast.LENGTH_SHORT).show(); drawPairs(); doSend(d, files); }
+                            else if (fr == 0) askCode(d, files, who, Tr.t("配对码不对，请再看一下“") + who + Tr.t("”屏幕上的 4 位数字："));
+                            else Tr.toast(this, "配对码错太多次或者超时了，请重新发一次", Toast.LENGTH_LONG).show();
+                        });
+                    }, "DM-快传-配对").start();
+                })
+                .show();
+        in.requestFocus();
+    }
+
     @Override
     public void onBackPressed() {
-        if (sending) { Tr.toast(this, "正在发送，等发完再关", Toast.LENGTH_SHORT).show(); return; }
+        if (sending) { Tr.toast(this, "正在发送：点“停止”可以不发了", Toast.LENGTH_SHORT).show(); return; }
         super.onBackPressed();
     }
 

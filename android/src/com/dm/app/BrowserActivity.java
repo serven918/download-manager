@@ -510,7 +510,7 @@ public final class BrowserActivity extends Activity {
                     if (prefs.getBoolean("sniff", true)) v.evaluateJavascript(com.dm.core.SiteFix.MEDIA_JS, null); // 读正在播放的视频地址
                     // 网页里的视频右上角放下载图标：点一下只下载这一个（和电脑 DM-player 用同一份脚本 assets/dlbutton.js）
                     if (prefs.getBoolean("dlIcon", true) && u != null && u.startsWith("http") && dlButtonJs() != null)
-                        v.evaluateJavascript(dlButtonJs() + ";dmDlButton(function(s,d){DM.dlThis(s||'',d||0)});", null);
+                        v.evaluateJavascript(dlButtonJs() + ";dmDlButton(function(s,d,n){DM.dlThis(s||'',d||0,n||'')});", null);
                     if (t.speed != 1f) applySpeed(t);
                     if (u.startsWith("http")) addHistory(v.getTitle(), u);
                 }
@@ -987,7 +987,11 @@ public final class BrowserActivity extends Activity {
         public void trToggle() { h.post(() -> { if (t == cur) toggleTranslate(t); }); }
 
         @JavascriptInterface
-        public void dlThis(String src, double dur) { h.post(() -> { if (t == cur) downloadThis(src, dur); }); }
+        public void dlThis(String src, double dur) { dlThis(src, dur, ""); }
+
+        /** hint：TikTok、抖音这种，用视频的作者和说明起名（网页里找出来的） */
+        @JavascriptInterface
+        public void dlThis(String src, double dur, String hint) { h.post(() -> { if (t == cur) { dlHint = hint == null ? "" : hint.trim(); downloadThis(src, dur); } }); }
 
         @JavascriptInterface
         public void editSite(int i) { h.post(() -> { if (t == cur && onHome(t)) siteActions(i); }); }
@@ -1045,6 +1049,8 @@ public final class BrowserActivity extends Activity {
         return ua != null ? ua : "Mozilla/5.0 (Linux; Android " + android.os.Build.VERSION.RELEASE + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
     }
 
+    private String dlHint = ""; // 点下载图标时网页给的名字（TikTok：作者和说明），用一次就清掉
+
     private void sendToDm(String url, String filename, String referer) { sendToDm(url, filename, referer, null); }
 
     /** audioUrl：画面和声音分开的视频（Instagram），下完画面后把声音合进去 */
@@ -1056,7 +1062,18 @@ public final class BrowserActivity extends Activity {
         // 视频、音频用网页标题起名：小李-第1集、小李-第2集…，下载文件夹、已隐藏、下载列表里已经有的接着编号
         String title = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
         String probe = filename != null ? filename : url.replaceAll("[?#].*$", "");
-        if (!title.isEmpty() && PlayerActivity.isMedia(probe)) {
+        String hint = dlHint;
+        dlHint = "";
+        if (!hint.isEmpty() && PlayerActivity.isMedia(probe)) {
+            // TikTok、抖音：用作者和说明起名（“@小李 - 今天去海边”），不加“第N集”；重名才接 (2)、(3)…
+            String ext = com.dm.core.Util.extOf(probe);
+            if (ext.isEmpty() || ext.matches("(?i)m3u8?")) ext = com.dm.core.SiteFix.mediaExt(url);
+            String base = com.dm.core.Util.sanitize(hint), nm = base;
+            java.util.Set<String> used = new java.util.HashSet<>();
+            for (String n : existingNames()) used.add(n.replaceAll("\\.[^.]+$", "").toLowerCase(Locale.ROOT));
+            for (int k = 2; used.contains(nm.toLowerCase(Locale.ROOT)); k++) nm = base + " (" + k + ")";
+            filename = nm + "." + ext;
+        } else if (!title.isEmpty() && PlayerActivity.isMedia(probe)) {
             String ext = com.dm.core.Util.extOf(probe);
             if (ext.isEmpty() || ext.matches("(?i)m3u8?")) ext = com.dm.core.SiteFix.mediaExt(url);
             filename = com.dm.core.NameSeq.single(com.dm.core.Util.sanitize(title), existingNames()) + "." + ext;

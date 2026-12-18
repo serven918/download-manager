@@ -136,8 +136,17 @@ async function usedNames() {
   return [...names, ...store.get('playlist', []).map((x) => x.name), ...reservedNames];
 }
 /** 视频起名：网页标题（去掉“短剧视频 在线观看”这类字）+ 集数，小李-第1集、小李-第2集…；已经有“小李5”就从第6集接着编（nameseq.js，和安卓一样） */
-async function saveName(t, s, m) {
-  const name = NameSeq.single(pageTitle(t), await usedNames()) + '.' + (m.hls ? 'mp4' : m.ext);
+async function saveName(t, s, m, hint) {
+  const ext = '.' + (m.hls ? 'mp4' : m.ext);
+  let name;
+  if (hint) {
+    // TikTok、抖音：用作者和说明起名（“@小李 - 今天去海边”），不加“第N集”；重名才接 (2)、(3)…
+    const base = hint.replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_').trim().slice(0, 80);
+    const used = new Set((await usedNames()).map((n) => n.replace(/\.[^.]+$/, '').toLowerCase()));
+    let nm = base;
+    for (let k = 2; used.has(nm.toLowerCase()) || reservedNames.has(nm + ext); k++) nm = `${base} (${k})`;
+    name = nm + ext;
+  } else name = NameSeq.single(pageTitle(t), await usedNames()) + ext;
   reservedNames.add(name);
   return name;
 }
@@ -148,9 +157,9 @@ async function downloadMedia(t, s, _i, name) {
   await window.dmp.mediaDownload({ url: s.url, referer: s.referer || t.url, name: n, isHls: m.hls });
   toast(`开始下载：${n}`);
 }
-async function downloadWithDM(t, s, i) {
+async function downloadWithDM(t, s, i, hint) {
   const m = mediaInfo(s);
-  const name = await saveName(t, s, m);
+  const name = await saveName(t, s, m, hint);
   const ok = await window.dmp.sendToDM({ url: s.url, referer: s.referer || t.url, filename: name, kind: m.hls ? 'hls' : 'file' });
   if (ok) return toast('已交给 DM 下载：' + name);
   toast('没能连上 DM，改用 DM-player 自己下载', 3200);
@@ -161,7 +170,7 @@ async function downloadWithDM(t, s, i) {
  * 网页里视频右上角的下载图标：只下载这一个视频。
  * 地址是 http 的直接用；不是的（网页用视频流放的），按时长在检测到的里面认出是哪一个；认不出来就打开列表让你选。
  */
-async function downloadThis(t, src, dur) {
+async function downloadThis(t, src, dur, hint) {
   if (!t || !isWeb(t)) return;
   let s = src ? t.sniffed.find((x) => x.url === src) || (t.seenAll || []).find((x) => x.url === src) || { url: src, type: '', size: 0, referer: t.url } : null;
   if (!s) {
@@ -181,7 +190,7 @@ async function downloadThis(t, src, dur) {
       s = opts[Number(id.slice(1))].it.s;
     } else s = hit.s;
   }
-  if (s) downloadWithDM(t, s, 0);
+  if (s) downloadWithDM(t, s, 0, hint || '');
 }
 
 /**
@@ -630,7 +639,7 @@ async function showAbout() {
   };
 
   $('[data-a=notes]', box).onclick = () => showChangelog();
-  $('[data-a=logup]', box).onclick = () => uploadLog();
+  $('[data-a=logup]', box).onclick = () => uploadLog(false);
   $('[data-a=logset]', box).onclick = () => logUploadSetup(null);
   $('[data-a=log]', box).onclick = async () => { try { toast('日志已保存到：' + await window.dmp.exportLog()); } catch (e) { toast('导出日志失败：' + e.message); } };
   $('[data-a=update]', box).onclick = async (e) => {
@@ -687,7 +696,7 @@ async function showChangelog() {
   $('[data-a=x]', box).onclick = () => { box.hidden = true; };
 }
 // ---- 上传日志（点了才传，传到用户自己的 GitHub 私有仓库的 dm-logs 分支；和电脑 DM、安卓 DM 一样） ----
-async function uploadLog() {
+async function uploadLog(agreed) {
   // 上传时就弹出窗口显示“正在上传…”，完了在窗口里明确告诉结果（和电脑 DM 一样）
   const show = (title, text, btns) => {
     let box = $('#logupBox');
@@ -696,11 +705,20 @@ async function uploadLog() {
     box.hidden = false;
     return box;
   };
-  show('正在上传日志…', '正在把日志传到你的 GitHub 仓库，稍等…', '');
+  // 没填自己的密钥：日志交给开发者。第一次先说清楚传什么、给谁
+  const cfg = await window.dmp.logupConfig();
+  if (cfg.builtin && !cfg.agreed && !agreed) {
+    const b = show('上传日志', '日志会交给开发者，用来查出问题在哪里。\n日志里有电脑型号、扩展程序和网站名，没有密码。\n只在你点“上传日志”时才传。', '<button class="btn" data-a="no">取消</button><button class="btn primary" data-a="yes">上传</button>');
+    $('[data-a=no]', b).onclick = () => { b.hidden = true; };
+    $('[data-a=yes]', b).onclick = () => uploadLog(true);
+    return;
+  }
+  if (agreed) await window.dmp.logupSet({ agreed: true });
+  show('正在上传日志…', cfg.builtin ? '正在把日志交给开发者，稍等…' : '正在把日志传到你的 GitHub 仓库，稍等…', '');
   const r = await window.dmp.logupUpload();
   if (r.needSetup) return logUploadSetup(uploadLog);
   if (r.ok) {
-    const b = show('上传好了', `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`, '<button class="btn primary" data-a="ok">知道了</button>');
+    const b = show('上传好了', r.builtin ? `日志已经交给开发者（${r.path.split('/').pop()}）。` : `日志已上传：${r.path.split('/').pop()}\n\n跟 Claude 说“检查日志”，它会去仓库里拿最新的日志找出错的地方。`, '<button class="btn primary" data-a="ok">知道了</button>');
     $('[data-a=ok]', b).onclick = () => { b.hidden = true; };
     return;
   }
@@ -716,8 +734,8 @@ async function logUploadSetup(then) {
     <div class="muted small">日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。<br><br>密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上，DM 和 DM-player 共用。</div>
     <div class="logup-auto">手机上填过密钥的话不用在这里填：在手机 DM 里点“关于 → 上传日志的设置 → 把密钥发给电脑”，这里会自动填好。</div>
     <input class="logup-in" data-k="repo" placeholder="仓库，例如 serven918/download-manager" value="${esc(cfg.repo)}">
-    <input class="logup-in" data-k="token" type="password" placeholder="${cfg.hasToken ? '已经填过；不改就留空' : 'GitHub 密钥（github_pat_ 开头）'}">
-    <div class="muted small" data-k="state">${cfg.hasToken ? (cfg.from ? `已经有密钥（${esc(cfg.from)} 发来的）` : '已经有密钥') : '还没有密钥，等手机发过来…'}</div>
+    <input class="logup-in" data-k="token" type="password" placeholder="${cfg.own ? '已经填过；不改就留空' : 'GitHub 密钥（github_pat_ 开头）'}">
+    <div class="muted small" data-k="state">${cfg.builtin ? '现在不用填：日志会交给开发者。想传到自己的仓库，再填自己的密钥。' : cfg.hasToken ? (cfg.from ? `已经有密钥（${esc(cfg.from)} 发来的）` : '已经有密钥') : '还没有密钥，等手机发过来…'}</div>
     <div class="actions"><button class="btn" data-a="clear">清除密钥</button><span class="grow"></span><button class="btn" data-a="cancel">取消</button><button class="btn primary" data-a="ok">保存</button></div></div>`;
   box.hidden = false;
   // 开着这个窗口时，手机发来的密钥会直接收下（关了就只在还没有密钥时收）
@@ -736,7 +754,7 @@ async function logUploadSetup(then) {
     const c = await window.dmp.logupSet({ repo, token });
     close();
     if (!c.hasToken) return toast('还没有填密钥');
-    if (then) then(); else toast('已保存');
+    if (then) then(false); else toast('已保存');
   };
 }
 if (window.dmp.onLogupKey) window.dmp.onLogupKey((d) => { const b = $('#logupBox'); if (b && !b.hidden && b.__onKey) b.__onKey(d); else toast(`已收到 ${d.from} 发来的上传日志密钥`); });

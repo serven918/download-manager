@@ -8,6 +8,11 @@
  *    同意：回 {ok:true, token}；拒绝：403 {ok:false}
  *    然后每个文件 POST /file?token=…&i=序号（内容就是文件本身），最后 POST /done?token=…
  * 4. 收到的文件放进接收文件夹，同名的自动加 (1)、(2)…，不会覆盖
+ * 5. 配对（和书签同步一样，只要配一次）：没配对过的设备发不进来。
+ *    POST /hello → {id, name, kind}（对方的编号）
+ *    POST /pair-req {id, name} → 对方屏幕上显示 4 位配对码；POST /pair {id, name, code} → 码对了回 {ok, key, id, name}，两边记下同一个密钥
+ *    以后 /offer 带 X-DM-Pair（自己的编号）、X-DM-Time、X-DM-Sig（用密钥对“时间\n内容”算的签名），对方认得才收；
+ *    配对码错 5 次就作废，要重新请求
  */
 const dgram = require('dgram');
 const http = require('http');
@@ -18,6 +23,8 @@ const crypto = require('crypto');
 
 const UDP_PORT = 47124;
 const ASK_TIMEOUT = 120 * 1000;
+const PAIR_TIMEOUT = 3 * 60 * 1000;
+function sign(key, ts, body) { return crypto.createHmac('sha256', key).update(String(ts) + '\n' + body).digest('hex'); }
 
 function lanIPs() {
   const out = [];
@@ -57,13 +64,48 @@ function uniquePath(dir, name) {
  *  onProgress({token, i, name, got, size})、onFile({path, name, size, from})、onDone({token, from, count})
  * 返回 Promise<{ port, ips, udpOk, stop() }>
  */
-function start({ name, kind = 'pc', dir, ask, onKey = () => false, onProgress = () => {}, onFile = () => {}, onDone = () => {}, log = () => {}, udpPort = UDP_PORT }) {
+function start({ name, kind = 'pc', dir, ask, pairs = null, onPairCode = () => {}, onPaired = () => {}, onKey = () => false, onProgress = () => {}, onFile = () => {}, onDone = () => {}, log = () => {}, udpPort = UDP_PORT }) {
   return new Promise((resolve, reject) => {
     const offers = new Map(); // token → {files, from, got:Set}
+    let pending = null; // 正在配对：{pid, from, code, wrong, t}
     const server = http.createServer((req, res) => {
       const done = (status, body) => { if (!res.headersSent) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); } };
       const u = new URL(req.url, 'http://x');
       if (req.method !== 'POST') return done(404, { error: 'not found' });
+      const readJson = (cb) => {
+        let body = '';
+        req.setEncoding('utf8');
+        req.on('data', (c) => { body += c; if (body.length > 1024 * 1024) req.destroy(); });
+        req.on('end', () => { let o; try { o = JSON.parse(body); } catch (_) { return done(400, { error: 'bad' }); } cb(o, body); });
+      };
+      if (u.pathname === '/hello') { req.resume(); return done(200, { id: pairs ? pairs.id : '', name, kind }); }
+      if (u.pathname === '/pair-req' && pairs) {
+        return readJson((o) => {
+          const pid = String(o.id || '').slice(0, 64), from = String(o.name || '').slice(0, 60) || '对方';
+          if (!pid) return done(400, { error: 'bad' });
+          pending = { pid, from, code: String(crypto.randomInt(0, 10000)).padStart(4, '0'), wrong: 0, t: Date.now() };
+          log('快传：', from, '要配对');
+          onPairCode({ code: pending.code, from });
+          done(200, { ok: true });
+        });
+      }
+      if (u.pathname === '/pair' && pairs) {
+        return readJson((o) => {
+          const pid = String(o.id || '').slice(0, 64);
+          if (!pending || pending.pid !== pid || Date.now() - pending.t > PAIR_TIMEOUT) return done(403, { error: 'expired' });
+          if (String(o.code || '') !== pending.code) {
+            if (++pending.wrong >= 5) { pending = null; onPairCode(null); return done(403, { error: 'expired' }); }
+            return done(403, { error: 'code' });
+          }
+          const from = pending.from;
+          pending = null;
+          const key = pairs.add(pid, from);
+          onPairCode(null);
+          onPaired({ from });
+          log('快传：和', from, '配对好了');
+          done(200, { ok: true, key, id: pairs.id, name });
+        });
+      }
       // 手机把“上传日志”的密钥发过来（用户在手机上点了“发给电脑”）：收不收由 onKey 决定
       if (u.pathname === '/logkey') {
         let body = '';
@@ -88,6 +130,15 @@ function start({ name, kind = 'pc', dir, ask, onKey = () => false, onProgress = 
           const files = (Array.isArray(o.files) ? o.files : []).slice(0, 500).map((f) => ({ name: safeName(f.name), size: Math.max(0, Number(f.size) || 0) }));
           if (!files.length) return done(400, { error: 'no files' });
           const from = String(o.from || '').slice(0, 60) || '对方';
+          // 只收配对过的设备发来的
+          if (pairs) {
+            const pid = String(req.headers['x-dm-pair'] || ''), ts = Number(req.headers['x-dm-time']), sig = String(req.headers['x-dm-sig'] || '');
+            const p = pid && pairs.get(pid);
+            if (!p || !ts || Math.abs(Date.now() - ts) > 10 * 60 * 1000 || sig.length !== 64 || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(sign(p.key, ts, body)))) {
+              log('快传：', from, '没有配对，不收');
+              return done(403, { ok: false, error: 'pair' });
+            }
+          }
           log('快传：', from, '想发来', files.length, '个文件');
           let yes = false;
           let timer;
@@ -155,6 +206,8 @@ function start({ name, kind = 'pc', dir, ask, onKey = () => false, onProgress = 
         try { udp.close(); } catch (_) { /* */ }
       },
     };
+    server.requestTimeout = 0; // 对方暂停发送时连接一直连着，不要自己断开
+    server.timeout = 0;
     server.on('error', reject);
     server.listen(0, '0.0.0.0', () => {
       const ready = (udpOk) => { Object.assign(api, { port: server.address().port, ips: lanIPs(), udpOk }); log('快传：开始等待，端口', api.port); resolve(api); };
@@ -206,9 +259,29 @@ function post(host, port, p, body, headers = {}) {
  * 发文件给 host:port。files：本地文件路径。onProgress({i, name, sent, size, total, totalSent})
  * 返回 { ok, sent, refused }
  */
-async function send({ host, port, files, from, onProgress = () => {} }) {
+/**
+ * ctl：{ paused, stopped } 发送时可以暂停（停在原地不读文件，对方等着）和停止（断开，对方删掉没收完的那个）
+ */
+async function send({ host, port, files, from, pairs = null, ctl = {}, onProgress = () => {} }) {
   const list = files.map((p) => ({ path: p, name: path.basename(p), size: fs.statSync(p).size }));
-  const r = await post(host, port, '/offer', JSON.stringify({ from, files: list.map((f) => ({ name: f.name, size: f.size })) }), { 'Content-Type': 'application/json' });
+  const body = JSON.stringify({ from, files: list.map((f) => ({ name: f.name, size: f.size })) });
+  const headers = { 'Content-Type': 'application/json' };
+  if (pairs) {
+    // 先问对方是谁；没配对过就返回 needPair，界面上配对后再发
+    const h = await post(host, port, '/hello', '');
+    const peer = { id: String((h.body && h.body.id) || ''), name: String((h.body && h.body.name) || '') };
+    const p = peer.id && pairs.get(peer.id);
+    if (!p) return { ok: false, needPair: true, peer, sent: 0 };
+    const ts = Date.now();
+    Object.assign(headers, { 'X-DM-Pair': pairs.id, 'X-DM-Time': String(ts), 'X-DM-Sig': sign(p.key, ts, body) });
+  }
+  const r = await post(host, port, '/offer', body, headers);
+  if (r.status === 403 && r.body && r.body.error === 'pair') {
+    // 对方那边没有这个配对了（重装、取消配对）：这边也删掉，重新配
+    const h = await post(host, port, '/hello', '').catch(() => ({ body: {} }));
+    if (pairs && h.body && h.body.id) pairs.remove(String(h.body.id));
+    return { ok: false, needPair: true, peer: { id: String((h.body && h.body.id) || ''), name: String((h.body && h.body.name) || '') }, sent: 0 };
+  }
   if (r.status === 403) return { ok: false, refused: true, sent: 0 };
   if (r.status !== 200 || !r.body.token) throw new Error('对方出错了（' + r.status + '）');
   const token = r.body.token;
@@ -216,6 +289,8 @@ async function send({ host, port, files, from, onProgress = () => {} }) {
   let totalSent = 0, sent = 0;
   for (let i = 0; i < list.length; i++) {
     const f = list[i];
+    if (ctl.stopped) break;
+    try {
     await new Promise((resolve, reject) => {
       const req = http.request({ host, port, path: `/file?token=${token}&i=${i}`, method: 'POST', headers: { 'Content-Length': f.size, 'Content-Type': 'application/octet-stream' } }, (res) => {
         res.resume();
@@ -224,20 +299,78 @@ async function send({ host, port, files, from, onProgress = () => {} }) {
       req.on('error', reject);
       let mine = 0, last = 0;
       const rs = fs.createReadStream(f.path);
+      // 自己一块一块往外写（不用 pipe：pipe 会自己接着读，暂停不住）
+      let waiting = false;
+      const hold = () => {
+        if (waiting) return;
+        waiting = true;
+        rs.pause();
+        if (!ctl.paused) { req.once('drain', () => { waiting = false; if (ctl.paused || ctl.stopped) hold(); else rs.resume(); }); return; } // 对方收得慢：等它收完这块
+        const t = setInterval(() => {
+          if (ctl.stopped) { clearInterval(t); rs.destroy(); req.destroy(new Error('stopped')); }
+          else if (!ctl.paused && !req.writableNeedDrain) { clearInterval(t); waiting = false; rs.resume(); }
+        }, 150);
+      };
       rs.on('data', (c) => {
+        if (ctl.stopped) { rs.destroy(); req.destroy(new Error('stopped')); return; }
+        if (!req.write(c) || ctl.paused) hold(); // 对方收得慢或者点了暂停：先不读
         mine += c.length;
         const now = Date.now();
         if (now - last > 250) { last = now; onProgress({ i, name: f.name, sent: mine, size: f.size, total, totalSent: totalSent + mine, count: list.length }); }
       });
+      rs.on('end', () => req.end());
       rs.on('error', reject);
-      rs.pipe(req);
+      if (ctl.paused) hold();
     });
+    } catch (e) {
+      if (ctl.stopped) break;
+      throw e;
+    }
     totalSent += f.size;
     sent++;
     onProgress({ i, name: f.name, sent: f.size, size: f.size, total, totalSent, count: list.length });
   }
   await post(host, port, `/done?token=${token}`, '').catch(() => {});
+  if (ctl.stopped) return { ok: false, stopped: true, sent };
   return { ok: true, sent };
+}
+
+/** 请对方显示配对码 */
+async function pairRequest({ host, port, pairs, name }) {
+  const r = await post(host, port, '/pair-req', JSON.stringify({ id: pairs.id, name }), { 'Content-Type': 'application/json' });
+  if (r.status !== 200) throw new Error(r.status === 404 ? '对方的 DM 版本太旧，请先更新' : '对方出错了（' + r.status + '）');
+}
+/** 填对方屏幕上的配对码：对了就记下密钥，返回 {ok}；错了 {ok:false, wrong:true}；作废了 {ok:false, expired:true} */
+async function pairConfirm({ host, port, pairs, name, code }) {
+  const r = await post(host, port, '/pair', JSON.stringify({ id: pairs.id, name, code: String(code || '').trim() }), { 'Content-Type': 'application/json' });
+  if (r.status === 200 && r.body.ok && r.body.key && r.body.id) { pairs.add(String(r.body.id), String(r.body.name || ''), String(r.body.key)); return { ok: true, name: r.body.name }; }
+  return { ok: false, wrong: r.body && r.body.error === 'code', expired: !(r.body && r.body.error === 'code') };
+}
+
+/** 配对记录存在一个 json 文件里：{id, pairs:{对方编号:{key,name,at}}} */
+function pairStore(file) {
+  let d = null;
+  const load = () => {
+    if (!d) {
+      try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { d = {}; }
+      if (!d.id) d.id = crypto.randomBytes(8).toString('hex');
+      if (!d.pairs || typeof d.pairs !== 'object') d.pairs = {};
+      save();
+    }
+    return d;
+  };
+  const save = () => { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(d)); } catch (_) { /* */ } };
+  return {
+    get id() { return load().id; },
+    get: (pid) => load().pairs[pid] || null,
+    add(pid, name, key) {
+      load().pairs[pid] = { key: key || crypto.randomBytes(24).toString('hex'), name: name || '对方', at: Date.now() };
+      save();
+      return d.pairs[pid].key;
+    },
+    remove(pid) { delete load().pairs[pid]; save(); },
+    list: () => Object.entries(load().pairs).map(([id, p]) => ({ id, name: p.name, at: p.at })),
+  };
 }
 
 /** 把上传日志的密钥发给 host:port，对方收下返回 true */
@@ -246,4 +379,4 @@ async function sendKey({ host, port, from, token }) {
   return r.status === 200 && !!r.body.ok;
 }
 
-module.exports = { start, find, send, sendKey, lanIPs, safeName, UDP_PORT };
+module.exports = { start, find, send, sendKey, pairRequest, pairConfirm, pairStore, lanIPs, safeName, UDP_PORT };

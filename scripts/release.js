@@ -99,6 +99,7 @@ if (targets.includes('android')) {
 if (noBuild) process.exit(0);
 
 // 2. 打包
+execFileSync(process.execPath, [path.join(root, 'scripts', 'make-logkey.js')], { stdio: 'inherit', cwd: root });
 const run = (cmd, a, opts = {}) => execFileSync(cmd, a, { stdio: 'inherit', cwd: root, shell: process.platform === 'win32', ...opts });
 const bin = (n) => path.join(root, 'node_modules', '.bin', n + (process.platform === 'win32' ? '.cmd' : ''));
 const findMakensis = () => {

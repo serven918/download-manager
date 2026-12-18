@@ -34,8 +34,12 @@ public class LogUploadTest {
     System.out.println((ok3 ? "✓" : "✗") + " 仓库写错时提示：" + err2);
     // base64 和 Java 自带的一样
     boolean ok4 = true;
+    // 软件里带的开发者日志仓库：和电脑版打乱的方法一样，读得出来
+    LogUpload.Builtin bi = LogUpload.builtin("P2hRHAMre8mtOhJ7bxNgPyY8k1aXj7KD4rD79pVrF86/wMv6qk4AA7PGcjBSAgBOWl4PnfliIrGt15its7kEUezP0KGrtt+v0QTrQn9mNT0GYQMP1N12aXYbASix1btiTejFyKvX/Ied0Q==");
+    boolean ok5 = bi != null && bi.repo.equals("serven918/dm-logs") && bi.branch.equals("main") && bi.token.startsWith("github_pat_Z9Z9") && LogUpload.builtin("乱写") == null;
+    System.out.println((ok5 ? "✓" : "✗") + " 读得出软件里带的开发者日志仓库（和电脑版一样）");
     s.stop(0);
-    boolean all = ok1 && ok2 && ok3 && ok4;
+    boolean all = ok1 && ok2 && ok3 && ok4 && ok5;
     System.out.println(all ? "上传日志测试全部通过" : "有没通过的");
     System.exit(all ? 0 : 1);
   }
