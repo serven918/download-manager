@@ -461,12 +461,12 @@ body.theme-soft .switch input:checked + i { background: #2f3a3d; }
 /* 播放列表上方按钮：小圆角胶囊，一行显示，字不折行 */
 #plTabs, #plSelBar { flex-wrap: wrap; row-gap: 4px; }
 #plTabs button, #plSelBar button, #plSelBar b { white-space: nowrap; flex-shrink: 0; line-height: 18px; }
-#plTabs button { padding: 3px 10px; border-radius: 999px; }
+#plTabs button { padding: 3px 7px; border-radius: 999px; }
 #plSelBar { padding: 5px 6px 5px 10px; gap: 4px; }
 #plSelBar button { padding: 3px 9px; border-radius: 999px; }
 #plSelBar b { font-weight: 600; margin-right: 4px; }
 #plTabs, #plSelBar { flex-wrap: nowrap; gap: 3px; }
-#plTabs button { padding: 3px 8px; }
+#plTabs button { padding: 3px 7px; }
 #plTabs button b { margin-left: 3px; }
 #plTabs #plLock { padding: 3px 6px; }
 #plSelBar { padding: 5px 5px 5px 9px; }
@@ -550,3 +550,26 @@ body.theme-soft .btn.danger:hover { background: #e5484d; color: #fff; }
 .bmsync .bm-pairs .bm-pair small { color: #8a919c; }
 .bmpage .bm-pairline { margin: -4px 0 12px; }
 .bmpage .bm-pairline a { color: #e5484d; text-decoration: none; }
+
+/* 工具栏“视频 N”只用字（和安卓 DM 一样） */
+#btnSniff.txtbtn { width: auto; padding: 0 10px; font-size: 13px; font-weight: 600; gap: 4px; }
+#btnSniff.txtbtn #sniffCount:not(:empty)::before { content: ' '; }
+
+/* 本页的视频：前面的数字是第几集（列表从上到下就是第 1 集到第 N 集） */
+.dd-media .epn { flex: none; min-width: 22px; height: 22px; margin-right: 6px; border-radius: 11px; background: #e6eeec; color: #2f5d57; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+
+/* 播放列表“隐藏”后面的“收起 / 展开” */
+#plTabs #plFold { padding: 3px 5px; color: var(--accent, #9b86ff); }
+#plFold.dim { opacity: .4; }
+
+#plTabs { gap: 3px; }
+#plTabs #plLock { padding: 3px 6px; }
+
+/* 固定到工具栏的扩展图标 */
+#extPins { display: flex; align-items: center; gap: 0; }
+#extPins:empty { display: none; }
+.ib.ext-tb img { width: 18px; height: 18px; object-fit: contain; }
+.dd-row .ext-pin { flex: none; opacity: .35; }
+.dd-row .ext-pin.on { opacity: 1; color: #1a73e8; }
+.dd-row .ext-pin svg { width: 16px; height: 16px; }
+.ext-pinlbl { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #5f6368; margin-right: 10px; cursor: pointer; white-space: nowrap; }

@@ -152,10 +152,12 @@ public final class BrowserActivity extends Activity {
         LinearLayout page = Ui.col(this);
         page.setBackgroundColor(Color.WHITE);
 
-        // 地址栏：[ 地址 ☆ ] [窗口数] [刷新]
+        // 地址栏：[主页] [ 地址 ☆ ] [窗口数] [刷新] [书]
         LinearLayout bar = Ui.row(this);
         bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
         bar.setBackgroundColor(Ui.soft ? 0xFFE6EEEC : 0xFFF3F5F9);
+        // 主页按钮放在地址栏最前面
+        bar.addView(icon(R.drawable.ic_nav_home, v -> showHome(cur)), Ui.margins(Ui.lp(Ui.dp(this, 38), Ui.dp(this, 40)), this, 0, 0, 4, 0));
         LinearLayout addrBox = Ui.row(this);
         addrBox.setBackground(Ui.round(Color.WHITE, Ui.dp(this, 19)));
         address = new EditText(this);
@@ -214,25 +216,26 @@ public final class BrowserActivity extends Activity {
         webBox = new FrameLayout(this);
         page.addView(webBox, Ui.lp(-1, 0, 1));
 
-        // 网页工具栏：后退 前进 主页 视频 菜单
+        // 网页工具栏：后退 前进（紧凑）  视频 N  扩展  菜单（主页按钮在地址栏前面）
         LinearLayout nav = Ui.row(this);
         nav.setGravity(Gravity.CENTER_VERTICAL);
         nav.setBackgroundColor(Ui.soft ? 0xFFDCE5E3 : 0xFFF8F9FB);
         back = icon(R.drawable.ic_nav_back, v -> { if (cur.web.canGoBack()) cur.web.goBack(); });
         fwd = icon(R.drawable.ic_nav_fwd, v -> { if (cur.web.canGoForward()) cur.web.goForward(); });
-        ImageButton home = icon(R.drawable.ic_nav_home, v -> showHome(cur));
-        videoBtn = Ui.text(this, "视频", 13, Ui.ACCENT, true);
+        videoBtn = Ui.text(this, "视频", 15, Ui.ACCENT, true); // 只用字，不要图标
         videoBtn.setGravity(Gravity.CENTER);
-        videoBtn.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_nav_video, 0, 0, 0);
-        videoBtn.setCompoundDrawablePadding(Ui.dp(this, 4));
         videoBtn.setBackground(Ui.ripple(this));
         videoBtn.setOnClickListener(v -> showSniffed());
+        TextView extBtn = Ui.text(this, "扩展", 15, 0xFF4A5557, true);
+        extBtn.setGravity(Gravity.CENTER);
+        extBtn.setBackground(Ui.ripple(this));
+        extBtn.setOnClickListener(v -> showExtensions());
         ImageButton menu = icon(R.drawable.ic_nav_menu, v -> showMenu());
-        nav.addView(back, Ui.lp(0, Ui.dp(this, 46), 1));
-        nav.addView(fwd, Ui.lp(0, Ui.dp(this, 46), 1));
-        nav.addView(home, Ui.lp(0, Ui.dp(this, 46), 1));
-        nav.addView(videoBtn, Ui.lp(0, Ui.dp(this, 46), 1.3f));
-        nav.addView(menu, Ui.lp(0, Ui.dp(this, 46), 1));
+        nav.addView(back, Ui.lp(Ui.dp(this, 52), Ui.dp(this, 46)));
+        nav.addView(fwd, Ui.lp(Ui.dp(this, 52), Ui.dp(this, 46)));
+        nav.addView(videoBtn, Ui.lp(0, Ui.dp(this, 46), 1.4f));
+        nav.addView(extBtn, Ui.lp(0, Ui.dp(this, 46), 1));
+        nav.addView(menu, Ui.lp(Ui.dp(this, 56), Ui.dp(this, 46)));
         page.addView(Ui.divider(this));
         // 工具栏和“下载 / 浏览器 / 播放器”放在同一块背景上，颜色和下载主页底部一样，一直延伸到系统导航栏后面
         LinearLayout bottom = Ui.col(this);
@@ -267,6 +270,29 @@ public final class BrowserActivity extends Activity {
         root.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         setContentView(root);
         CookieManager.getInstance().setAcceptCookie(true);
+    }
+
+    /** 工具栏上的“扩展”：手机网页组件不能运行 Chrome 扩展，这里放能用的：广告拦截扩展（拦截规则）和翻译网页 */
+    private void showExtensions() {
+        List<com.dm.core.ExtRules.Set> ers = com.dm.core.ExtRules.list();
+        int on = 0;
+        for (com.dm.core.ExtRules.Set s : ers) if (s.enabled) on++;
+        String[] items = {
+                Tr.t("翻译这个网页（翻成中文）"),
+                Tr.t("广告拦截扩展") + (ers.isEmpty() ? Tr.t("（导入 AdGuard 等 .crx）") : "（" + on + " / " + ers.size() + Tr.t(" 个启用）")),
+        };
+        new Tr.Builder(this).setTitle("扩展")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) {
+                        String u = cur.url;
+                        if (u == null || !u.startsWith("http")) { Tr.toast(this, "先打开一个网页", Toast.LENGTH_SHORT).show(); return; }
+                        com.dm.core.DmLog.w("翻译网页：" + u);
+                        cur.web.loadUrl("https://translate.google.com/translate?sl=auto&tl=zh-CN&u=" + Uri.encode(u));
+                    } else startActivity(new Intent(this, PrefsActivity.class).putExtra("kind", "browser").putExtra("openExt", true));
+                })
+                .setPositiveButton("关闭", null)
+                .setMessage(Tr.t("手机上的网页组件不能运行 Chrome 扩展（例如沉浸式翻译），这里是 DM 浏览器能用的：广告拦截扩展的拦截规则，和翻译网页。"))
+                .show();
     }
 
     private ImageButton icon(int res, View.OnClickListener l) {
@@ -332,6 +358,9 @@ public final class BrowserActivity extends Activity {
                     }
                     if (adBlockOn(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); // 隐藏网页里的广告位
                     if (prefs.getBoolean("sniff", true)) v.evaluateJavascript(com.dm.core.SiteFix.MEDIA_JS, null); // 读正在播放的视频地址
+                    // 网页里的视频右上角放下载图标：点一下只下载这一个（和电脑 DM-player 用同一份脚本 assets/dlbutton.js）
+                    if (prefs.getBoolean("dlIcon", true) && u != null && u.startsWith("http") && dlButtonJs() != null)
+                        v.evaluateJavascript(dlButtonJs() + ";dmDlButton(function(s,d){DM.dlThis(s||'',d||0)});", null);
                     if (t.speed != 1f) applySpeed(t);
                     if (u.startsWith("http")) addHistory(v.getTitle(), u);
                 }
@@ -701,22 +730,50 @@ public final class BrowserActivity extends Activity {
             if (t == cur) homeAction(url.substring(6));
             return true;
         }
-        if (url.startsWith("intent:")) {
-            try {
-                Intent i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
-                String fb = i.getStringExtra("browser_fallback_url");
-                if (fb != null && fb.startsWith("http")) { t.web.loadUrl(fb); return true; }
-            } catch (Exception ignored) { }
+        if (url.startsWith("dm:") || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("javascript:")) return true;
+        // 解析出要打开哪个 App、打开后要去的网址，提示里说清楚
+        final com.dm.core.AppLink.Info info = com.dm.core.AppLink.parse(url);
+        if ("never".equals(prefs.getString("openApps", "ask"))) {
+            // 设置了“不打开其他应用”：链接里带着网址的，直接在 DM 里打开
+            if (info.webUrl != null && t == cur) t.web.loadUrl(info.webUrl);
             return true;
         }
-        if (url.startsWith("dm:") || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("javascript:")) return true;
-        if ("never".equals(prefs.getString("openApps", "ask"))) return true;
-        new Tr.Builder(this).setMessage("这个网页想打开其他应用，要打开吗？\n" + url)
-                .setNegativeButton("不打开", null)
-                .setPositiveButton("打开", (d, w) -> {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
-                    catch (Exception e) { Tr.toast(this, "手机上没有能打开它的应用", Toast.LENGTH_SHORT).show(); }
-                }).show();
+        if (t != cur) return true; // 后台标签页里的网页不弹提示
+        Intent open;
+        try { open = url.startsWith("intent:") ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(url)); }
+        catch (Exception e) { return true; }
+        open.addCategory(Intent.CATEGORY_BROWSABLE);
+        open.setComponent(null);
+        String app = info.app;
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            if (app == null && info.pkg != null) app = pm.getApplicationLabel(pm.getApplicationInfo(info.pkg, 0)).toString();
+            if (app == null) { android.content.pm.ResolveInfo ri = pm.resolveActivity(open, 0); if (ri != null && !"android".equals(ri.activityInfo.packageName)) app = ri.loadLabel(pm).toString(); }
+        } catch (Exception ignored) { }
+        com.dm.core.DmLog.w("网页想打开其他应用：" + (app == null ? info.scheme : app) + (info.webUrl == null ? "" : " → " + info.webUrl) + "（" + (url.length() > 300 ? url.substring(0, 300) + "…" : url) + "）");
+        StringBuilder msg = new StringBuilder();
+        if (info.webUrl != null) {
+            msg.append(Tr.t("打开后要去的网址：")).append("\n").append(com.dm.core.AppLink.shortUrl(info.webUrl));
+            if (info.query != null) msg.append("\n").append(Tr.t("搜索：")).append(info.query);
+            msg.append("\n\n").append(Tr.t("也可以直接在 DM 里打开这个网址，不用离开 DM。"));
+        } else msg.append(Tr.t("链接：")).append(url.length() > 120 ? url.substring(0, 120) + "…" : url);
+        final Intent fOpen = open;
+        android.app.AlertDialog.Builder b = new Tr.Builder(this)
+                .setTitle(app != null ? Tr.t("网页想打开“") + app + Tr.t("”应用") : Tr.t("网页想打开其他应用（") + info.scheme + "）")
+                .setMessage(msg.toString())
+                .setNegativeButton("不打开", null);
+        Runnable openApp = () -> {
+            try { startActivity(fOpen); }
+            catch (Exception e) {
+                if (info.webUrl != null) { cur.web.loadUrl(info.webUrl); Tr.toast(this, "手机上没装这个应用，已在 DM 里打开网址", Toast.LENGTH_SHORT).show(); }
+                else Tr.toast(this, "手机上没有能打开它的应用", Toast.LENGTH_SHORT).show();
+            }
+        };
+        if (info.webUrl != null) {
+            b.setPositiveButton("在 DM 里打开", (d, w) -> cur.web.loadUrl(info.webUrl));
+            b.setNeutralButton("打开应用", (d, w) -> openApp.run());
+        } else b.setPositiveButton("打开应用", (d, w) -> openApp.run());
+        b.show();
         return true;
     }
 
@@ -758,6 +815,10 @@ public final class BrowserActivity extends Activity {
             synchronized (t.sniffed) { noteMedia(t, u, page); }
             h.post(() -> { if (t == cur) updateVideoBtn(); });
         }
+
+        /** 网页里视频右上角的下载图标：只下载这一个视频 */
+        @JavascriptInterface
+        public void dlThis(String src, double dur) { h.post(() -> { if (t == cur) downloadThis(src, dur); }); }
 
         @JavascriptInterface
         public void editSite(int i) { h.post(() -> { if (t == cur && onHome(t)) siteActions(i); }); }
@@ -914,6 +975,63 @@ public final class BrowserActivity extends Activity {
         });
     }
 
+    private static String dlJs;
+    /** 下载图标的网页脚本（assets/dlbutton.js，和电脑 DM-player 同一份） */
+    private String dlButtonJs() {
+        if (dlJs == null) {
+            try (java.io.InputStream in = getAssets().open("dlbutton.js")) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                dlJs = bo.toString("UTF-8").replace("if (typeof module !== 'undefined' && module.exports) module.exports = dmDlButton;", "");
+            } catch (Exception e) { dlJs = ""; }
+        }
+        return dlJs.isEmpty() ? null : dlJs;
+    }
+
+    /**
+     * 网页里视频右上角的下载图标：只下载这一个。地址是 http 的直接用；不是的（网页用视频流放的），
+     * 按时长在检测到的里面认出是哪一个；认不出来就打开列表让你选。
+     */
+    private void downloadThis(String src, double dur) {
+        final Tab t = cur;
+        String title = t.web.getTitle() != null ? cleanTitle(t.web.getTitle()) : null;
+        if (src != null && src.startsWith("http")) {
+            String ref;
+            synchronized (t.sniffed) { ref = t.seenAll.containsKey(src) ? t.seenAll.get(src) : t.url; }
+            sendToDm(src, title != null && !title.isEmpty() ? title + "." + com.dm.core.SiteFix.mediaExt(src) : null, ref);
+            return;
+        }
+        final List<String[]> found = new ArrayList<>();
+        synchronized (t.sniffed) { for (Map.Entry<String, String> e : t.sniffed.entrySet()) found.add(new String[]{e.getKey(), e.getValue()}); }
+        if (found.isEmpty()) { Tr.toast(this, "还没有检测到这个视频的地址，先在网页里点播放，再点下载图标", Toast.LENGTH_LONG).show(); return; }
+        if (found.size() > 1) Tr.toast(this, "正在识别是哪个视频…", Toast.LENGTH_SHORT).show();
+        final Map<String, Map<String, String>> hdrs = new HashMap<>();
+        for (String[] f : found) hdrs.put(f[0], headersFor(f[0], f[1]));
+        new Thread(() -> {
+            final Map<String, com.dm.core.MediaProbe.Info> infos = new java.util.concurrent.ConcurrentHashMap<>();
+            List<Thread> ths = new ArrayList<>();
+            for (String[] f : found) {
+                com.dm.core.MediaProbe.Info cached = probed.get(f[0]);
+                if (cached != null) { infos.put(f[0], cached); continue; }
+                Thread th = new Thread(() -> { com.dm.core.MediaProbe.Info in = com.dm.core.MediaProbe.probe(f[0], hdrs.get(f[0])); infos.put(f[0], in); if (in.ok) probed.put(f[0], in); });
+                th.start();
+                ths.add(th);
+            }
+            for (Thread th : ths) { try { th.join(8000); } catch (InterruptedException ignored) { /* */ } }
+            final List<com.dm.core.MediaProbe.Item> items = com.dm.core.MediaProbe.arrange(found, infos, dur);
+            runOnUiThread(() -> {
+                if (isFinishing() || t != cur) return;
+                com.dm.core.MediaProbe.Item hit = null;
+                for (com.dm.core.MediaProbe.Item it : items) if (it.playing) hit = it;
+                if (hit == null && items.size() == 1) hit = items.get(0);
+                if (hit == null) { Tr.toast(this, "认不出是哪一个，请在列表里选", Toast.LENGTH_SHORT).show(); showSniffedList(items); return; }
+                com.dm.core.DmLog.w("网页里的下载图标：下载 " + hit.url);
+                sendToDm(hit.url, title != null && !title.isEmpty() ? title + "." + com.dm.core.SiteFix.mediaExt(hit.url) : null, hit.referer);
+            });
+        }).start();
+    }
+
     /** 读过的地址记下来，再点“视频”不用重新读 */
     private final Map<String, com.dm.core.MediaProbe.Info> probed = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -933,14 +1051,14 @@ public final class BrowserActivity extends Activity {
             boolean hlsU = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
             // 地址里没有文件名的（例如一串编号），用网页标题来显示
             if ("视频".equals(ext) && cur.web.getTitle() != null && !cur.web.getTitle().isEmpty()) name = cleanTitle(cur.web.getTitle());
-            items[i] = "[" + Tr.t(hlsU ? "视频流" : ext) + "]  " + (name == null ? u : name) + (label.isEmpty() ? "" : "\n" + label);
+            items[i] = (list.size() > 1 ? (i + 1) + ". " : "") + "[" + Tr.t(hlsU ? "视频流" : ext) + "]  " + (name == null ? u : name) + (label.isEmpty() ? "" : "\n" + label);
         }
         final List<Map.Entry<String, String>> entries = new ArrayList<>();
         for (com.dm.core.MediaProbe.Item it : list) entries.add(new java.util.AbstractMap.SimpleEntry<>(it.url, it.referer));
-        AlertDialog.Builder b = new Tr.Builder(this).setTitle("本页检测到 " + items.length + " 个视频 / 音频")
+        AlertDialog.Builder b = new Tr.Builder(this).setTitle(Tr.t("本页检测到 ") + items.length + Tr.t(" 个视频 / 音频") + (items.length > 1 ? Tr.t("（全集）") : ""))
                 .setItems(items, (d, w) -> mediaActions(list.get(w).url, list.get(w).referer))
                 .setNegativeButton("关闭", null);
-        if (list.size() > 1) b.setPositiveButton("全部下载", (d, w) -> downloadAll(entries));
+        if (list.size() > 1) b.setPositiveButton("全集下载", (d, w) -> downloadAll(entries));
         b.setNeutralButton("清除重新检测", (d, w) -> clearSniffed());
         b.show();
     }
@@ -990,7 +1108,23 @@ public final class BrowserActivity extends Activity {
         }, 800);
     }
 
-    /** 全部下载：按列表从上到下依次下载，文件名是“名字-第1集、名字-第2集…”，选“无”就是“名字1、名字2…” */
+    /** [1,2,3,5] → “1~3、5” */
+    private static String epRanges(List<Integer> a) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < a.size(); i++) {
+            int j = i;
+            while (j + 1 < a.size() && a.get(j + 1) == a.get(j) + 1) j++;
+            if (sb.length() > 0) sb.append("、");
+            sb.append(j > i ? a.get(i) + "~" + a.get(j) : String.valueOf(a.get(i)));
+            i = j;
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 全集下载：列表从上到下就是第 1 集到第 N 集，按顺序下载，文件名“名字-第1集、名字-第2集…”，选“无”就是“名字1、名字2…”。
+     * 已经下过的集（全部 + 隐藏里有）跳过：连续剧以前下到第 3 集、更新到第 4 集时，只下第 4 集。
+     */
     private void downloadAll(List<Map.Entry<String, String>> list) {
         String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
         String def = t.isEmpty() ? "视频" : t;
@@ -1011,11 +1145,18 @@ public final class BrowserActivity extends Activity {
         final TextView hint = Ui.text(this, "", 13, Ui.MUTED, false);
         box.addView(hint, Ui.margins(Ui.lp(-1, -2), this, 4, 6, 0, 0));
         final java.util.List<String> have = existingNames();
+        // 提示跟着名字和“第N集 / 无”变：哪些集已经下过（跳过），要下哪些
         Runnable upd = () -> {
             String n = com.dm.core.Util.sanitize(et.getText().toString().trim()); if (n.isEmpty()) n = def;
-            com.dm.core.NameSeq.Plan pl = com.dm.core.NameSeq.plan(n, have); // 已经有“小李5”就从第6集接着编
-            boolean none = ep.getSelectedItemPosition() == 1;
-            hint.setText("按列表从上到下依次下载 " + list.size() + " 个，文件名：" + (none ? pl.plain(n, 0) + "、" + pl.plain(n, 1) + "、" + pl.plain(n, 2) : pl.name(n, 0) + "、" + pl.name(n, 1) + "、" + pl.name(n, 2)) + "…");
+            String[] sr = com.dm.core.NameSeq.series(n, list.size(), have, ep.getSelectedItemPosition() == 1);
+            List<Integer> skip = new ArrayList<>();
+            List<String> todo = new ArrayList<>();
+            for (int i = 0; i < sr.length; i++) { if (sr[i] == null) skip.add(i + 1); else todo.add(sr[i]); }
+            StringBuilder sb = new StringBuilder();
+            if (!skip.isEmpty()) sb.append(Tr.t("已经下过的跳过：第 ")).append(epRanges(skip)).append(Tr.t(" 集")).append("\n");
+            if (todo.isEmpty()) sb.append(Tr.t("全部都已经下过了"));
+            else sb.append(Tr.t("按顺序下载 ")).append(todo.size()).append(Tr.t(" 集：")).append(android.text.TextUtils.join("、", todo.subList(0, Math.min(3, todo.size())))).append(todo.size() > 3 ? "…" : "");
+            hint.setText(sb.toString());
         };
         upd.run();
         ep.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
@@ -1027,32 +1168,36 @@ public final class BrowserActivity extends Activity {
             @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { }
             @Override public void afterTextChanged(android.text.Editable e) { upd.run(); }
         });
-        new Tr.Builder(this).setTitle("全部下载（" + list.size() + " 个）").setView(box)
+        new Tr.Builder(this).setTitle(Tr.t("全集下载（") + list.size() + Tr.t(" 集）")).setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("开始下载", (d, w) -> {
                     String base = com.dm.core.Util.sanitize(et.getText().toString().trim());
                     if (base.isEmpty()) base = def;
-                    com.dm.core.NameSeq.Plan plan = com.dm.core.NameSeq.plan(base, existingNames());
                     final boolean none = ep.getSelectedItemPosition() == 1;
                     prefs.edit().putString("epMode", none ? "none" : "ep").apply();
+                    // 列表第 i 个就是第 i 集；已经下过的集跳过（连续剧更新了，只下新出的集）
+                    String[] sr = com.dm.core.NameSeq.series(base, list.size(), existingNames(), none);
                     com.dm.core.TaskManager m = DmApp.get().manager();
                     int th = (int) Math.max(1, m.num("threads"));
-                    int ok = 0;
-                    String err = null;
+                    int ok = 0, skipped = 0;
+                    String err = null, first = null;
                     for (int i = 0; i < list.size(); i++) {
+                        if (sr[i] == null) { skipped++; continue; }
+                        if (first == null) first = sr[i];
                         String u = list.get(i).getKey();
                         String path = u.replaceAll("[?#].*$", "");
                         boolean hls = path.toLowerCase(Locale.ROOT).matches(".*\\.m3u8?$");
                         String ext = com.dm.core.SiteFix.mediaExt(u);
-                        String fn = (none ? plan.plain(base, i) : plan.name(base, i)) + (ext.isEmpty() ? "" : "." + ext);
+                        String fn = sr[i] + (ext.isEmpty() ? "" : "." + ext);
                         try {
                             m.add(u, fn, null, th, headersFor(u, list.get(i).getValue()), hls ? "hls" : null, true);
                             ok++;
                         } catch (Exception e) { err = e.getMessage(); }
                     }
-                    com.dm.core.DmLog.w("全部下载：" + ok + " / " + list.size() + " 个，文件名 " + (none ? plan.plain(base, 0) : plan.name(base, 0)) + "…" + (err == null ? "" : " 出错：" + err));
+                    com.dm.core.DmLog.w("全集下载：" + ok + " / " + list.size() + " 集，跳过已经下过的 " + skipped + " 集，第一个 " + first + (err == null ? "" : " 出错：" + err));
+                    if (ok == 0 && err == null) { Tr.toast(this, Tr.t("全部 ") + list.size() + Tr.t(" 集都已经下过了"), Toast.LENGTH_LONG).show(); return; }
                     DmApp.get().ensureService();
-                    Tr.toast(this, "已开始依次下载 " + ok + " 个：" + (none ? plan.plain(base, 0) + " ~ " + plan.plain(base, list.size() - 1) : plan.name(base, 0) + " ~ " + plan.name(base, list.size() - 1)) + (err == null ? "" : "（" + (list.size() - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
+                    Tr.toast(this, Tr.t("已开始按顺序下载 ") + ok + Tr.t(" 集") + (skipped > 0 ? Tr.t("（跳过已经下过的 ") + skipped + Tr.t(" 集）") : "") + (err == null ? "" : "（" + (list.size() - skipped - ok) + " 个没加上：" + err + "）"), Toast.LENGTH_LONG).show();
                 }).show();
     }
 

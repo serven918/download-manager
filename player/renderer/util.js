@@ -15,7 +15,7 @@ const DEFAULTS = {
   autoFromDM: true,
   holdSpeed: 2, subSize: 100, subColor: '#ffffff', autoSub: true, autoFolder: true, showThumb: true, viz: true,
   // 浏览器
-  search: 'baidu', home: 'ntp', homeUrl: '', adblock: true, sendToDM: true, showBookmarksBar: true, adAllow: [], downloadDir: '',
+  search: 'baidu', home: 'ntp', homeUrl: '', adblock: true, sendToDM: true, showBookmarksBar: true, dlIcon: true, adAllow: [], downloadDir: '',
   // 外观
   theme: 'classic',
   fitWidth: true,

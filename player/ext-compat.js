@@ -55,6 +55,8 @@ const SHIM = String.raw`/* DM-player：补上 DM-player 没有的扩展接口（
         return v;
       },
       set: function (t, k, v) { cache[k] = v; return true; },
+      // 有的扩展先用 “x in chrome.y” 判断接口在不在，这里也要说“在”
+      has: function (t, k) { return k in t || cache.hasOwnProperty(k) || (typeof k === 'string' && k !== 'then'); },
     });
   }
   // ---- 和 DM-player 通信 ----
@@ -174,13 +176,34 @@ const SHIM = String.raw`/* DM-player：补上 DM-player 没有的扩展接口（
   if (c.runtime && !c.runtime.getContexts) put(c.runtime, 'getContexts', bridged('runtime', 'getContexts'));
   stub(c.runtime, ['setUninstallURL', 'openOptionsPage', 'requestUpdateCheck', 'onStartup', 'onInstalled', 'onUpdateAvailable', 'onSuspend', 'onConnectExternal', 'onMessageExternal']);
   if (c.runtime && !c.runtime.getPlatformInfo) put(c.runtime, 'getPlatformInfo', function () { return done(arguments, { os: 'win', arch: 'x86-64', nacl_arch: 'x86-64' }); });
+  // 标签页：问 DM-player（Electron 会把弹窗自己当成当前网页）
+  if (c.tabs && B) {
+    ['query', 'get', 'getCurrent', 'create', 'update', 'reload', 'captureVisibleTab'].forEach(function (k) { put(c.tabs, k, bridged('tabs', k)); });
+  }
   stub(c.tabs, ['query', 'create', 'remove', 'captureVisibleTab', 'getZoom', 'detectLanguage', 'onActivated', 'onUpdated', 'onRemoved', 'onCreated', 'onReplaced', 'onHighlighted']);
   stub(c.i18n, ['getAcceptLanguages']);
   if (c.storage) {
     if (!c.storage.session && c.storage.local) put(c.storage, 'session', c.storage.local);
     if (!c.storage.managed) put(c.storage, 'managed', make({ get: function () { return done(arguments, {}); } }, 'managed'));
-    if (!c.storage.sync && c.storage.local) put(c.storage, 'sync', c.storage.local);
+    // Electron 里的 storage.sync 虽然有，一用就报 “sync is not available”，统一换成本地存储
+    if (c.storage.local) {
+      var syncOk = false;
+      try { syncOk = !!(c.storage.sync && c.storage.sync.QUOTA_BYTES && !/Electron/.test(navigator.userAgent)); } catch (e) { syncOk = false; }
+      if (!syncOk) put(c.storage, 'sync', c.storage.local);
+    }
   }
+})();
+`;
+
+// 内容脚本用的小补丁
+const CS_SHIM = `(function () {
+  try {
+    var c = (typeof chrome !== 'undefined' && chrome) || null;
+    if (!c || !c.storage || !c.storage.local || c.__dmCs) return;
+    c.__dmCs = true;
+    if (/Electron/.test(navigator.userAgent)) Object.defineProperty(c.storage, 'sync', { value: c.storage.local, configurable: true, writable: true });
+    if (!c.storage.session) Object.defineProperty(c.storage, 'session', { value: c.storage.local, configurable: true, writable: true });
+  } catch (e) { /* ignore */ }
 })();
 `;
 
@@ -223,6 +246,13 @@ function patch(root) {
     if (Array.isArray(m[k]) && m[k].some((x) => DNR.test(x))) { m[k] = m[k].filter((x) => !DNR.test(x)); changed = true; }
   }
   if (m.declarative_net_request) { info.dnr = m.declarative_net_request; delete m.declarative_net_request; changed = true; }
+  // 网页里的内容脚本：最先加载一个小补丁（只把用不了的 storage.sync 换成本地存储，不接 DM 的通道）
+  fs.writeFileSync(path.join(root, 'dm-cs.js'), CS_SHIM);
+  if (Array.isArray(m.content_scripts)) {
+    for (const cs of m.content_scripts) {
+      if (Array.isArray(cs.js) && cs.js.length && cs.js[0] !== 'dm-cs.js' && cs.world !== 'MAIN') { cs.js.unshift('dm-cs.js'); changed = true; }
+    }
+  }
   if (changed) { m.background = bg; if (!Object.keys(bg).length) delete m.background; fs.writeFileSync(mf, JSON.stringify(m, null, 2)); }
   fs.writeFileSync(infoFile, JSON.stringify(info));
   // 扩展自己的网页（弹窗、设置页、后台页）：最先加载补丁

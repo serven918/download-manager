@@ -253,6 +253,33 @@ const runtime = {
   },
 };
 
+// ---------- 标签页：告诉扩展“当前网页”是哪个（Electron 自己会把弹窗当成当前网页） ----------
+let activeTabId = -1;
+function setActiveTab(id) { if (typeof id === 'number' && id >= 0) activeTabId = id; }
+function pageTabs() {
+  const all = webContents.getAllWebContents().filter((wc) => { try { return !wc.isDestroyed() && /^(https?|file):/.test(wc.getURL()) && wc.getType() !== 'backgroundPage' && !(getWin() && getWin().webContents === wc); } catch (_) { return false; } });
+  const act = all.find((wc) => wc.id === activeTabId) || all.find((wc) => wc.getType() === 'webview' && wc.isFocused()) || all[all.length - 1];
+  return all.map((wc, i) => Object.assign(tabOf(wc), { index: i, active: wc === act, highlighted: wc === act, selected: wc === act, status: wc.isLoading() ? 'loading' : 'complete', favIconUrl: '' }));
+}
+const tabs = {
+  async query(q) {
+    q = q || {};
+    let list = pageTabs();
+    if (q.active === true || q.highlighted === true || q.lastFocusedWindow === true && q.active !== false) list = list.filter((t) => t.active);
+    if (q.active === false) list = list.filter((t) => !t.active);
+    if (q.url) list = list.filter((t) => urlMatches(t.url, [].concat(q.url)));
+    if (q.status) list = list.filter((t) => t.status === q.status);
+    if (q.title) { const re = patternRe(String(q.title)); list = list.filter((t) => re.test(t.title)); }
+    return list;
+  },
+  async get(id) { const t = pageTabs().find((x) => x.id === id); if (!t) throw new Error(`No tab with id: ${id}.`); return t; },
+  async getCurrent() { return undefined; },
+  async create(o) { o = o || {}; const w = getWin(); if (w && !w.isDestroyed() && o.url) w.webContents.send('ext-open-tab', String(o.url)); return { id: -1, url: o.url || '', active: true, index: 0, windowId: 1 }; },
+  async update(id, o) { o = o || {}; const t = id == null ? pageTabs().find((x) => x.active) : pageTabs().find((x) => x.id === id); if (t && o.url) { try { webContents.fromId(t.id).loadURL(o.url); } catch (_) { /* ignore */ } } return t; },
+  async reload(id) { const t = id == null ? pageTabs().find((x) => x.active) : pageTabs().find((x) => x.id === id); if (t) { try { webContents.fromId(t.id).reload(); } catch (_) { /* ignore */ } } },
+  async captureVisibleTab() { const t = pageTabs().find((x) => x.active); if (!t) return ''; const img = await webContents.fromId(t.id).capturePage(); return 'data:image/png;base64,' + img.toPNG().toString('base64'); },
+};
+
 // ---------- 用户脚本（userScripts） ----------
 const userScripts = {
   async register(list) {
@@ -293,7 +320,7 @@ function injectUserScripts(wc) {
 // 只需要按名字设置的（隐私设置等）：记下来就行
 const privacy = { async get() { return { value: false, levelOfControl: 'controllable_by_this_extension' }; }, async set() {}, async clear() {} };
 
-const APIS = { cookies, downloads, notifications, contextMenus, menus: contextMenus, sidePanel, offscreen, userScripts, runtime, privacy };
+const APIS = { tabs, cookies, downloads, notifications, contextMenus, menus: contextMenus, sidePanel, offscreen, userScripts, runtime, privacy };
 
 async function handle(body) {
   const ext = String(body.ext || '');
@@ -344,6 +371,7 @@ function start(session, opts) {
 
 /** 扩展图标被点（没有弹窗的扩展）：打开侧边栏，并通知扩展 */
 function actionClicked(ext, wcId) {
+  setActiveTab(wcId);
   const p = panels.get(ext) || {};
   const opened = (p.onAction || !(manifestOf(ext).action || {}).default_popup) && openSidePanel(ext);
   let wc = null;
@@ -352,4 +380,4 @@ function actionClicked(ext, wcId) {
   return opened;
 }
 
-module.exports = { start, info: () => ({ port, token }), menuItems, injectUserScripts, actionClicked, push, patternRe, urlMatches, _state: () => state };
+module.exports = { setActiveTab, start, info: () => ({ port, token }), menuItems, injectUserScripts, actionClicked, push, patternRe, urlMatches, _state: () => state };

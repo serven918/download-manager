@@ -1,0 +1,87 @@
+package com.dm.app;
+
+import android.content.SharedPreferences;
+
+import java.io.File;
+
+/**
+ * 播放进度（看到哪里、总时长）。按文件位置记一份，再按“文件指纹”（大小 + 修改时间）记一份：
+ * 文件挪了位置、隐藏、恢复、改名，大小和修改时间都不变，进度照样找得到。
+ * 全部、视频、音频、看过、隐藏里都用这一份，所以哪里看的进度到哪里都通用。
+ */
+final class Progress {
+    private Progress() { }
+
+    /** 文件指纹：大小 + 修改时间（秒）。文件不存在时没有指纹 */
+    static String fp(File f) {
+        if (f == null || !f.isFile()) return null;
+        return f.length() + ":" + (f.lastModified() / 1000);
+    }
+
+    private static File fileOf(String key) {
+        if (key == null || key.startsWith("http://") || key.startsWith("https://") || key.startsWith("content:")) return null;
+        return new File(key);
+    }
+
+    /** 看到哪里（毫秒），没看过是 0 */
+    static int pos(SharedPreferences sp, String key) {
+        int p = sp.getInt("pos:" + key, 0);
+        if (p > 0) return p;
+        String f = fp(fileOf(key));
+        return f == null ? 0 : sp.getInt("fpos:" + f, 0);
+    }
+
+    static int pos(SharedPreferences sp, File f) { return pos(sp, f.getAbsolutePath()); }
+
+    /** 总时长（毫秒），不知道是 0 */
+    static int dur(SharedPreferences sp, String key) {
+        int d = sp.getInt("dur:" + key, 0);
+        if (d > 0) return d;
+        String f = fp(fileOf(key));
+        return f == null ? 0 : sp.getInt("fdur:" + f, 0);
+    }
+
+    static int dur(SharedPreferences sp, File f) { return dur(sp, f.getAbsolutePath()); }
+
+    static void putPos(SharedPreferences.Editor e, String key, int p) {
+        e.putInt("pos:" + key, p);
+        String f = fp(fileOf(key));
+        if (f != null) e.putInt("fpos:" + f, p);
+    }
+
+    static void putDur(SharedPreferences.Editor e, String key, int d) {
+        e.putInt("dur:" + key, d);
+        String f = fp(fileOf(key));
+        if (f != null) e.putInt("fdur:" + f, d);
+    }
+
+    /** 以前只按位置记的进度：补记一份按指纹的（只做一次），以后文件挪了位置也找得到 */
+    static void migrate(SharedPreferences sp) {
+        if (sp.getBoolean("fpMigrated", false)) return;
+        SharedPreferences.Editor e = sp.edit();
+        for (java.util.Map.Entry<String, ?> en : sp.getAll().entrySet()) {
+            String k = en.getKey();
+            if (!(en.getValue() instanceof Integer)) continue;
+            boolean isPos = k.startsWith("pos:"), isDur = k.startsWith("dur:");
+            if (!isPos && !isDur) continue;
+            String f = fp(fileOf(k.substring(4)));
+            if (f != null) e.putInt((isPos ? "fpos:" : "fdur:") + f, (Integer) en.getValue());
+        }
+        e.putBoolean("fpMigrated", true).apply();
+    }
+
+    /** 从头播 / 看完了：去掉看到哪里（总时长留着） */
+    static void clearPos(SharedPreferences.Editor e, String key) {
+        e.remove("pos:" + key);
+        String f = fp(fileOf(key));
+        if (f != null) e.remove("fpos:" + f);
+    }
+
+    /** 文件删掉了：进度和时长都去掉（要在删文件之前调用，删了就算不出指纹） */
+    static void forget(SharedPreferences.Editor e, String key) {
+        clearPos(e, key);
+        e.remove("dur:" + key);
+        String f = fp(fileOf(key));
+        if (f != null) e.remove("fdur:" + f);
+    }
+}

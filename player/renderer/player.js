@@ -10,6 +10,41 @@ const player = (() => {
   let hls = null, mpg = null;
   /** 播放进度按视频原来的地址记：隐藏后（文件挪进隐藏文件夹、地址变了）看过的进度还在 */
   const pk = (it) => (it && (it.origUrl || it.url)) || '';
+  /**
+   * 再按文件指纹（大小 + 修改时间）记一份：文件在电脑上挪了位置、改了名，进度照样找得到。
+   * 列表、影视、音频、隐藏里都用这一份（和安卓 DM 一样）。
+   */
+  const fps = new Map(); // 文件路径 → 指纹
+  const fpOf = (it) => (it && it.path ? fps.get(it.path) : null);
+  const prog = {
+    pos: (it) => store.get('pos.' + pk(it), 0) || (fpOf(it) ? store.get('fpos.' + fpOf(it), 0) : 0),
+    dur: (it) => store.get('dur.' + pk(it), 0) || (fpOf(it) ? store.get('fdur.' + fpOf(it), 0) : 0),
+    setPos: (it, v) => { store.set('pos.' + pk(it), v); if (fpOf(it)) store.set('fpos.' + fpOf(it), v); },
+    setDur: (it, v) => { store.set('dur.' + pk(it), v); if (fpOf(it)) store.set('fdur.' + fpOf(it), v); },
+    delPos: (it) => { store.del('pos.' + pk(it)); if (fpOf(it)) store.del('fpos.' + fpOf(it)); },
+  };
+  /** 列表里还没算过指纹的文件：算一下（算好了再画一次列表，进度条就出来了） */
+  let fpBusy = false;
+  async function refreshFps() {
+    if (fpBusy || !window.dmp.fileFps) return;
+    const need = list.filter((x) => x.path && !fps.has(x.path)).map((x) => x.path);
+    if (!need.length) return;
+    fpBusy = true;
+    try {
+      const got = await window.dmp.fileFps(need);
+      let added = 0;
+      for (const p of need) { fps.set(p, got[p] || ''); if (got[p]) added++; }
+      // 以前只按地址记的进度：补记一份按指纹的
+      for (const x of list) {
+        const f = fpOf(x);
+        if (!f) continue;
+        const p = store.get('pos.' + pk(x), 0), d = store.get('dur.' + pk(x), 0);
+        if (p && !store.get('fpos.' + f, 0)) store.set('fpos.' + f, p);
+        if (d && !store.get('fdur.' + f, 0)) store.set('fdur.' + f, d);
+      }
+      if (added) renderList();
+    } finally { fpBusy = false; }
+  }
   fixSeriesOrder(); // 以前存的列表：同一组按集数排好（顺序自动修正）
   // 关窗口缩到托盘（后台运行）时：正在播的视频先暂停
   if (window.dmp.onToBackground) window.dmp.onToBackground(() => { try { if (!video.paused) video.pause(); } catch (_) { /* ignore */ } });
@@ -156,7 +191,7 @@ const player = (() => {
     }
     video.playbackRate = settings.speed || 1;
     if (/^dmfile:/.test(it.url)) video.crossOrigin = 'anonymous'; else video.removeAttribute('crossorigin');
-    const pos = settings.resume && it.path !== undefined ? store.get('pos.' + pk(it), 0) : (settings.resume ? store.get('pos.' + pk(it), 0) : 0);
+    const pos = settings.resume ? prog.pos(it) : 0;
     video.addEventListener('loadedmetadata', function once() {
       video.removeEventListener('loadedmetadata', once);
       if (pos > 5 && video.duration && pos < video.duration - 5) {
@@ -193,7 +228,7 @@ const player = (() => {
   video.addEventListener('canplay', () => { $('#spinner').hidden = true; });
   video.addEventListener('pause', () => { updatePlayIcon(); if (idx >= 0 && !video.ended) $('#bigPlay').hidden = false; savePos(); });
   video.addEventListener('play', updatePlayIcon);
-  video.addEventListener('ended', () => { store.del('pos.' + pk(list[idx] || {})); onEnded(); });
+  video.addEventListener('ended', () => { prog.delPos(list[idx] || {}); onEnded(); });
   video.addEventListener('timeupdate', () => {
     updateTime();
     if (abA != null && abB != null && video.currentTime >= abB) video.currentTime = abA; // A-B 循环
@@ -242,8 +277,8 @@ const player = (() => {
     const it = list[idx];
     if (!it || !settings.resume || !video.duration) return;
     const t = video.currentTime;
-    if (t > 5 && t < video.duration - 5) store.set('pos.' + pk(it), Math.floor(t)); else store.del('pos.' + pk(it));
-    store.set('dur.' + pk(it), Math.floor(video.duration));
+    if (t > 5 && t < video.duration - 5) prog.setPos(it, Math.floor(t)); else prog.delPos(it);
+    prog.setDur(it, Math.floor(video.duration));
   }
   setInterval(() => { if (!video.paused) savePos(); }, 5000);
   window.addEventListener('beforeunload', savePos);
@@ -266,7 +301,7 @@ const player = (() => {
     box.innerHTML = '';
     for (const x of r) {
       const d = document.createElement('div');
-      const pos = store.get('pos.' + pk(x), 0);
+      const pos = prog.pos(x);
       d.innerHTML = `<span data-no-tr>${esc(x.name)}</span><small>${pos ? '看到 ' + fmtTime(pos) : ''}</small><button class="rx" title="从最近播放里去掉（不删除文件）">✕</button>`;
       d.onclick = () => addItems([x], true);
       d.querySelector('.rx').onclick = (e) => { e.stopPropagation(); store.set('recent', store.get('recent', []).filter((y) => y.url !== x.url)); renderRecent(); };
@@ -1005,8 +1040,9 @@ const player = (() => {
       const allSel = g.items.every((i) => sel.has(list[i].url));
       h.className = 'plg' + (hasCur ? ' cur' : '') + (isOpen ? ' open' : '') + (allSel ? ' sel' : '');
       h.dataset.items = g.items.join(',');
+      h.dataset.key = g.key;
       let watched = 0;
-      for (const i of g.items) if (store.get('pos.' + pk(list[i]), 0) || store.get('dur.' + pk(list[i]), 0)) watched++;
+      for (const i of g.items) if (prog.pos(list[i]) || prog.dur(list[i])) watched++;
       h.innerHTML = `<span class="ck" title="选中 / 取消选中这一组"></span><span class="arrow">${isOpen ? '▾' : '▸'}</span><div class="m"><div data-no-tr title="${esc(g.key)}">${esc(g.key)}</div><small>${g.items.length} 个${hasCur ? ' · 正在播放第 ' + (g.items.indexOf(idx) + 1) + ' 个' : watched ? ' · 看过 ' + watched + ' 个' : ''}</small></div>`;
       h.onclick = (e) => {
         if (e.target.closest('.ck')) { for (const i of g.items) { if (allSel) sel.delete(list[i].url); else sel.add(list[i].url); } paintSel(); renderList(); return; }
@@ -1027,14 +1063,38 @@ const player = (() => {
     if (idx < 0) renderRecent();
     paintTabs();
     paintSel();
+    updateFold();
+    refreshFps();
   }
   const curClosed = new Set(); // 正在播放的组被手动收起了
+  /** “隐藏”后面的“收起 / 展开”：有展开的组就全部收起，都收着就全部展开（和安卓 DM 一样） */
+  function foldAll() {
+    const hs = $$('#plItems .plg');
+    if (!hs.length) return toast('列表里没有可以收起的组');
+    const anyOpen = hs.some((d) => d.classList.contains('open'));
+    const open = new Set(store.get('plOpen', []));
+    for (const d of hs) {
+      const k = d.dataset.key;
+      if (anyOpen) { open.delete(k); if (d.classList.contains('cur')) curClosed.add(k); } else { open.add(k); curClosed.delete(k); }
+    }
+    store.set('plOpen', [...open]);
+    renderList();
+  }
+  $('#plFold').onclick = foldAll;
+  /** 收起 / 展开按钮的字：有展开的组显示“收起”，都收着显示“展开” */
+  function updateFold() {
+    const hs = $$('#plItems .plg');
+    const anyOpen = hs.some((d) => d.classList.contains('open'));
+    $('#plFold').textContent = anyOpen ? '▴' : '▾'; // 播放列表很窄，用小箭头；鼠标放上去有说明
+    $('#plFold').title = anyOpen ? '收起列表里所有的组' : '展开列表里所有的组';
+    $('#plFold').classList.toggle('dim', !hs.length);
+  }
   function row(i, num, child) {
       const it = list[i];
       const d = document.createElement('div');
       d.className = 'pli' + (child ? ' child' : '') + (i === idx ? ' cur' : '') + (sel.has(it.url) ? ' sel' : '');
       d.dataset.i = i;
-      const pos = store.get('pos.' + pk(it), 0), dur = store.get('dur.' + pk(it), 0);
+      const pos = prog.pos(it), dur = prog.dur(it);
       const info = view === 'hidden' ? `${fmtSize(it.size)} · 隐藏中${it.missing ? ' · 文件找不到了' : ''}` : (it.remote ? '网络视频' : fmtSize(it.size));
       d.innerHTML = `<span class="ck" title="选中 / 取消选中"></span><span class="n">${i === idx ? (video.paused ? '❚❚' : '▶') : num}</span><div class="m"><div title="${esc(it.name)}" data-no-tr>${esc(it.name)}</div><small>${info}${pos ? ' · 看到 ' + fmtTime(pos) + (dur ? ' / ' + fmtTime(dur) : '') : ''}</small>${pos && dur ? `<div class="bar"><i style="width:${(pos / dur) * 100}%"></i></div>` : ''}</div>`;
       d.onclick = (e) => {
@@ -1192,7 +1252,7 @@ const player = (() => {
     }
     const id = await window.dmp.popupMenu([
       { id: 'play', label: '播放' },
-      { id: 'restart', label: '从头播放', enabled: !!store.get('pos.' + pk(it), 0) },
+      { id: 'restart', label: '从头播放', enabled: !!prog.pos(it) },
       { id: 'folder', label: '在文件夹中显示', enabled: !!it.path },
       { id: 'copy', label: '复制路径 / 地址' },
       { id: 'rename', label: '改名…' },
@@ -1202,7 +1262,7 @@ const player = (() => {
       { id: 'others', label: '移除其他所有' },
     ]);
     if (id === 'play') load(i);
-    else if (id === 'restart') { store.del('pos.' + pk(it)); load(i); }
+    else if (id === 'restart') { prog.delPos(it); load(i); }
     else if (id === 'folder') window.dmp.showItem(it.path);
     else if (id === 'copy') navigator.clipboard.writeText(it.path || it.url);
     else if (id === 'rename') askRename(i);
@@ -1440,6 +1500,6 @@ const player = (() => {
     addToMain(items);
     return (mainList || store.get('playlist', [])).length - n0;
   }
-  return { openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, askRename, askRenameGroup, get current() { return list[idx]; } };
+  return { openFiles, addItems, addFromDM, renderRecent, playUrl, onKey, onKeyUp, togglePlay, toggleFull, askRename, askRenameGroup, refreshFps, progressOf: (url) => prog.pos(list.find((x) => x.url === url) || {}), get current() { return list[idx]; } };
 })();
 window.player = player;

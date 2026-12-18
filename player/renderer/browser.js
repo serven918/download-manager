@@ -74,7 +74,9 @@ function render(t) {
 function hookWebview(t) {
   const wv = t.wv;
   wv.addEventListener('dom-ready', () => {
-    if (!t.wcId) { try { t.wcId = wv.getWebContentsId(); } catch (_) { /* ignore */ } }
+    if (!t.wcId) { try { t.wcId = wv.getWebContentsId(); if (t === active && window.dmp.extActiveTab) window.dmp.extActiveTab(t.wcId); } catch (_) { /* ignore */ } }
+    // 网页里的视频右上角放下载图标：点一下只下载这一个（见 dlbutton.js）
+    if (settings.dlIcon !== false && /^https?:/i.test(wv.getURL())) wv.executeJavaScript('(' + dmDlButton.toString() + ')(function(s,d){console.log("__DMDL__"+JSON.stringify({s:s,d:d}))})').catch(() => {});
     if (t.zoom !== 1) wv.setZoomFactor(t.zoom);
   });
   wv.addEventListener('did-start-loading', () => { t.loading = true; renderTabs(); if (t === active) updateBar(); });
@@ -92,6 +94,12 @@ function hookWebview(t) {
   });
   // 网页不刷新整页就换了网址（例如选集）：地址栏一起更新
   wv.addEventListener('did-navigate-in-page', (e) => { if (!e.isMainFrame) return; t.url = e.url; if (t === active) updateBar(); addHistory(t); });
+  wv.addEventListener('console-message', (e) => {
+    if (typeof e.message !== 'string' || !e.message.startsWith('__DMDL__')) return;
+    let m = {};
+    try { m = JSON.parse(e.message.slice(8)); } catch (_) { return; }
+    downloadThis(t, String(m.s || ''), Number(m.d) || 0);
+  });
   wv.addEventListener('found-in-page', (e) => {
     const r = e.result;
     $('#findCount').textContent = r.matches ? `${r.activeMatchOrdinal}/${r.matches}` : '0/0';
@@ -108,6 +116,7 @@ function hookWebview(t) {
 function activate(t) {
   if (!t) return;
   active = t;
+  if (t.wcId && window.dmp.extActiveTab) window.dmp.extActiveTab(t.wcId);
   for (const x of tabs) x.el.classList.toggle('active', x === t);
   renderTabs();
   updateBar();
@@ -735,6 +744,7 @@ function renderSettings(el) {
     ${row('主页', '点工具栏的主页按钮时打开', sel('home', [['ntp', '新标签页'], ['url', '自定义网址']]))}
     ${row('自定义主页网址', '', `<input type="text" data-k="homeUrl" value="${esc(settings.homeUrl)}" placeholder="https://" style="width:260px">`)}
     ${row('显示书签栏', '', sw('showBookmarksBar'))}
+    ${row('网页里的视频右上角显示下载图标', '点一下只下载这一个视频（和安卓 DM 一样）', sw('dlIcon'))}
     ${row('文件名过滤词', '下载时用网页标题起名，去掉这些字，可以自己添加（和安卓 DM 一样）：<span class="tjunk" data-no-tr></span>', '<button class="btn" data-act="tjadd">添加…</button> <button class="btn" data-act="tjunk">修改…</button>')}
     ${row('屏蔽广告', '拦截广告、弹窗广告和跟踪统计，隐藏广告位', sw('adblock'))}
     ${row('下载交给 DM', '在网页里点下载时交给 DM 多线程下载（DM 没开会自动打开）；关闭则由 DM-player 自己保存', sw('sendToDM'))}

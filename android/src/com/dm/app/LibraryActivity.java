@@ -51,6 +51,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     }
     private final List<Row> rows = new ArrayList<>();
     private final java.util.Set<String> openGroups = new java.util.HashSet<>();
+    private TextView foldBtn;
     private final List<Item> hiddenItems = new ArrayList<>(); // 已隐藏的视频
     private TextView hideBtn; // 多选栏里的“隐藏 / 恢复”
     private boolean unlocked;   // 已输入隐藏密码（离开播放器界面后重新上锁；去播放视频不算离开）
@@ -70,6 +71,8 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         pos = getSharedPreferences("player", MODE_PRIVATE);
+        final SharedPreferences pm = pos;
+        new Thread(() -> Progress.migrate(pm), "DM-进度整理").start(); // 旧的进度补记按文件指纹的一份
         LinearLayout page = Ui.col(this);
         if (Ui.soft) Ui.pageBg(page); else page.setBackgroundColor(0xFFF5F6F8);
 
@@ -133,6 +136,12 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             chips.add(t);
             tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
         }
+        // “隐藏”后面：收起 / 展开列表里所有的组
+        foldBtn = Ui.text(this, "收起", 14, Ui.ACCENT, true);
+        foldBtn.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+        foldBtn.setBackground(Ui.ripple(this));
+        foldBtn.setOnClickListener(v -> foldAll());
+        tabBar.addView(foldBtn, Ui.margins(Ui.lp(-2, -2), this, 4, 0, 6, 0));
         // 筛选项多，窄屏手机可以左右滑动
         android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(this);
         tabScroll.setHorizontalScrollBarEnabled(false);
@@ -247,6 +256,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         File[] hf = hiddenDir().listFiles();
         if (hf != null) for (File f : hf) {
             if (f.isFile() && PlayerActivity.isMedia(f.getName())) {
+                if (pos.getStringSet("hidden", java.util.Collections.<String>emptySet()).contains(f.getAbsolutePath())) continue; // 从隐藏列表里去掉了的
                 Item it = new Item();
                 it.file = f;
                 it.hid = true;
@@ -316,11 +326,14 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                     for (Item it : list) {
                         String path = it.file.getAbsolutePath();
                         String tid = it.task != null ? it.task.id : taskIdFor(it.file);
-                        if (tid != null && it.hid) {
-                            // 隐藏的视频：文件已经挪进隐藏文件夹，自己删文件；下载列表里的任务一起去掉
-                            if (delFiles && !it.file.delete() && it.file.exists()) notDeleted++;
-                            if (delFiles) getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(it.file.getName()).apply();
-                            keepFileIds.add(tid);
+                        if (it.hid) {
+                            // 隐藏的视频：文件已经挪进隐藏文件夹，自己删文件；下载列表里的任务一起去掉；马上从隐藏列表里消失
+                            if (delFiles) {
+                                if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); }
+                                getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(it.file.getName()).apply();
+                            } else hidden.add(path);
+                            if (tid != null) keepFileIds.add(tid);
+                            hiddenItems.remove(it);
                         }
                         else if (tid != null) ids.add(tid);
                         else if (delFiles) {
@@ -328,7 +341,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                             if (!it.file.delete() && it.file.exists()) { notDeleted++; hidden.add(path); }
                         }
                         else hidden.add(path); // 文件夹里的文件：只是不在列表里显示
-                        ed.remove("pos:" + path);
+                        Progress.forget(ed, path);
                         all.remove(it);
                     }
                     ed.putStringSet("hidden", hidden).apply();
@@ -366,7 +379,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         else for (Item it : all) {
             boolean audio = isAudio(it.file.getName());
             boolean ok = "all".equals(filter) || ("video".equals(filter) && !audio) || ("audio".equals(filter) && audio)
-                    || ("recent".equals(filter) && pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0);
+                    || ("recent".equals(filter) && Progress.pos(pos, it.file) > 0);
             if (ok) shown.add(it);
         }
         for (Item it : all) { if (isAudio(it.file.getName())) a++; else v++; }
@@ -552,6 +565,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         if (gs == null) {
             for (Item it : shown) { Row r = new Row(); r.item = it; rows.add(r); }
             ordered.addAll(shown);
+            updateFoldBtn();
             return;
         }
         for (com.dm.core.Series.Group g : gs) {
@@ -564,6 +578,29 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             rows.add(h);
             if (openGroups.contains(g.key)) for (Item it : h.members) { Row r = new Row(); r.item = it; r.child = true; rows.add(r); }
         }
+        updateFoldBtn();
+    }
+
+    /** “收起 / 展开”：有展开的组就全部收起，都收着就全部展开 */
+    private void foldAll() {
+        List<String> keys = new ArrayList<>();
+        for (Row r : rows) if (r.group != null) keys.add(r.group);
+        if (keys.isEmpty()) { Tr.toast(this, "列表里没有可以收起的组", Toast.LENGTH_SHORT).show(); return; }
+        boolean anyOpen = false;
+        for (String k : keys) if (openGroups.contains(k)) { anyOpen = true; break; }
+        if (anyOpen) openGroups.removeAll(keys); else openGroups.addAll(keys);
+        pos.edit().putStringSet("openGroups", new java.util.HashSet<>(openGroups)).apply();
+        buildRows();
+        adapter.notifyDataSetChanged();
+    }
+
+    /** 收起 / 展开按钮的字：有展开的组显示“收起”，都收着显示“展开” */
+    private void updateFoldBtn() {
+        if (foldBtn == null) return;
+        boolean anyGroup = false, anyOpen = false;
+        for (Row r : rows) if (r.group != null) { anyGroup = true; if (openGroups.contains(r.group)) anyOpen = true; }
+        foldBtn.setText(Tr.t(anyOpen ? "收起" : "展开"));
+        foldBtn.setAlpha(anyGroup ? 1f : 0.4f);
     }
 
     private void toggleOpen(String g) {
@@ -600,12 +637,10 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             try { startActivity(Intent.createChooser(Actions.viewIntent(this, it.file), "打开方式")); } catch (Exception ignored) { }
         });
         items.add("分享"); acts.add(() -> {
-            Intent i = new Intent(Intent.ACTION_SEND).setType(FilesProvider.mimeOf(it.file.getName()))
-                    .putExtra(Intent.EXTRA_STREAM, FilesProvider.uriFor(it.file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(i, "分享"));
+            try { startActivity(Intent.createChooser(FilesProvider.shareIntent(it.file), "分享")); } catch (Exception ignored) { /* 没有能分享的应用 */ }
         });
-        if (pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0) {
-            items.add("从头播放"); acts.add(() -> { pos.edit().remove("pos:" + it.file.getAbsolutePath()).apply(); play(it); });
+        if (Progress.pos(pos, it.file) > 0) {
+            items.add("从头播放"); acts.add(() -> { { SharedPreferences.Editor ce = pos.edit(); Progress.clearPos(ce, it.file.getAbsolutePath()); ce.apply(); } play(it); });
         }
         items.add("改名…"); acts.add(() -> askRename(it));
         if (it.hid) { items.add("恢复显示（相册里重新看得到）"); acts.add(() -> restore(Collections.singletonList(it))); }
@@ -1019,9 +1054,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
             dl.setMargins(0, 0, Ui.dp(a, 5), Ui.dp(a, 6));
             thumbBox.addView(dur, dl);
-            int p = pos.getInt("pos:" + it.file.getAbsolutePath(), 0);
+            int p = Progress.pos(pos, it.file);
             long total = Thumbs.duration(a, it.file);
-            if (total <= 0) total = pos.getInt("dur:" + it.file.getAbsolutePath(), 0);
+            if (total <= 0) total = Progress.dur(pos, it.file);
             if (p > 0 && total > 0) {
                 android.widget.ProgressBar pb = new android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
                 pb.setMax(1000);
@@ -1073,7 +1108,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             int sel = 0, seen = 0;
             for (Item it : rw.members) {
                 if (selected.contains(it.file.getAbsolutePath())) sel++;
-                if (pos.getInt("pos:" + it.file.getAbsolutePath(), 0) > 0) seen++;
+                if (Progress.pos(pos, it.file) > 0) seen++;
             }
             LinearLayout row = Ui.row(a);
             row.setGravity(Gravity.CENTER_VERTICAL);

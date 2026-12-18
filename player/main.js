@@ -526,6 +526,12 @@ ipcMain.handle('pick-dir', async () => {
 });
 ipcMain.handle('default-dl-dir', () => path.join(app.getPath('downloads'), 'DM-player'));
 /** 已经用过的文件名（下载起名接着编号用）：DM-player 的下载文件夹、电脑 DM 的下载文件夹、隐藏的视频 */
+/** 文件指纹：大小 + 修改时间（秒）。播放进度按它再记一份：文件挪了位置、改了名也找得到（和安卓 DM 一样） */
+ipcMain.handle('file-fps', (_e, paths) => {
+  const out = {};
+  for (const p of (paths || []).slice(0, 5000)) { try { const st = fs.statSync(p); if (st.isFile()) out[p] = st.size + ':' + Math.floor(st.mtimeMs / 1000); } catch (_) { /* 文件不在了 */ } }
+  return out;
+});
 ipcMain.handle('existing-names', (_e, dir) => {
   const out = [];
   for (const d of [dir, path.join(app.getPath('downloads'), 'DM')]) { try { if (d) out.push(...fs.readdirSync(d)); } catch (_) { /* 没有这个文件夹 */ } }
@@ -553,7 +559,9 @@ ipcMain.handle('ext-install-crx', async () => {
   if (r.canceled) return null;
   return exts.installCrxFile(r.filePaths[0]).catch((e) => ({ ok: false, error: e.message }));
 });
-ipcMain.handle('ext-popup', (_e, key, x, y) => {
+ipcMain.on('ext-active-tab', (_e, id) => extBridge.setActiveTab(id));
+ipcMain.handle('ext-popup', (_e, key, x, y, wcId) => {
+  extBridge.setActiveTab(wcId);
   const b = win.getContentBounds();
   return exts.openPopup(win, key, b.x + x, b.y + y);
 });

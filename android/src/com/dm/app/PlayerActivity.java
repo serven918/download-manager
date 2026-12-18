@@ -347,7 +347,7 @@ public final class PlayerActivity extends Activity {
             }
             p.setLooping(prefs.getBoolean("loop", false));
             timeAll.setText(fmt(video.getDuration()));
-            int pos = curKey == null || !prefs.getBoolean("resume", true) ? 0 : prefs.getInt("pos:" + curKey, 0);
+            int pos = curKey == null || !prefs.getBoolean("resume", true) ? 0 : Progress.pos(prefs, curKey); // 文件挪过位置、改过名也找得到
             if (pos > 5000 && video.getDuration() > 0 && pos < video.getDuration() - 5000) {
                 preciseSeek(pos); // 精确跳到上次看到的地方（普通跳转会退到前面的关键帧，早好几秒）
                 Tr.toast(this, "已从上次的位置 " + fmt(pos) + " 继续播放", Toast.LENGTH_SHORT).show();
@@ -358,7 +358,7 @@ public final class PlayerActivity extends Activity {
             showControls();
         });
         video.setOnCompletionListener(p -> {
-            if (curKey != null) prefs.edit().remove("pos:" + curKey).apply();
+            if (curKey != null) { SharedPreferences.Editor ce = prefs.edit(); Progress.clearPos(ce, curKey); ce.apply(); }
             playBtn.setImageResource(R.drawable.ic_pl_play);
             if (prefs.getBoolean("autoNext", true) && index >= 0 && index + 1 < playlist.size()) playAt(index + 1);
             else showControls();
@@ -517,7 +517,8 @@ public final class PlayerActivity extends Activity {
                         String tp = new File(t.dir, t.filename).getAbsolutePath();
                         if (tp.equals(f.getAbsolutePath()) || (inHidden && tp.equals(orig))) { taskId = t.id; break; }
                     }
-                    SharedPreferences.Editor ed = prefs.edit().remove("pos:" + path).remove("dur:" + path);
+                    SharedPreferences.Editor ed = prefs.edit();
+                    Progress.forget(ed, path); // 删文件之前算指纹
                     if (taskId != null && inHidden) {
                         // 隐藏的视频：自己删文件，下载列表里的任务一起去掉
                         if (delFiles) { if (!f.delete() && f.exists()) com.dm.core.DmLog.w("播放器里删除文件失败：" + path); else getSharedPreferences("hiddenMap", MODE_PRIVATE).edit().remove(f.getName()).apply(); }
@@ -570,7 +571,7 @@ public final class PlayerActivity extends Activity {
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         mid.addView(name);
-        int pos = prefs.getInt("pos:" + path, 0), dur = prefs.getInt("dur:" + path, 0);
+        int pos = Progress.pos(prefs, path), dur = Progress.dur(prefs, path);
         String sub = com.dm.core.Util.fmtBytes(f.length());
         if (playing) sub += " · 正在播放";
         else if (pos > 0) sub += " · 看到 " + fmt(pos) + (dur > 0 ? " / " + fmt(dur) : "");
@@ -1068,9 +1069,9 @@ public final class PlayerActivity extends Activity {
         if (curKey != null && prepared && prefs.getBoolean("resume", true)) {
             int pos = seekBusy && pendingSeek >= 0 ? pendingSeek : video.getCurrentPosition(), dur = video.getDuration();
             SharedPreferences.Editor e = prefs.edit();
-            if (dur > 0) e.putInt("dur:" + curKey, dur);
-            if (pos > 5000 && dur > 0 && pos < dur - 5000) e.putInt("pos:" + curKey, pos);
-            else if (dur > 0 && pos >= dur - 5000) e.remove("pos:" + curKey); // 快看完了：下次从头播
+            if (dur > 0) Progress.putDur(e, curKey, dur);
+            if (pos > 5000 && dur > 0 && pos < dur - 5000) Progress.putPos(e, curKey, pos);
+            else if (dur > 0 && pos >= dur - 5000) Progress.clearPos(e, curKey); // 快看完了：下次从头播
             e.apply();
         }
     }

@@ -18,6 +18,9 @@ eq(N.single('示例剧集 第3集', []), '示例剧集-第3集', '标题本来�
 eq(N.single('示例剧集 第3集', ['示例剧集 第3集.mp4']), '示例剧集-第4集', '这一集已经有了：接着往后编（第4集）');
 eq(N.single('小李第6集', ['小李-第6集.ts', '小李5.mp4']), '小李-第7集', '已有“小李-第6集”：自动变成“小李-第7集”');
 eq(N.single('小李第六集', ['小李-第2集.ts']), '小李-第6集', '中文数字的集数也认：小李第六集 → 小李-第6集');
+const sr = N.series('时停手表', 5, ['时停手表-第1集.ts', '时停手表第2集.mp4', '时停手表3.ts', '别的-第4集.ts'], false);
+eq(JSON.stringify(sr.map((x) => x.name)), JSON.stringify([null, null, null, '时停手表-第4集', '时停手表-第5集']), '全集下载：已经下过第1~3集，只下第4、5集');
+eq(JSON.stringify(N.series('小李', 3, [], true).map((x) => x.name)), JSON.stringify(['小李1', '小李2', '小李3']), '全集下载选“无”：小李1、小李2、小李3');
 const same = fs.readFileSync(path.join(__dirname, '../src/nameseq.js'), 'utf8') === fs.readFileSync(path.join(__dirname, '../player/renderer/nameseq.js'), 'utf8');
 console.log((same ? '✓' : '✗') + ' 电脑 DM 用的编号规则和 DM-player 的是同一份'); if (!same) fail++;
 console.log(fail ? '有失败' : '全部通过');

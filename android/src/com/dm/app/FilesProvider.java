@@ -37,6 +37,29 @@ public final class FilesProvider extends ContentProvider {
         return f;
     }
 
+    /** 分享用的类型：按大类（video/* image/* audio/*），别的文件用 *\/*。写得太细（例如 .ts 的 video/mp2t）的话，
+     *  微信、KakaoTalk 这些聊天软件对不上，分享列表里就没有它们 */
+    public static String shareMimeOf(String name) {
+        String m = mimeOf(name);
+        if (m.startsWith("video/")) return "video/*";
+        if (m.startsWith("image/")) return "image/*";
+        if (m.startsWith("audio/")) return "audio/*";
+        if (m.startsWith("text/")) return "text/plain";
+        return "*/*";
+    }
+
+    /** 分享一个文件（下载列表、播放器里的“分享”都用它） */
+    public static android.content.Intent shareIntent(java.io.File f) {
+        android.net.Uri u = uriFor(f);
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        i.setType(shareMimeOf(f.getName()));
+        i.putExtra(android.content.Intent.EXTRA_STREAM, u);
+        // 安卓 10 以后要把地址放进 ClipData，读取权限才会交给选中的 App（不然有的聊天软件选了也发不出去）
+        i.setClipData(android.content.ClipData.newRawUri(f.getName(), u));
+        i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return i;
+    }
+
     public static String mimeOf(String name) {
         String ext = Util.extOf(name);
         String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);

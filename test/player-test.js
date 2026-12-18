@@ -38,6 +38,8 @@ chrome.declarativeNetRequest.updateDynamicRules({ addRules: [] }).then(() => {})
   try { await chrome.offscreen.createDocument({ url: 'off.html', reasons: ['DOM_PARSER'], justification: 't' }); R.off = await chrome.offscreen.hasDocument(); } catch (e) { R.off = 'err:' + e.message; }
   try { await chrome.userScripts.register([{ id: 'u1', matches: ['*://*/ext-page*'], js: [{ code: "document.documentElement.dataset.us = '1'" }] }]); R.us = (await chrome.userScripts.getScripts()).length; } catch (e) { R.us = 'err:' + e.message; }
   try { R.priv = (await chrome.privacy.network.webRTCIPHandlingPolicy.get({})).levelOfControl; } catch (e) { R.priv = 'err:' + e.message; }
+  try { await chrome.storage.sync.set({ s1: 7 }); R.sync = (await chrome.storage.sync.get('s1')).s1; } catch (e) { R.sync = 'err:' + e.message; }
+  R.has = ('onCommand' in chrome.commands) && typeof chrome.commands.onCommand.addListener;
   R.ready = true;
 })();
 chrome.runtime.onMessage.addListener((m, s, reply) => { reply(m === 'report' ? R : 'pong:' + typeof chrome.notifications.create); });`);
@@ -158,6 +160,8 @@ require(path.join(__dirname, '..', 'player', 'main.js'));
 app.whenReady().then(async () => {
   await sleep(2500);
   const win = global.__dmpWin;
+  // 播放器页面里的报错打印出来，测试失败时好查
+  win.webContents.on('console-message', (_e, level, msg, line, src) => { if (level >= 3) console.log(`[页面报错] ${msg}（${String(src).split('/').pop()}:${line}）`); });
   const js = (code) => win.webContents.executeJavaScript(code, true);
   const shot = async (name) => fs.writeFileSync(path.join(out, name), (await win.webContents.capturePage()).toPNG());
   try {
@@ -393,7 +397,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20 && toDM.length < dmBefore + 1; i++) await sleep(250);
     const batch = toDM.slice(dmBefore);
     const dmNames = batch.length === 1 && batch[0].items ? batch[0].items.map((x) => x.filename) : batch.map((x) => x.filename);
-    check(/全部交给 DM/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM-第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
+    check(/全集下载/.test(askT) && batch.length === 1 && JSON.stringify(dmNames) === JSON.stringify(rowsExt.map((e, i) => `DM-第${i + 1}集.${e === 'm3u8' ? 'mp4' : e}`)) && batch[0].h['x-idw'] === '1', `“全部交给 DM”：一次交过去 ${dmNames.length} 个（不会只剩一个），按顺序，文件名 ${dmNames.join('、')}`);
 
     // 15c. 全部交给 DM 时名字后面选“无”：名字1、名字2…（接着已有的编），下面的提示跟着变
     {
@@ -402,15 +406,41 @@ app.whenReady().then(async () => {
       await sleep(1500);
       await js(`document.querySelector('#dropdown [data-all=dm]').click()`);
       await sleep(300);
-      await js(`(() => { const i = document.querySelector('#mBody [data-key=name]'); i.value = 'DM'; i.dispatchEvent(new Event('input')); const s = document.querySelector('#mBody [data-key=ep]'); s.value = 'none'; s.dispatchEvent(new Event('change')); })()`);
+      await js(`(() => { const i = document.querySelector('#mBody [data-key=name]'); i.value = 'DMX'; i.dispatchEvent(new Event('input')); const s = document.querySelector('#mBody [data-key=ep]'); s.value = 'none'; s.dispatchEvent(new Event('change')); })()`);
       const hintT = await js(`(document.querySelector('#mBody .ep-hint') || {}).textContent || ''`);
       await shot('b-dm-all-none.png');
       await js(`document.getElementById('mOk').click()`);
       for (let i = 0; i < 20 && toDM.length < before + 1; i++) await sleep(250);
       const b2 = toDM.slice(before);
       const n2 = b2.length === 1 && b2[0].items ? b2[0].items.map((x) => x.filename) : [];
-      check(n2.length === rowsExt.length && n2.every((f) => /^DM\d+\./.test(f)) && /DM\d+、DM\d+/.test(hintT), `“全部交给 DM”选“无”：文件名 ${n2.join('、')}（提示：${hintT.slice(-24)}）`);
+      check(n2.length === rowsExt.length && JSON.stringify(n2.map((f) => f.replace(/\.\w+$/, ''))) === JSON.stringify(rowsExt.map((_e, i) => 'DMX' + (i + 1))) && /DMX1、DMX2/.test(hintT), `“全集下载”选“无”：文件名 ${n2.join('、')}（提示：${hintT.slice(-24)}）`);
       await js(`saveSettings({ epMode: 'ep' })`);
+      // 再点一次全集下载（名字还是 DM）：前面已经下过的集都跳过，不再交给 DM
+      const before3 = toDM.length;
+      await js(`document.getElementById('btnSniff').click()`);
+      await sleep(1500);
+      await js(`document.querySelector('#dropdown [data-all=dm]').click()`);
+      await sleep(300);
+      await js(`(() => { const i = document.querySelector('#mBody [data-key=name]'); i.value = 'DM'; i.dispatchEvent(new Event('input')); })()`);
+      const hint3 = await js(`(document.querySelector('#mBody .ep-hint') || {}).textContent || ''`);
+      await js(`document.getElementById('mOk').click()`);
+      await sleep(1500);
+      check(toDM.length === before3 && /已经下过/.test(hint3) && /全部都已经下过了/.test(hint3), `全集下载跳过已经下过的集：${hint3}`);
+    }
+
+    // 15d. 网页里的视频右上角有下载图标：点一下只把这一个交给 DM
+    {
+      const before = toDM.length;
+      const wjs = (code) => js(`document.querySelector('.page.active webview').executeJavaScript(${JSON.stringify(code)})`);
+      await wjs(`(function(){var v=document.createElement('video');v.src=location.origin+'/media/'+encodeURIComponent('第01集.mp4');v.muted=true;v.style.cssText='width:480px;height:270px;display:block';document.body.prepend(v);scrollTo(0,0);return 1;})()`);
+      await sleep(1500);
+      const has = await wjs(`(function(){var b=document.querySelector('[aria-label="DM download"]');return b?getComputedStyle(b).display:'none';})()`);
+      await shot('b-dl-icon.png');
+      await wjs(`(function(){document.querySelector('[aria-label="DM download"]').click();return 1;})()`);
+      for (let i = 0; i < 20 && toDM.length < before + 1; i++) await sleep(250);
+      const one = toDM.slice(before);
+      const u0 = one[0] ? decodeURIComponent((one[0].urls && one[0].urls[0]) || one[0].url || '') : '';
+      check(has === 'flex' && one.length === 1 && !one[0].items && /第01集\.mp4$/.test(u0), `网页里视频右上角的下载图标：点一下只把这一个交给 DM（${one.length} 个：${one[0] ? (one[0].filename || '') : ''}）`);
     }
 
     // 16. 浮在网页上的“下载 APP”推广被隐藏
@@ -441,7 +471,7 @@ app.whenReady().then(async () => {
     // 点“多选”：出现勾选框和“全选 / 反选 / 隐藏 / 删除 / 取消”，点一项是选中（不播放）
     await js(`document.getElementById('plMulti').click()`);
     await sleep(200);
-    const ms = await js(`({ bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, ck: getComputedStyle(document.querySelector('#plItems .pli .ck')).display, btns: [...document.querySelectorAll('#plSelBar button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent), imp: !!document.getElementById('plImport'), tabs: [...document.querySelectorAll('#plTabs > button')].map(b => b.firstChild.textContent.trim()) })`);
+    const ms = await js(`({ bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent, ck: getComputedStyle(document.querySelector('#plItems .pli .ck')).display, btns: [...document.querySelectorAll('#plSelBar button')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.textContent), imp: !!document.getElementById('plImport'), tabs: [...document.querySelectorAll('#plTabs > button:not(#plFold)')].map(b => b.firstChild.textContent.trim()) })`);
     const msCur = await js(`document.querySelector('#plItems .pli.cur .m div')?.textContent`);
     await js(`document.querySelectorAll('#plItems .pli')[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(300);
@@ -684,6 +714,8 @@ app.whenReady().then(async () => {
     const dlFile = path.join(dlDir, 'ext-export.txt');
     check(typeof rep.dl === 'number' && fs.existsSync(dlFile) && fs.readFileSync(dlFile, 'utf8') === 'hello', `扩展导出文件（downloads）：保存到 ${dlFile}`);
     check(rep.off === true, `扩展的离屏页面（offscreen）：创建成功（${rep.off}）`);
+    check(rep.sync === 7, `扩展用同步存储（storage.sync）：能存能读（${rep.sync}），不再报“sync is not available”`);
+    check(rep.has === 'function', `扩展先用“in”判断接口在不在（例如 commands.onCommand）：回答“在”，后台不会出错停掉（${rep.has}）`);
     check(rep.priv === 'controllable_by_this_extension', `扩展读隐私设置（privacy）：不出错（${rep.priv}）`);
     await js(`navigate('http://127.0.0.1:${site.address().port}/ext-page?2', active)`);
     await sleep(2500);
@@ -716,7 +748,28 @@ app.whenReady().then(async () => {
     let ptxt = '';
     if (pop) ptxt = await pop.webContents.executeJavaScript('document.body.innerText');
     check(pop && /扩展弹窗/.test(ptxt), `点扩展图标：弹出它的小窗口（${pop ? pop.getBounds().width + '×' + pop.getBounds().height + '，' + ptxt : '没有弹出'}）`);
-    if (pop) pop.close();
+    // 扩展弹窗里问“当前网页”：要回答用户正在看的网页，不是弹窗自己（沉浸式翻译靠这个翻译网页）
+    if (pop) {
+      const q = await pop.webContents.executeJavaScript('new Promise((r) => chrome.tabs.query({ active: true, currentWindow: true }, (t) => r(t || [])))').catch(() => []);
+      check(q.length === 1 && /\/ext-page/.test(q[0].url), `扩展弹窗里的“当前网页”是正在看的网页（${q[0] && q[0].url}）`);
+      pop.close();
+    }
+    // 固定到工具栏：有弹出窗口的扩展默认显示在地址栏右边，可以在扩展程序页面里关掉
+    await sleep(300);
+    const pins = await js(`[...document.querySelectorAll('#extPins .ext-tb')].map((b) => b.title)`);
+    check(pins.length >= 1, `有弹出窗口的扩展默认显示在工具栏上（${pins.join('、')}）`);
+    await js(`document.querySelector('#extPins .ext-tb').click()`);
+    await sleep(1500);
+    const pop2 = BrowserWindow.getAllWindows().find((w) => w !== win && /chrome-extension:\/\/.+\/popup\.html/.test(w.webContents.getURL()));
+    check(!!pop2, '点工具栏上的扩展图标：直接弹出它的小窗口');
+    if (pop2) pop2.close();
+    await js(`navigate('chrome://extensions', active)`);
+    await sleep(800);
+    await js(`[...document.querySelectorAll('.page.active .ext-card')].filter((c) => c.querySelector('[data-a=pin]')).forEach((c) => { const i = c.querySelector('[data-a=pin]'); if (i.checked) { i.checked = false; i.dispatchEvent(new Event('change')); } })`);
+    await sleep(500);
+    const pins2 = await js(`document.querySelectorAll('#extPins .ext-tb').length`);
+    check(pins2 === 0, `扩展程序页面里取消“显示在工具栏”：工具栏上的图标没了（剩 ${pins2} 个）`);
+    await js(`saveSettings({ extPinned: {} }); renderExtPins()`);
 
     // 21. 新标签页的“添加快捷方式”可以从书签里选
     await js(`openSpecial('dm://newtab')`);
@@ -1020,6 +1073,25 @@ app.whenReady().then(async () => {
       await js(`document.querySelector('#modal [data-choose=ok]').click()`);
       await sleep(600);
       check((await js(`window.dmp.bmSyncPairs()`)).length === 0 && await js(`document.querySelector('.page.active .bm-pairline').hidden`), '书签页“取消配对”：配对清空，那一行不再显示');
+    }
+    // 播放进度跟着文件走：文件挪到别的文件夹、改了名，再加进列表，进度还在（按文件大小 + 修改时间认）
+    {
+      const d1 = path.join(tmp, 'fp1'), d2 = path.join(tmp, 'fp2');
+      fs.mkdirSync(d1, { recursive: true }); fs.mkdirSync(d2, { recursive: true });
+      const f1 = path.join(d1, '进度测试.mp4'), f2 = path.join(d2, '改了名的进度测试.mp4');
+      fs.copyFileSync(path.join(media, '第01集.mp4'), f1);
+      const u1 = dmUrl(f1);
+      await js(`player.addItems([{ url: ${JSON.stringify(u1)}, name: '进度测试.mp4', path: ${JSON.stringify(f1)}, size: 1000 }], false)`);
+      await js(`store.set('pos.' + ${JSON.stringify(u1)}, 12)`); // 看到第 12 秒
+      await js(`player.refreshFps()`);
+      await sleep(800);
+      fs.renameSync(f1, f2); // 挪到别的文件夹并改名（大小、修改时间不变）
+      const u2 = dmUrl(f2);
+      await js(`player.addItems([{ url: ${JSON.stringify(u2)}, name: '改了名的进度测试.mp4', path: ${JSON.stringify(f2)}, size: 1000 }], false)`);
+      await js(`player.refreshFps()`);
+      await sleep(800);
+      const p2 = await js(`player.progressOf(${JSON.stringify(u2)})`);
+      check(p2 === 12, `播放进度跟着文件走：挪到别的文件夹、改了名后还是从第 ${p2} 秒接着看`);
     }
     // 设置 → 文件名过滤词：“添加…”只输一个词就加上，起名时去掉它
     {

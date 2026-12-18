@@ -157,6 +157,29 @@ async function downloadWithDM(t, s, i) {
   downloadMedia(t, s, i, name);
 }
 
+/**
+ * 网页里视频右上角的下载图标：只下载这一个视频。
+ * 地址是 http 的直接用；不是的（网页用视频流放的），按时长在检测到的里面认出是哪一个；认不出来就打开列表让你选。
+ */
+async function downloadThis(t, src, dur) {
+  if (!t || !isWeb(t)) return;
+  let s = src ? t.sniffed.find((x) => x.url === src) || (t.seenAll || []).find((x) => x.url === src) || { url: src, type: '', size: 0, referer: t.url } : null;
+  if (!s) {
+    const raw = [...t.sniffed];
+    if (!raw.length) return toast('还没有检测到这个视频的地址，先在网页里点播放，再点下载图标', 3600);
+    if (raw.length > 1) toast('正在识别是哪个视频…');
+    const infos = await window.dmp.sniffInfo(t.wcId, raw.map((x) => x.url));
+    const items = DMRedetect.arrange(raw, infos, dur);
+    const hit = items.find((x) => x.playing) || (items.length === 1 ? items[0] : null);
+    if (!hit) {
+      if (t === active) { toast('认不出是哪一个，请在列表里选', 3200); openDropdown($('#btnSniff'), (box) => drawSniff(box), 460); }
+      return;
+    }
+    s = hit.s;
+  }
+  downloadWithDM(t, s, 0);
+}
+
 /** 网页里正在播放的视频有多长（秒），用来认出列表里哪个是它 */
 async function playingSeconds(t) {
   try {
@@ -178,10 +201,10 @@ async function drawSniff(box) {
   if (ddOwner !== $('#btnSniff') || dd.hidden || t !== active) return; // 等的时候关掉了
   const items = DMRedetect.arrange(raw, infos, sec);
   const list = items.map((x) => x.s);
-  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
+  box.innerHTML = `<div class="dd-head"><b>本页的视频和音频${list.length > 1 ? '（全集）' : ''}</b><span class="grow"></span><span class="muted">${list.length ? list.length + ' 个' : ''}</span>
     ${t && isWeb(t) && (t.seenAll || []).length ? '<button class="btn small" data-a="redetect" title="清空列表，马上重新找出网页里正在播放的视频（不用重新播放）">清除重新检测</button>' : ''}
-    ${list.length > 1 ? '<button class="btn small" data-all="dm" title="一次全部交给 DM，按列表从上到下依次下载，文件名自动编号">全部交给 DM</button>' : ''}</div><div class="dd-list media"></div>
-    <div class="dd-foot muted small">“DM 下载”交给 DM 多线程下载（DM 没开会自动打开）；“全部交给 DM”按列表顺序一次交过去，文件名自动编号</div>`;
+    ${list.length > 1 ? '<button class="btn small" data-all="dm" title="列表从上到下就是第 1 集到第 N 集，一次交给 DM 按顺序下载；已经下过的集跳过">全集下载</button>' : ''}</div><div class="dd-list media"></div>
+    <div class="dd-foot muted small">“DM 下载”只下这一个（网页里视频右上角的下载图标也是）；“全集下载”按第 1 集到第 N 集的顺序下载，已经下过的集跳过</div>`;
   const el = $('.dd-list', box);
   box.querySelectorAll('[data-all]').forEach((b) => { b.onclick = () => { closeDropdown(); downloadAll(t, list); }; });
   const rd = $('[data-a=redetect]', box);
@@ -200,7 +223,7 @@ async function drawSniff(box) {
     // 地址里没有正常文件名的（一串编号）用网页标题显示
     const name = !m.name || /^[0-9a-f_-]{12,}(\.\w+)?$/i.test(m.name) || !/\.\w{2,5}$/.test(m.name) ? pageTitle(t) : m.name;
     const lab = DMRedetect.label(it).map((x) => `<span>${esc(x)}</span>`).join(' · '); // 一段一段翻译
-    r.innerHTML = `<span class="kind ${m.audio ? 'a' : m.hls ? 'h' : 'v'}">${m.kind}</span>
+    r.innerHTML = `${list.length > 1 ? `<span class="epn" title="第 ${i + 1} 集">${i + 1}</span>` : ''}<span class="kind ${m.audio ? 'a' : m.hls ? 'h' : 'v'}">${m.kind}</span>
       <div class="dd-main"><div class="dd-t" data-no-tr>${esc(name)}</div><div class="dd-u">${lab ? `<span class="lab">${lab}</span> · ` : ''}${m.ext.toUpperCase()}${s.size ? ' · ' + fmtSize(s.size) : ''} · <span data-no-tr>${esc(hostOf(s.url))}</span></div></div>
       <div class="acts"><button data-a="play" title="用 DM-player 播放">▶</button><button data-a="dm" class="pri" title="交给 DM 多线程下载">DM 下载</button><button data-a="copy" title="复制地址">复制</button></div>`;
     r.onclick = (e) => {
@@ -228,38 +251,50 @@ async function redetectSniff(t, box) {
   drawSniff(box);
 }
 
-/** 全部交给 DM：一次交过去，DM 按列表从上到下依次下载，文件名“名字-第1集、名字-第2集…”，选“无”就是“名字1、名字2…” */
+/**
+ * 全集下载：列表从上到下就是第 1 集到第 N 集，一次交给 DM 按顺序下载。
+ * 已经下过的集（全部 + 隐藏里有“名字-第3集”这样的）跳过，只下没下过的（例如连续剧更新到第 4 集，前 3 集不再下）。
+ * 名字后面选“无”就是“名字1、名字2…”。
+ */
 async function downloadAll(t, list) {
   const def = pageTitle(t) || '视频';
   const used = await usedNames();
   const clean = (v) => (v || '').trim().replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_') || def;
-  // 下面的提示跟着名字和“第N集 / 无”变
+  const plan = (body) => NameSeq.series(clean(body.querySelector('[data-key=name]').value), list.length, used, body.querySelector('[data-key=ep]').value === 'none');
+  // 下面的提示跟着名字和“第N集 / 无”变：哪些集已经下过（跳过），要下哪些
   const preview = (body) => {
-    const n = clean(body.querySelector('[data-key=name]').value), none = body.querySelector('[data-key=ep]').value === 'none';
-    const p = NameSeq.plan(n, used), f = none ? p.plain : p.name;
+    const sr = plan(body), todo = sr.filter((x) => x.name), skip = sr.filter((x) => !x.name).map((x) => x.ep);
     let h = body.querySelector('.ep-hint');
     if (!h) { h = document.createElement('p'); h.className = 'm-text ep-hint'; body.appendChild(h); }
-    h.textContent = `按列表从上到下依次下载 ${list.length} 个，文件名：`;
+    h.textContent = skip.length ? `第 ${eps(skip)} 集已经下过，跳过；` : '';
+    h.append(todo.length ? `按顺序下载 ${todo.length} 集：` : '全部都已经下过了');
     const sp = document.createElement('span');
     sp.dataset.noTr = ''; // 文件名不翻译
-    sp.textContent = [0, 1, 2].map((k) => f(n, k)).join('、') + '…';
+    sp.textContent = todo.slice(0, 3).map((x) => x.name).join('、') + (todo.length > 3 ? '…' : '');
     h.appendChild(sp);
   };
-  const r = await ask(`全部交给 DM（${list.length} 个）`, [
-    { key: 'name', label: '文件名（已经有同名的就接着往后编）', value: def, onChange: (b) => { if (b.querySelector('[data-key=ep]')) preview(b); } },
+  const r = await ask(`全集下载（${list.length} 集）`, [
+    { key: 'name', label: '文件名（第几集按列表从上到下：第 1 集到第 ' + list.length + ' 集）', value: def, onChange: (b) => { if (b.querySelector('[data-key=ep]')) preview(b); } },
     { key: 'ep', label: '名字后面', value: settings.epMode === 'none' ? 'none' : 'ep', options: [{ value: 'ep', label: '第N集（名字-第1集、名字-第2集…）' }, { value: 'none', label: '无（名字1、名字2…）' }], onChange: preview },
   ], '交给 DM');
   if (!r) return;
   const none = r.ep === 'none';
   saveSettings({ epMode: none ? 'none' : 'ep' }); // 记住这次选的
-  const base = clean(r.name);
-  const plan = NameSeq.plan(base, await usedNames()); // 已经有“小李5”就从第6集接着编
-  const nm = (k) => (none ? plan.plain(base, k) : plan.name(base, k));
-  const items = list.map((s, i) => { const m = mediaInfo(s); return { url: s.url, filename: `${nm(i)}.${m.hls ? 'mp4' : m.ext}`, kind: m.hls ? 'hls' : 'file' }; });
+  const sr = NameSeq.series(clean(r.name), list.length, await usedNames(), none);
+  const items = [];
+  list.forEach((s, i) => { if (!sr[i].name) return; const m = mediaInfo(s); items.push({ url: s.url, filename: `${sr[i].name}.${m.hls ? 'mp4' : m.ext}`, kind: m.hls ? 'hls' : 'file' }); });
+  if (!items.length) return toast(`全部 ${list.length} 集都已经下过了`, 3200);
   for (const x of items) reservedNames.add(x.filename);
+  const skipped = list.length - items.length;
   toast('正在交给 DM…');
   const ok = await window.dmp.sendBatchToDM({ items, referer: (list[0] && list[0].referer) || t.url });
-  toast(ok ? `已交给 DM ${items.length} 个，按顺序下载：${nm(0)} ~ ${nm(items.length - 1)}` : '没能连上 DM，请先打开 DM 再试', 4000);
+  toast(ok ? `已交给 DM ${items.length} 集，按顺序下载${skipped ? `（跳过已经下过的 ${skipped} 集）` : ''}` : '没能连上 DM，请先打开 DM 再试', 4000);
+}
+/** [1,2,3,5] → “1~3、5” */
+function eps(a) {
+  const out = [];
+  for (let i = 0; i < a.length; i++) { let j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++; out.push(j > i ? `${a[i]}~${a[j]}` : String(a[i])); i = j; }
+  return out.join('、');
 }
 const dlWaiters = new Map();
 function waitDl(id) {
@@ -445,6 +480,7 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
   $('[data-a=import]', box).onclick = () => { closeDropdown(); openSpecial(EXTENSIONS); setTimeout(importFromChrome, 200); };
   const el = $('.dd-list', box);
   const list = (await window.dmp.extList()).filter((x) => x.enabled);
+  renderExtPins();
   // 内置的 DM 扩展功能
   const dmRow = document.createElement('div');
   dmRow.className = 'dd-row';
@@ -456,15 +492,14 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
     r.className = 'dd-row';
     r.title = x.description;
     r.innerHTML = `<img class="dd-fav big" src="${x.icon || DM_EXT_ICON}" alt=""><div class="dd-main"><div class="dd-t">${esc(x.name)}</div><div class="dd-u">${x.error ? '加载失败' : isAdBlocker(x) && x.unsupported.length && !x.rules ? '⚠ 拦截功能可能用不了' : x.popup ? '点一下打开' + (x.unsupported && x.unsupported.length ? '（部分功能可能用不了）' : '') : x.sidePanel ? '点一下打开侧边栏' : x.options ? '点一下打开选项' : '在网页里自动运行'}</div></div>`;
-    r.onclick = async () => {
-      const rr = $('#btnExt').getBoundingClientRect();
-      closeDropdown();
-      if (x.popup && await window.dmp.extPopup(x.key, rr.right - 360, rr.bottom + 4)) return;
-      if (x.id && await window.dmp.extAction(x.id, active && active.wcId)) return; // 打开了侧边栏
-      if (x.sidePanel || x.actionOnly) { toast(`已通知“${x.name}”`); return; }
-      if (x.options && x.id) makeTab(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`);
-      else toast(`“${x.name}”没有弹出窗口，它会在网页里自动运行`);
-    };
+    r.onclick = () => { closeDropdown(); runExt(x, $('#btnExt')); };
+    // 和 Chrome 一样：图钉 = 固定到工具栏
+    const pin = document.createElement('button');
+    pin.className = 'ib small ext-pin' + (extPinned(x) ? ' on' : '');
+    pin.title = extPinned(x) ? '从工具栏取消固定' : '固定到工具栏';
+    pin.innerHTML = PIN_SVG;
+    pin.onclick = (e) => { e.stopPropagation(); setExtPinned(x, !extPinned(x)); pin.classList.toggle('on', extPinned(x)); pin.title = extPinned(x) ? '从工具栏取消固定' : '固定到工具栏'; };
+    r.appendChild(pin);
     el.appendChild(r);
   }
   if (!list.length) {
@@ -474,6 +509,38 @@ $('#btnExt').onclick = () => openDropdown($('#btnExt'), async (box) => {
     el.appendChild(e);
   }
 }, 340);
+
+/** 点扩展：有弹窗就弹出（在 anchor 下面），没有就打开侧边栏 / 选项 */
+async function runExt(x, anchor) {
+  const rr = (anchor || $('#btnExt')).getBoundingClientRect();
+  if (x.popup && await window.dmp.extPopup(x.key, Math.max(rr.right, 360) - 360, rr.bottom + 4, active && active.wcId)) return;
+  if (x.id && await window.dmp.extAction(x.id, active && active.wcId)) return; // 打开了侧边栏
+  if (x.sidePanel || x.actionOnly) { toast(`已通知“${x.name}”`); return; }
+  if (x.options && x.id) makeTab(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`);
+  else toast(`“${x.name}”没有弹出窗口，它会在网页里自动运行`);
+}
+// ---- 固定到工具栏：设置里记着每个扩展显不显示；没设置过的，有弹出窗口的默认显示 ----
+const PIN_SVG = '<svg viewBox="0 0 24 24"><path d="M16 9V4h1V2H7v2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
+function extPinned(x) { const m = settings.extPinned || {}; return Object.prototype.hasOwnProperty.call(m, x.key) ? !!m[x.key] : !!x.popup; }
+function setExtPinned(x, on) { saveSettings({ extPinned: Object.assign({}, settings.extPinned || {}, { [x.key]: !!on }) }); renderExtPins(); }
+async function renderExtPins() {
+  const box = $('#extPins');
+  if (!box) return;
+  let list = [];
+  try { list = (await window.dmp.extList()).filter((x) => x.enabled && !x.error && extPinned(x)); } catch (_) { /* ignore */ }
+  box.innerHTML = '';
+  for (const x of list) {
+    const b = document.createElement('button');
+    b.className = 'ib ext-tb';
+    b.title = x.name;
+    b.dataset.noTr = '1';
+    b.innerHTML = `<img src="${x.icon || DM_EXT_ICON}" alt="">`;
+    b.onclick = () => runExt(x, b);
+    b.oncontextmenu = (e) => { e.preventDefault(); setExtPinned(x, false); toast(`已从工具栏取消固定“${x.name}”，可以在扩展程序里重新固定`); };
+    box.appendChild(b);
+  }
+}
+renderExtPins();
 
 /** 广告拦截类扩展：拦截靠 DM-player 不支持的 declarativeNetRequest，基本用不了 */
 function isAdBlocker(x) { return /广告|拦截|ad ?block|adguard|ublock|ghostery|privacy badger/i.test(x.name + ' ' + x.description); }
@@ -519,10 +586,11 @@ async function renderExtensions(el) {
     const c = card(x.icon || DM_EXT_ICON, x.name, x.version, x.description,
       `<div class="ext-src">${x.from ? '来自 ' + esc(x.from) : ''}${x.mv ? ' · Manifest V' + x.mv : ''}${x.error ? `<span class="err"> · 加载失败：${esc(x.error)}</span>` : ''}</div>`
         + extWarn(x),
-      `${x.options && x.id && x.enabled ? '<button class="dd-link" data-a="opt">选项</button>' : ''}<button class="dd-link" data-a="del">移除</button><span class="grow"></span><label class="switch"><input type="checkbox" ${x.enabled ? 'checked' : ''}><i></i></label>`);
+      `${x.options && x.id && x.enabled ? '<button class="dd-link" data-a="opt">选项</button>' : ''}<button class="dd-link" data-a="del">移除</button><span class="grow"></span><label class="ext-pinlbl" title="在地址栏右边的工具栏上显示这个扩展的图标"><input type="checkbox" data-a="pin" ${extPinned(x) ? 'checked' : ''}> 显示在工具栏</label><label class="switch" title="启用"><input type="checkbox" data-a="on" ${x.enabled ? 'checked' : ''}><i></i></label>`);
     if (!x.enabled) c.classList.add('off');
-    $('input', c).onchange = async (e) => { await window.dmp.extEnable(x.key, e.target.checked); toast(e.target.checked ? `已启用“${x.name}”，刷新网页后生效` : `已停用“${x.name}”`); renderExtensions(el); };
-    $('[data-a=del]', c).onclick = async () => { if (await confirmBox(`移除扩展程序“${x.name}”？`, '移除')) { await window.dmp.extRemove(x.key); renderExtensions(el); } };
+    $('[data-a=pin]', c).onchange = (e) => { setExtPinned(x, e.target.checked); toast(e.target.checked ? `“${x.name}”会显示在工具栏上` : `“${x.name}”不再显示在工具栏上`); };
+    $('[data-a=on]', c).onchange = async (e) => { await window.dmp.extEnable(x.key, e.target.checked); toast(e.target.checked ? `已启用“${x.name}”，刷新网页后生效` : `已停用“${x.name}”`); renderExtensions(el); renderExtPins(); };
+    $('[data-a=del]', c).onclick = async () => { if (await confirmBox(`移除扩展程序“${x.name}”？`, '移除')) { await window.dmp.extRemove(x.key); renderExtensions(el); renderExtPins(); } };
     const o = $('[data-a=opt]', c);
     if (o) o.onclick = () => makeTab(`chrome-extension://${x.id}/${x.options.replace(/^\//, '')}`);
   }
@@ -532,7 +600,8 @@ function report(r) {
   if (r.ok) toast(`已安装“${r.name}”，刷新网页后生效`, 3500); else toast('安装失败：' + r.error, 5000);
   refreshExtPage();
 }
-function refreshExtPage() { for (const t of tabs) if (t.url === EXTENSIONS) render(t); }
+function refreshExtPage() { for (const t of tabs) if (t.url === EXTENSIONS) render(t); renderExtPins(); }
+window.dmp.onExtOpenTab((u) => { if (/^(https?|chrome-extension):/i.test(u)) makeTab(u); }); // 扩展要求打开新标签页
 window.dmp.onExtChanged(refreshExtPage); // 从网页里下载 .crx 装好后刷新扩展程序页面
 /** 从 Chrome / Edge 导入：列出已装的扩展，勾选后导入 */
 async function importFromChrome() {

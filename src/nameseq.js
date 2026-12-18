@@ -59,7 +59,21 @@
     }
     return plan(b, existing).name(b, 0);
   }
-  const api = { plan, single };
+  /**
+   * 全集下载：列表里第 i 个就是第 i 集（从 1 开始）。这一集已经下过了（全部 + 已隐藏里有“小李-第3集”“小李第3集”“小李3”这样的）就跳过，
+   * 返回 [{ ep, name | null }]，name 为 null 的是跳过的。none：名字后面选了“无”，就是“小李3”。
+   */
+  function series(base, count, existing, none) {
+    const b = String(base).trim();
+    const have = scan(b, existing).set;
+    const out = [];
+    for (let k = 1; k <= count; k++) {
+      const name = none ? b + k : b + (/[\-_—–·~]$/.test(b) ? '' : '-') + '第' + k + '集';
+      out.push({ ep: k, name: have.has(k) ? null : name });
+    }
+    return out;
+  }
+  const api = { plan, single, series };
   root.NameSeq = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

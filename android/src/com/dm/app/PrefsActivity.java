@@ -61,6 +61,7 @@ public final class PrefsActivity extends Activity {
         page.addView(sv, Ui.lp(-1, 0, 1));
         setContentView(page);
         render();
+        if (getIntent().getBooleanExtra("openExt", false)) box.post(this::manageExtRules); // 浏览器工具栏“扩展”→ 广告拦截扩展
     }
 
     private void render() {
@@ -98,6 +99,7 @@ public final class PrefsActivity extends Activity {
         choice(c, "网页视频默认倍速", "每个网页打开时自动设置", "defaultSpeed", "1",
                 new String[]{"0.75", "1", "1.25", "1.5", "2"}, new String[]{"0.75 倍", "1 倍（正常）", "1.25 倍", "1.5 倍", "2 倍"});
         toggle(c, "自动检测网页视频", "底部“视频”按钮显示检测到的视频，可下载或播放", "sniff", true);
+        toggle(c, "网页里的视频右上角显示下载图标", "点一下只下载这一个视频", "dlIcon", true);
         titleJunkRow(c);
 
         c = card("网页显示");

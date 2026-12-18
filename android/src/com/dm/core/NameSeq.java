@@ -59,6 +59,21 @@ public final class NameSeq {
         return set;
     }
 
+    /**
+     * 全集下载：列表里第 i 个就是第 i 集（从 1 开始）。这一集已经下过了（全部 + 已隐藏里有“小李-第3集”“小李第3集”“小李3”这样的）就跳过：
+     * 返回每一集的名字，跳过的是 null。none：名字后面选了“无”，就是“小李3”。
+     */
+    public static String[] series(String base, int count, Collection<String> existing, boolean none) {
+        String b = base.trim();
+        java.util.Set<Integer> have = usedEps(b, existing);
+        String[] out = new String[count];
+        for (int k = 1; k <= count; k++) {
+            String name = none ? b + k : b + (b.matches("(?s).*[\\-_—–·~]$") ? "" : "-") + "第" + k + "集";
+            out[k - 1] = have.contains(k) ? null : name;
+        }
+        return out;
+    }
+
     public static String single(String base, Collection<String> existing) {
         String b = base.trim();
         // 标题本来就带“第N集”（小李第6集）：名字和集数之间加“-”（小李-第6集）；这一集已经有了，就接着往后编（小李-第7集）

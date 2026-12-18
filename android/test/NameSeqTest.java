@@ -22,6 +22,8 @@ public class NameSeqTest {
         eq(NameSeq.single("示例剧集 第3集", Arrays.asList("示例剧集 第3集.mp4")), "示例剧集-第4集", "这一集已经有了：接着往后编（第4集）");
         eq(NameSeq.single("小李第6集", Arrays.asList("小李-第6集.ts", "小李5.mp4")), "小李-第7集", "已有“小李-第6集”：自动变成“小李-第7集”");
         eq(NameSeq.single("小李第六集", Arrays.asList("小李-第2集.ts")), "小李-第6集", "中文数字的集数也认：小李第六集 → 小李-第6集");
+        eq(Arrays.toString(NameSeq.series("时停手表", 5, Arrays.asList("时停手表-第1集.ts", "时停手表第2集.mp4", "时停手表3.ts", "别的-第4集.ts"), false)), "[null, null, null, 时停手表-第4集, 时停手表-第5集]", "全集下载：已经下过第1~3集，只下第4、5集");
+        eq(Arrays.toString(NameSeq.series("小李", 3, none, true)), "[小李1, 小李2, 小李3]", "全集下载选“无”：小李1、小李2、小李3");
         System.out.println(fail == 0 ? "全部通过" : "有失败");
         System.exit(fail == 0 ? 0 : 1);
     }

@@ -74,11 +74,9 @@ public final class Actions {
 
     public static void share(Activity a, Task t) {
         File f = new File(t.dir, t.filename);
-        Intent i = new Intent(Intent.ACTION_SEND);
-        i.setType(FilesProvider.mimeOf(f.getName()));
-        i.putExtra(Intent.EXTRA_STREAM, FilesProvider.uriFor(f));
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        a.startActivity(Intent.createChooser(i, "分享 " + t.filename));
+        Intent i = FilesProvider.shareIntent(f);
+        try { a.startActivity(Intent.createChooser(i, "分享 " + t.filename)); }
+        catch (Exception e) { Tr.toast(a, "手机上没有能分享的应用", Toast.LENGTH_SHORT).show(); }
     }
 
     public static void copy(Context c, String text, String toast) {
