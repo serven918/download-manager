@@ -68,8 +68,20 @@ public final class SeriesUpdate {
         java.util.Map<String, Integer> cnt = new java.util.HashMap<>();
         for (com.dm.core.Task t : tasks) { if (t.filename != null) { String k = com.dm.core.Series.key(t.filename); if (k != null && !k.isEmpty()) cnt.put(k, cnt.containsKey(k) ? cnt.get(k) + 1 : 1); } }
         for (java.util.Map.Entry<String, Integer> e : cnt.entrySet()) if (e.getValue() >= 2) { want.add(e.getKey()); synchronized (have) { Integer o = have.get(e.getKey()); if (o == null || o < e.getValue()) have.put(e.getKey(), e.getValue()); } } // 下了 2 集以上的才算连续剧
+        org.json.JSONArray hist = null;
+        try { hist = new org.json.JSONArray(c.getSharedPreferences("browser", Context.MODE_PRIVATE).getString("history", "[]")); } catch (Exception ignored) { }
         for (String g : want) {
             if (g == null || g.length() < 2 || all.has(g)) continue;
+            // 下载记录里没有（删掉了）：在 DM 浏览器的浏览记录里找标题是这部剧的网页（例如“母上攻略 - 短剧视频在线观看 | 黄果短剧”）
+            String fromHist = histPage(hist, g);
+            if (fromHist != null) {
+                try {
+                    JSONObject o = new JSONObject().put("url", fromHist).put("total", 0).put("state", "").put("at", 0);
+                    synchronized (SeriesUpdate.class) { JSONObject a2 = all(c); a2.put(g, o); sp(c).edit().putString("list", a2.toString()).apply(); }
+                    com.dm.core.DmLog.w("连续剧更新：" + g + " 的网页从浏览记录里找到 " + fromHist);
+                } catch (Exception ignored) { }
+                continue;
+            }
             for (com.dm.core.Task t : tasks) {
                 String ref = t.headers == null ? null : t.headers.get("Referer");
                 if (t.filename != null && t.filename.startsWith(g) && ref != null && ref.startsWith("http")) {
@@ -83,6 +95,29 @@ public final class SeriesUpdate {
         }
     }
 
+    /** 浏览记录里标题以剧名开头的网页（标题去掉《》再比，例如“母上攻略 - 短剧视频在线观看”） */
+    static String histPage(org.json.JSONArray hist, String name) {
+        if (hist == null) return null;
+        String n = name.replaceAll("[《》\\s]", "");
+        for (int i = 0; i < hist.length(); i++) {
+            JSONObject o = hist.optJSONObject(i);
+            if (o == null) continue;
+            String t = o.optString("title").replaceAll("[《》\\s]", "");
+            String u = o.optString("url");
+            if (!u.startsWith("http") || t.isEmpty()) continue;
+            if (t.startsWith(n) && (t.length() == n.length() || !Character.isLetterOrDigit(t.charAt(n.length())) || t.substring(n.length()).matches("^(第\\d+集|\\d+).*"))) return u;
+        }
+        return null;
+    }
+
+    /** 列表里有、但不知道是从哪个网页下的剧（查不了更新） */
+    static int unknown(Context c) {
+        JSONObject all = all(c);
+        int n = 0;
+        synchronized (have) { for (String k : have.keySet()) if (!all.has(k)) n++; }
+        return n;
+    }
+
     /** 到时间了就在后台查一遍还在更新的剧；查完有变化调 onChange（在界面线程） */
     public static void checkDue(Activity a, Runnable onChange) { check(a, onChange, false); }
 
@@ -92,7 +127,11 @@ public final class SeriesUpdate {
         int n = 0;
         JSONObject all = all(a);
         for (Iterator<String> it = all.keys(); it.hasNext(); ) { JSONObject o = all.optJSONObject(it.next()); if (o != null && !o.optString("url").isEmpty() && !"ended".equals(o.optString("state"))) n++; }
-        if (n == 0) { Tr.toast(a, "没有要查的连续剧（全集下载过、还在更新的剧才查）", android.widget.Toast.LENGTH_LONG).show(); return; }
+        if (n == 0) {
+            int unk = unknown(a);
+            Tr.toast(a, unk > 0 ? Tr.t("有 ") + unk + Tr.t(" 部剧不知道是从哪个网页下的：用 DM 浏览器打开一次那部剧的网页，再点 🔄") : Tr.t("没有要查的连续剧（全集下载过、还在更新的剧才查）"), android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         Tr.toast(a, Tr.t("正在查 ") + n + Tr.t(" 部连续剧有没有新出的集…"), android.widget.Toast.LENGTH_SHORT).show();
         check(a, onChange, true);
     }
@@ -138,6 +177,8 @@ public final class SeriesUpdate {
                     synchronized (have) { for (java.util.Map.Entry<String, Integer> e : have.entrySet()) { JSONObject o = now2.optJSONObject(e.getKey()); if (o != null && o.optInt("total") > e.getValue()) more++; } }
                     String m = more > 0 ? Tr.t("查完了：") + more + Tr.t(" 部剧有新出的集，点那一组的“有 N 集新的 🔄”就开始下载") : Tr.t("查完了：没有新出的集");
                     if (fails[0] > 0) m += Tr.t("；") + fails[0] + Tr.t(" 部打不开网页（网址可能换了，用浏览器打开一次这部剧的网页再刷新）");
+                    int unk = unknown(a);
+                    if (unk > 0) m += Tr.t("；") + unk + Tr.t(" 部不知道是从哪个网页下的（用 DM 浏览器打开一次那部剧的网页，再点 🔄）");
                     Tr.toast(a, m, android.widget.Toast.LENGTH_LONG).show();
                 }
                 return;
@@ -157,6 +198,7 @@ public final class SeriesUpdate {
                         JSONObject old = get(a, d[0]);
                         if (old == null || o.optInt("total") > old.optInt("total") || !o.optString("state").equals(old.optString("state"))) changed[0] = true;
                         save(a, d[0], altTried[0] ? d[1] : null, o.optInt("total"), o.optString("state")); // 用新网址打开的：记下新网址
+                        com.dm.core.DmLog.w("连续剧更新：" + d[0] + " 网页上 " + o.optInt("total") + " 集（" + o.optString("state") + "）" + d[1]);
                         finish.run();
                         return;
                     }
@@ -167,6 +209,7 @@ public final class SeriesUpdate {
                 altTried[0] = true;
                 if (alt != null) { tries[0] = 0; d[1] = alt; w.loadUrl(alt); return; }
                 fails[0]++;
+                com.dm.core.DmLog.w("连续剧更新：" + d[0] + " 的网页打不开或没找到选集 " + d[1]);
                 save(a, d[0], null, -1, null); finish.run(); // 打不开：过 6 小时再试
             });
             w.setWebViewClient(new WebViewClient() {

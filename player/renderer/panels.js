@@ -405,6 +405,13 @@ async function downloadSeries(t, ser, presetName, auto) {
   const none = r.ep === 'none';
   saveSettings({ epMode: none ? 'none' : 'ep' });
   const sr = NameSeq.series(clean(r.name), total, await usedNames(), none);
+  if (auto && presetName) {
+    // 列表里这一组已经有的集数（例如以前叫“《母上攻略》1.ts”）不再下
+    const haveEp = new Set();
+    const lists = [store.get('playlist', []).map((x) => x.name || ''), (window.player && player.hiddenNames ? player.hiddenNames() : []), used];
+    for (const names of lists) for (const n of names) if (seriesKey(n) === presetName) { const e = episodeOf(n); if (e > 0) haveEp.add(e); }
+    for (const x of sr) if (haveEp.has(x.ep)) x.name = null;
+  }
   const todo = sr.filter((x) => x.name && !lockedSet.has(x.ep));
   // 记下这部剧是从哪个网页下的：播放器里每天查 4 次有没有新出的集（用户要求）
   seriesSave(clean(r.name), { url: t.wv.getURL(), total, state: ser.state || '', at: Date.now() });
@@ -471,9 +478,15 @@ async function seriesAdopt() {
   const todo = keys.filter((k) => !all[k]);
   if (!todo.length) return;
   const src = await window.dmp.dmTaskSources().catch(() => []);
+  const hist = store.get('history', []);
+  const norm = (s) => String(s || '').replace(/[《》\s]/g, '');
   for (const k of todo) {
     const t = src.find((x) => x.filename.startsWith(k));
-    if (t) seriesSave(k, { url: t.referer, total: 0, state: '', at: 0 });
+    if (t) { seriesSave(k, { url: t.referer, total: 0, state: '', at: 0 }); continue; }
+    // 下载记录里没有（删掉了）：在浏览记录里找标题是这部剧的网页（例如“母上攻略 - 短剧视频在线观看 | 黄果短剧”）
+    const n = norm(k);
+    const h = hist.find((x) => { const tt = norm(x.title); return /^https?:/.test(x.url || '') && tt.startsWith(n) && (tt.length === n.length || /^[^\p{L}\p{N}]|^(第\d+集|\d)/u.test(tt.slice(n.length))); });
+    if (h) seriesSave(k, { url: h.url, total: 0, state: '', at: 0 });
   }
 }
 /** 后台打开一个网页，看选集（不出声、不弹新标签页） */
@@ -522,7 +535,8 @@ if ($('#plSerUpd')) $('#plSerUpd').onclick = async () => {
   await seriesAdopt();
   const all = seriesAll();
   const names = Object.keys(all).filter((k) => all[k].url && all[k].state !== 'ended');
-  if (!names.length) return toast('没有要查的连续剧（全集下载过、还在更新的剧才查）', 3600);
+  const unk = Object.keys(seriesHave()).filter((k) => !all[k]).length;
+  if (!names.length) return toast(unk ? `有 ${unk} 部剧不知道是从哪个网页下的：用浏览器打开一次那部剧的网页，再点 🔄` : '没有要查的连续剧（全集下载过、还在更新的剧才查）', 5000);
   toast(`正在查 ${names.length} 部连续剧有没有新出的集…`, 3000);
   $('#plSerUpd').classList.add('busy');
   await seriesCheck(true);
@@ -532,7 +546,7 @@ if ($('#plSerUpd')) $('#plSerUpd').onclick = async () => {
   const have = seriesHave();
   const more = Object.keys(after).filter((k) => have[k] && (after[k].total || 0) > have[k]).length;
   if (window.player && player.render) player.render();
-  toast((more ? `查完了：${more} 部剧有新出的集，点那一组的“有 N 集新的 🔄”就开始下载` : '查完了：没有新出的集') + (seriesFails ? `；${seriesFails} 部打不开网页（网址可能换了，用浏览器打开一次这部剧的网页再刷新）` : ''), 6000);
+  toast((more ? `查完了：${more} 部剧有新出的集，点那一组的“有 N 集新的 🔄”就开始下载` : '查完了：没有新出的集') + (seriesFails ? `；${seriesFails} 部打不开网页（网址可能换了，用浏览器打开一次这部剧的网页再刷新）` : '') + (unk ? `；${unk} 部不知道是从哪个网页下的（用浏览器打开一次那部剧的网页，再点 🔄）` : ''), 7000);
 };
 let epJob = null;
 function epStatus(job, text) {

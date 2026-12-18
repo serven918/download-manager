@@ -427,7 +427,25 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
     // ================= 改名 =================
     /** 单个视频改名：只改前面的名字，扩展名不变 */
-    /** 属性：名字、文件位置、大小、下载地址、视频网页（下载地址和视频网页从下载记录里找） */
+    /** 来源：从哪个网站下的（网站名取 DM 浏览器浏览记录里那个网页的标题最后一段，例如“黄果短剧”）；没有下载记录写“快传收到或导入” */
+    private String srcOf(String url, String page) {
+        String p = !page.isEmpty() ? page : url;
+        if (p.isEmpty()) return Tr.t("快传收到或导入的文件");
+        String host = android.net.Uri.parse(p).getHost();
+        String site = "";
+        try {
+            org.json.JSONArray h = new org.json.JSONArray(getSharedPreferences("browser", MODE_PRIVATE).getString("history", "[]"));
+            for (int i = 0; i < h.length() && site.isEmpty(); i++) {
+                org.json.JSONObject o = h.optJSONObject(i);
+                if (o == null || host == null || !host.equals(android.net.Uri.parse(o.optString("url")).getHost())) continue;
+                String[] parts = o.optString("title").split("\\s+[|｜\\-—–_]\\s+");
+                if (parts.length > 1) site = parts[parts.length - 1].trim();
+            }
+        } catch (Exception ignored) { }
+        return Tr.t("网页下载 · ") + (site.isEmpty() ? (host == null ? p : host) : site + "（" + host + "）");
+    }
+
+    /** 属性：名字、来源、文件位置、大小、下载地址、视频网页（下载地址和视频网页从下载记录里找） */
     private void showProps(Item it) {
         String name = it.file.getName();
         String url = "", page = "";
@@ -439,7 +457,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
         final String fu = url, fp = page;
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
-        String[][] rows = {{"名字", name}, {"文件位置", it.file.getAbsolutePath()}, {"大小", com.dm.core.Util.fmtBytes(it.file.length())}, {"下载地址", fu.isEmpty() ? "—" : fu}, {"视频网页", fp.isEmpty() ? "—" : fp}};
+        String[][] rows = {{"名字", name}, {"来源", srcOf(fu, fp)}, {"文件位置", it.file.getAbsolutePath()}, {"大小", com.dm.core.Util.fmtBytes(it.file.length())}, {"下载地址", fu.isEmpty() ? "—" : fu}, {"视频网页", fp.isEmpty() ? "—" : fp}};
         for (String[] r : rows) {
             box.addView(Ui.text(this, Tr.t(r[0]), 12, Ui.MUTED, false), Ui.margins(Ui.lp(-1, -2), this, 0, 8, 0, 2));
             TextView v = Ui.text(this, r[1], 14, Ui.TEXT, false);

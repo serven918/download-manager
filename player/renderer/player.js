@@ -1307,10 +1307,30 @@ const player = (() => {
     else if (id === 'remove') askDelete([it.url]);
     else if (id === 'others') { list = [it]; idx = i === idx ? 0 : -1; saveList(); renderList(); }
   }
-  /** 属性：名字、文件位置、大小、下载地址、视频网页（下载地址和视频网页从电脑 DM 的下载记录里找） */
+  /** 来源：从哪个网站下的（网站名取浏览记录里那个网页的标题最后一段，例如“黄果短剧”）；快传收到的写“快传收到”；其他写“本地文件” */
+  function srcOf(it, info) {
+    const page = info.referer || info.url;
+    if (page) {
+      let host = '';
+      try { host = new URL(page).host; } catch (_) { /* */ }
+      let site = '';
+      for (const h of store.get('history', [])) {
+        let hh = '';
+        try { hh = new URL(h.url).host; } catch (_) { continue; }
+        if (hh !== host || !h.title) continue;
+        const parts = String(h.title).split(/\s+[|｜\-—–_]\s+/);
+        if (parts.length > 1) { site = parts[parts.length - 1].trim(); break; }
+      }
+      return '网页下载 · ' + (site ? `${site}（${host}）` : host || page);
+    }
+    if (/DM快传/.test(it.path || '')) return '快传收到';
+    if (it.remote || /^https?:/.test(it.url || '')) return '网络视频';
+    return '本地文件';
+  }
+  /** 属性：名字、来源、文件位置、大小、下载地址、视频网页（下载地址和视频网页从电脑 DM 的下载记录里找） */
   async function showProps(it) {
     const info = (await window.dmp.dmTaskInfo(it.name).catch(() => null)) || {};
-    const rows = [['名字', it.name], ['文件位置', it.path || it.url], ['大小', it.size ? fmtSize(it.size) : '—'], ['下载地址', info.url || '—'], ['视频网页', info.referer || '—']];
+    const rows = [['名字', it.name], ['来源', srcOf(it, info)], ['文件位置', it.path || it.url], ['大小', it.size ? fmtSize(it.size) : '—'], ['下载地址', info.url || '—'], ['视频网页', info.referer || '—']];
     $('#mTitle').textContent = '属性';
     const body = $('#mBody');
     body.innerHTML = `<div class="props">${rows.map(([k, v]) => `<div class="pr"><span class="pk">${esc(k)}</span><span class="pv" data-no-tr>${esc(v)}</span></div>`).join('')}</div>`;

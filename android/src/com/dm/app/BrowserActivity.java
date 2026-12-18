@@ -1506,7 +1506,11 @@ public final class BrowserActivity extends Activity {
             boolean plain = false, epStyle = false;
             String q = java.util.regex.Pattern.quote(preset);
             for (String n : existingNames()) { if (n.matches(q + "[\\s\\-_]*第.*")) epStyle = true; else if (n.matches(q + "\\d+(\\..*)?")) plain = true; }
-            startSeries(cur, ser, preset, plain && !epStyle, total, locked);
+            // 这一组已经有的集数（例如以前叫“《母上攻略》1.ts”）不再下
+            java.util.Set<Integer> haveEp = new java.util.HashSet<>();
+            for (String n : existingNames()) if (preset.equals(com.dm.core.Series.key(n))) { long e = com.dm.core.Series.episode(n); if (e > 0) haveEp.add((int) e); }
+            java.util.Set<Integer> skipSet = new java.util.HashSet<>(locked);
+            startSeries(cur, ser, preset, plain && !epStyle, total, skipSet, haveEp);
             return;
         }
         String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
@@ -1558,12 +1562,12 @@ public final class BrowserActivity extends Activity {
                     if (base.isEmpty()) base = def;
                     final boolean none = ep.getSelectedItemPosition() == 1;
                     prefs.edit().putString("epMode", none ? "none" : "ep").apply();
-                    startSeries(tab, ser, base, none, total, locked);
+                    startSeries(tab, ser, base, none, total, locked, null);
                 }).show();
     }
 
     /** 开始全集下载：已经下过的、带锁的跳过 */
-    private void startSeries(Tab tab, org.json.JSONObject ser, String base, boolean none, int total, java.util.Set<Integer> locked) {
+    private void startSeries(Tab tab, org.json.JSONObject ser, String base, boolean none, int total, java.util.Set<Integer> locked, java.util.Set<Integer> haveEp) {
         // 记下这部剧是从哪个网页下的：播放器里每天查 4 次有没有新出的集
         SeriesUpdate.save(this, base, tab.web.getUrl(), total, ser.optString("state"));
         String[] sr = com.dm.core.NameSeq.series(base, total, existingNames(), none);
@@ -1571,7 +1575,7 @@ public final class BrowserActivity extends Activity {
         job.url = tab.web.getUrl();
         job.ua = uaOf(tab);
         for (int i = 0; i < sr.length; i++) {
-            if (sr[i] == null) job.skipped.add(i + 1);
+            if (sr[i] == null || (haveEp != null && haveEp.contains(i + 1))) job.skipped.add(i + 1);
             else if (locked.contains(i + 1)) job.locked.add(i + 1);
             else { job.eps.add(i + 1); job.names.add(sr[i]); }
         }
