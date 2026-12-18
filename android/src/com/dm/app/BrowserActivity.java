@@ -65,6 +65,8 @@ import java.util.regex.Pattern;
 public final class BrowserActivity extends Activity {
     private static final String HOME = "dm://home";
     private static final Pattern MEDIA = Pattern.compile("(?i)^[^?#]*\\.(m3u8|mp4|m4v|webm|flv|mkv|mov|mp3|m4a|aac|flac|ogg)([?#].*)?$");
+    /** 地址没有 .mp4 这类后缀、但参数里写明了是视频 / 声音（例如 TikTok：…/video/tos/…?mime_type=video_mp4） */
+    private static final Pattern MEDIA_Q = Pattern.compile("(?i)[?&](mime_type|mime|mimetype|type)=(video|audio)(_|%2f|/)(mp4|webm|mpeg|m4a|aac|ogg)");
     private static final Pattern SKIP = Pattern.compile("(?i)^[^?#]*\\.(ts|m4s|key)([?#].*)?$");
     private static final int MAX_TABS = 20;
 
@@ -484,7 +486,7 @@ public final class BrowserActivity extends Activity {
                         else if (SKIP.matcher(u).matches() && !com.dm.core.Redetect.key(u).toLowerCase(Locale.ROOT).endsWith(".key")) t.dirAt.put(com.dm.core.Redetect.dir(u), now);
                     }
                 }
-                if (prefs.getBoolean("sniff", true) && u.startsWith("http") && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
+                if (prefs.getBoolean("sniff", true) && u.startsWith("http") && (MEDIA.matcher(u).matches() || MEDIA_Q.matcher(u).find()) && !SKIP.matcher(u).matches()) {
                     u = dropRange(u); // Instagram 等把一个视频分成很多段来读：同一个视频只算一个
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
                     synchronized (t.sniffed) { noteMedia(t, u, ref != null ? ref : t.url); }
@@ -1459,7 +1461,7 @@ public final class BrowserActivity extends Activity {
             @Override public void onPageFinished(WebView v, String u) { java.util.concurrent.CountDownLatch l = job.loaded; if (l != null) l.countDown(); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String u = r.getUrl().toString();
-                if (u.startsWith("http") && !r.isForMainFrame() && MEDIA.matcher(u).matches() && !SKIP.matcher(u).matches()) {
+                if (u.startsWith("http") && !r.isForMainFrame() && (MEDIA.matcher(u).matches() || MEDIA_Q.matcher(u).find()) && !SKIP.matcher(u).matches()) {
                     u = dropRange(u);
                     String ref = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Referer") : null;
                     synchronized (job.media) { job.media.add(new String[]{u, ref != null ? ref : job.url, String.valueOf(System.currentTimeMillis())}); }
