@@ -476,6 +476,8 @@ async function runEpJob(job) {
     if (job.locked.length) parts.push(`带锁的第 ${eps(job.locked.sort((a, b) => a - b))} 集要付费或会员才能看，跳过`);
     if (job.missing.length) parts.push(`第 ${eps(job.missing)} 集没找到视频（可能要登录）`);
     epStatus(job, parts.join('；'));
+    // 做完了：过 6 秒自动收起（和安卓 DM 一样）
+    setTimeout(() => { if (epJob === job && $('#epJob')) $('#epJob').remove(); }, 6000);
   }
 }
 window.__dmpEp = { scanEpisodes, downloadSeries, runEpJob, get job() { return epJob; } };

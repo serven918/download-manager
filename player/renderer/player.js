@@ -675,7 +675,11 @@ const player = (() => {
     if (e.ctrlKey || e.metaKey) { if (sel.has(u)) sel.delete(u); else sel.add(u); anchor = i; }
     else if (e.shiftKey && anchor >= 0) {
       sel.clear();
-      for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) if (visible(k)) sel.add(list[k].url);
+      // 按列表上看到的顺序算范围（同名的归成一组后，显示顺序和加进来的顺序不一样；收起的组里的不算）
+      const shown = $$('#plItems .pli').map((d) => Number(d.dataset.i));
+      const a = shown.indexOf(anchor), b = shown.indexOf(i);
+      if (a >= 0 && b >= 0) { for (let k = Math.min(a, b); k <= Math.max(a, b); k++) sel.add(list[shown[k]].url); }
+      else for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) if (visible(k)) sel.add(list[k].url);
     } else {
       // 单击（没按 Ctrl / Shift）：播放这一项，取消多选
       sel.clear();

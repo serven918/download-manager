@@ -1477,6 +1477,8 @@ public final class BrowserActivity extends Activity {
             if (!job.missing.isEmpty()) sb.append(Tr.t("；第 ")).append(epRanges(job.missing)).append(Tr.t(" 集没找到视频（可能要登录）"));
             com.dm.core.DmLog.w(sb.toString());
             epStatus(job, sb.toString());
+            // 做完了：过 6 秒自动收起这一条（用户说的），没点“关闭”也一样
+            runOnUiThread(() -> h.postDelayed(() -> { if (job.over && epJob == job && epBar != null) epBar.setVisibility(View.GONE); }, 6000));
         }, "DM-全集下载").start();
     }
 

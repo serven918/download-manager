@@ -85,7 +85,8 @@ public final class PlayerActivity extends Activity {
     public static void playUrl(Context c, String url, String title, Map<String, String> headers) {
         Bundle b = new Bundle();
         if (headers != null) for (Map.Entry<String, String> e : headers.entrySet()) if (e.getValue() != null) b.putString(e.getKey(), e.getValue());
-        c.startActivity(new Intent(c, PlayerActivity.class).putExtra(EXTRA_URL, url).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_HEADERS, b));
+        c.startActivity(new Intent(c, PlayerActivity.class).putExtra(EXTRA_URL, url).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_HEADERS, b)
+                .putExtra("from", c instanceof BrowserActivity ? "browser" : "library"));
     }
 
     @Override
@@ -212,7 +213,7 @@ public final class PlayerActivity extends Activity {
         LinearLayout top = Ui.row(this);
         top.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 18));
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xCC000000, 0x66000000, 0x00000000}));
-        top.addView(icon(R.drawable.ic_pl_back, v -> finish()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
+        top.addView(icon(R.drawable.ic_pl_back, v -> goBack()), Ui.lp(Ui.dp(this, 44), Ui.dp(this, 44)));
         title = Ui.text(this, "", 15, Color.WHITE, true);
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
@@ -609,7 +610,19 @@ public final class PlayerActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (plRoot != null && plRoot.getVisibility() == View.VISIBLE) { hidePlaylist(); return; }
-        super.onBackPressed();
+        goBack();
+    }
+
+    /** 返回：关掉播放器，回到播放器列表（从浏览器打开的回到浏览器）。
+     *  播放器单独占一个任务（为了画中画），直接关掉会回到桌面，所以要把列表叫到前面来 */
+    private void goBack() {
+        if (inPip()) { finish(); return; }
+        Class<?> to = "browser".equals(getIntent().getStringExtra("from")) ? BrowserActivity.class : LibraryActivity.class;
+        try {
+            startActivity(new Intent(this, to).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("fromPlayer", true));
+            overridePendingTransition(0, 0);
+        } catch (Exception ignored) { }
+        finish();
     }
 
     private void togglePlay() {

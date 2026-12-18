@@ -490,7 +490,10 @@ app.whenReady().then(async () => {
       check(/共 12 集/.test(btn) && /下载 12 集/.test(hint), `连续剧网页的“视频”下拉里有“${btn}”（检测到的视频只有 1 个），提示：${hint.slice(0, 60)}`);
       check(JSON.stringify(got) === JSON.stringify(want), `全集下载：在后台一集一集打开（包括第 2 页 7-12 集），每集的视频交给 DM，名字对得上（${got.length} 集：${got.slice(0, 3).join('，')}…）`);
       check(/带锁的第 10~12 集/.test(status), `带锁的集跳过，最后说清楚：${status}`);
-      await js(`document.querySelector('#epJob [data-a=stop]').click(); closeTab(active); activate(window.__prevTab)`);
+      await sleep(6500);
+      const left = await js(`!!document.querySelector('#epJob')`);
+      check(!left, '全集下载做完：下面那一条过 6 秒自动收起');
+      await js(`closeTab(active); activate(window.__prevTab)`);
       await sleep(800);
     }
 
@@ -600,6 +603,8 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('#plItems .pli.cur .m').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
     await sleep(800);
     check(!(await js(`document.querySelector('video').paused`)), '点正在放（已暂停）的那一项：接着播放');
+    await js(`document.getElementById('video').pause()`); // 下面测多选：先暂停，免得自动播放下一个时列表重画
+    await sleep(300);
     await js(`(() => { const p = document.querySelectorAll('#plItems .pli'); p[0].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); p[2].querySelector('.m').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })); })()`);
     await sleep(200);
     const s1 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, bar: !document.getElementById('plSelBar').hidden, n: document.getElementById('plSelN').textContent })`);
@@ -616,7 +621,8 @@ app.whenReady().then(async () => {
     await shot('p-marquee.png');
     await js(`document.dispatchEvent(new MouseEvent('mouseup', {}))`);
     await sleep(200);
-    const s2 = await js(`({ sel: document.querySelectorAll('#plItems .pli.sel').length, mq: window.__mq })`);
+    // 收起的组里的也算选中（看“已选 N 个”）
+    const s2 = await js(`({ sel: Number((document.getElementById('plSelN').textContent.match(/\\d+/) || [0])[0]), mq: window.__mq })`);
     check(s2.mq === 1 && s2.sel === before, `在列表空白处按下拖动圈选：拖出方框，选中 ${s2.sel}/${before} 个`);
     // 隐藏播放列表，点右下角的列表按钮再显示
     await js(`document.getElementById('plHide').click()`);
@@ -634,7 +640,8 @@ app.whenReady().then(async () => {
     // 按 Delete 也弹出删除对话框：点“只从列表删除”
     await js(`document.querySelector('#modal [data-choose=list]').click()`);
     await sleep(300);
-    const after = await js(`document.querySelectorAll('#plItems .pli').length`);
+    // 收起的组里的也要算上
+    const after = await js(`(() => { let n = document.querySelectorAll('#plItems .pli').length; for (const g of document.querySelectorAll('#plItems .plg:not(.open)')) n += g.dataset.items.split(',').length; return n; })()`);
     check(after === before - 2, `Shift 连选 2 个后按 Delete：从列表移除（${before} 个 → ${after} 个）`);
 
     // 18b. 隐藏视频：文件挪进隐藏文件夹；“已隐藏”里播放、恢复；隐藏密码、管理密码可以改；删除时选只从列表删除还是连文件
