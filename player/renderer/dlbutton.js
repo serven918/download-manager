@@ -14,6 +14,8 @@ function dmDlButton(send) {
     var b = document.createElement('div');
     b.setAttribute('role', 'button');
     b.setAttribute('aria-label', 'DM download');
+    b.setAttribute('translate', 'no');
+    b.className = 'notranslate';
     b.style.cssText = 'position:fixed;z-index:2147483647;width:38px;height:38px;border-radius:19px;background:rgba(0,0,0,.55);'
       + 'box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:pointer;display:none;align-items:center;justify-content:center;'
       + '-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;pointer-events:auto';
@@ -44,8 +46,66 @@ function dmDlButton(send) {
     b.addEventListener('click', fire, true);
     ['pointerdown', 'mousedown', 'touchstart'].forEach(function (n) { b.addEventListener(n, function (e) { e.stopPropagation(); }, true); });
     (document.body || document.documentElement).appendChild(b);
-    return { v: v, b: b };
+    return { v: v, b: b, ib: null };
   }
+  // Instagram：下载图标放在帖子下面那一排（保存图标的左边），和点赞、评论、分享放在一起，不盖在视频上
+  var IG = /(^|\.)instagram\.com$/i.test(location.hostname) || !!window.__dmIgTest; // __dmIgTest：自动测试用
+  var SAVE = 'svg[aria-label="Save"],svg[aria-label="Remove"],svg[aria-label="저장"],svg[aria-label="삭제"],svg[aria-label="保存"],svg[aria-label="取消保存"],svg[aria-label="移除"],svg[aria-label="儲存"]';
+  // 不插进 Instagram 自己的页面里（它的页面是程序一直在重画的，插进去会让它出错、变白），而是浮在保存图标左边
+  function igSave(x) {
+    if (!IG) return null;
+    var art = x.v.closest('article');
+    if (!art) return null;
+    var sv = art.querySelector(SAVE);
+    if (!sv) return null;
+    return sv.closest('[role=button],button,a') || sv;
+  }
+  function igInline(x) {
+    var sb = igSave(x);
+    if (!sb) { if (x.ib) set(x.ib, 'display', 'none'); return null; }
+    if (!x.ib) {
+      var ib = document.createElement('div');
+      ib.setAttribute('role', 'button');
+      ib.setAttribute('aria-label', 'DM download');
+      ib.setAttribute('data-dm-dl', '1');
+      ib.setAttribute('translate', 'no');
+      ib.className = 'notranslate';
+      ib.style.cssText = 'position:fixed;z-index:2147483646;display:none;align-items:center;justify-content:center;width:40px;height:40px;cursor:pointer;-webkit-tap-highlight-color:transparent;color:inherit';
+      var svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '24');
+      svg.setAttribute('height', '24');
+      var p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', 'M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M5 19h14');
+      p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', 'currentColor');
+      p.setAttribute('stroke-width', '2');
+      p.setAttribute('stroke-linecap', 'round');
+      p.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(p);
+      ib.appendChild(svg);
+      var v = x.v;
+      ib.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        try { var src = v.currentSrc || v.src || ''; if (!/^https?:/i.test(src)) src = ''; send(src, isFinite(v.duration) ? v.duration : 0); } catch (y) { /* ignore */ }
+      }, true);
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(function (n) { ib.addEventListener(n, function (e) { e.stopPropagation(); }, true); });
+      x.ib = ib;
+    }
+    var r = sb.getBoundingClientRect();
+    var on = r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+    set(x.ib, 'display', on ? 'flex' : 'none');
+    if (on) {
+      set(x.ib, 'left', Math.round(r.left - 44) + 'px');
+      set(x.ib, 'top', Math.round(r.top + r.height / 2 - 20) + 'px');
+      var c = getComputedStyle(sb).color;
+      if (c && x.ib.style.color !== c) x.ib.style.color = c;
+    }
+    if (!x.ib.isConnected) (document.body || document.documentElement).appendChild(x.ib);
+    return x.ib;
+  }
+  function set(el, k, v) { if (el.style[k] !== v) el.style[k] = v; }
   function update() {
     try {
       var vids = document.querySelectorAll('video');
@@ -56,16 +116,18 @@ function dmDlButton(send) {
       }
       for (var k = btns.length - 1; k >= 0; k--) {
         var x = btns[k];
-        if (!x.v.isConnected) { x.b.remove(); btns.splice(k, 1); continue; }
+        if (!x.v.isConnected) { x.b.remove(); if (x.ib) x.ib.remove(); btns.splice(k, 1); continue; }
+        if (igInline(x)) { set(x.b, 'display', 'none'); continue; } // Instagram 帖子：图标在下面那一排
         var r = x.v.getBoundingClientRect();
         var cs = getComputedStyle(x.v);
         // 太小的（预览小图、广告角标）和看不见的不显示
         var ok = r.width >= 160 && r.height >= 90 && r.bottom > 50 && r.top < innerHeight - 50 && r.right > 50 && r.left < innerWidth - 50
           && cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0' && !document.fullscreenElement;
-        x.b.style.display = ok ? 'flex' : 'none';
+        // 没变化就不动网页：翻译扩展等会盯着网页的变化，一直改会让它们反复重来，网页看起来一闪一闪
+        set(x.b, 'display', ok ? 'flex' : 'none');
         if (ok) {
-          x.b.style.left = Math.round(Math.min(innerWidth - 92, Math.max(4, r.right - 92))) + 'px'; // 比右上角再往左一格，免得挡住网页自己右上角的按钮
-          x.b.style.top = Math.round(Math.min(innerHeight - 46, Math.max(4, r.top + 8))) + 'px';
+          set(x.b, 'left', Math.round(Math.min(innerWidth - 92, Math.max(4, r.right - 92))) + 'px'); // 比右上角再往左一格，免得挡住网页自己右上角的按钮
+          set(x.b, 'top', Math.round(Math.min(innerHeight - 46, Math.max(4, r.top + 8))) + 'px');
         }
         if (!x.b.isConnected) (document.body || document.documentElement).appendChild(x.b);
       }

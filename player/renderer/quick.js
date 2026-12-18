@@ -130,7 +130,6 @@
     const yes = await window.confirmBox(`“${o.from}”想发给你 ${o.files.length} 个文件（${fmtSize(total)}）：\n${names}\n\n接收吗？`, '接收');
     window.dmp.qtAnswer(o.id, yes);
   });
-  $('#tbQuick').onclick = () => open();
   if ($('#btnQuick')) $('#btnQuick').onclick = () => open(); // 浏览器工具栏上（显眼的位置）
   if ($('#plQuick')) $('#plQuick').onclick = () => open(); // 播放列表顶上
   window.__dmpQuick = { open, close, get recvd() { return recvd; } };

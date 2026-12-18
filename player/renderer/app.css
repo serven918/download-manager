@@ -643,3 +643,8 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 #plSelBar b { white-space: nowrap; }
 #plSelBar button { padding: 4px 4px; font-size: 11.5px; }
 #plSelBar { margin: 0 6px 8px; }
+/* 播放列表标题那一排：字都不折行，放不下时“· 16 个”先省略 */
+.pl-head { gap: 4px; padding-left: 12px; }
+.pl-head > b, .pl-head .pl-txt { white-space: nowrap; flex: none; }
+.pl-head #plCount { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-size: 12px; }
+.pl-head .pl-txt { padding: 0 7px; height: 24px; line-height: 24px; }

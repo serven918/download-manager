@@ -652,6 +652,8 @@ public final class BrowserActivity extends Activity {
 
     private void applyPrefs(Tab t) {
         WebSettings s = t.web.getSettings();
+        // 屏幕外的内容也提前画好：滑得快时（Instagram 这类长页面）不容易出现一块块白色、一闪一闪
+        if (android.os.Build.VERSION.SDK_INT >= 23) s.setOffscreenPreRaster(true);
         if (mobileUa == null) mobileUa = s.getUserAgentString();
         s.setTextZoom((int) parseF(prefs.getString("textZoom", "100"), 100));
         boolean desk = prefs.getBoolean("desktopMode", false);

@@ -52,7 +52,8 @@ const CLEAN_JS = `(() => {
     }
   }
   let t = 0;
-  const later = () => { if (!t) t = setTimeout(() => { t = 0; scan(); }, 400); };
+  // 网页一直在变（翻译扩展一段段插译文时）也最多 1.5 秒查一次，在空闲时查：查一次要量整页元素，太频繁会让网页卡、一闪一闪
+  const later = () => { if (!t) t = setTimeout(() => { t = 0; (window.requestIdleCallback || setTimeout)(scan); }, 1500); };
   scan();
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
   setTimeout(scan, 1500); setTimeout(scan, 4000);

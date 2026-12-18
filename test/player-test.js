@@ -137,6 +137,12 @@ const site = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end('<!doctype html><meta charset="utf-8"><title>nag</title><style>html,body{overflow:hidden;margin:0}</style><div id="top"><button>앱 열기</button></div><div id="player" style="position:fixed;inset:0"><video id="v" muted src="/media/a.mp4" style="width:320px;height:180px"></video></div><div id="mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"></div><div id="dlg" style="position:fixed;left:20px;right:20px;top:30%"><div><b>TikTok</b><h3>모든 앱 경험을 해보세요</h3><button>TikTok 열기</button></div></div>');
   }
+  // 像 Instagram 的帖子：视频下面一排点赞、评论、分享、保存
+  if (u.startsWith('/igpost')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>ig</title><script>window.__dmIgTest=1</script><article><video id="v" muted src="/media/${encodeURIComponent('第01集.mp4')}" style="width:480px;height:270px;display:block"></video>
+<section id="bar" style="display:flex"><span><button aria-label="like"><svg aria-label="Like" width="24" height="24"></svg></button></span><span style="flex:1"></span><div><div role="button" id="save"><svg aria-label="Save" width="24" height="24"></svg></div></div></section></article>`);
+  }
   if (u.startsWith('/english')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end('<!doctype html><meta charset="utf-8"><title>English page</title><h1>Hello world</h1><p>The quick brown fox jumps over the lazy dog.</p><p>这一段本来就是中文，不用翻译。</p><ul><li>First item</li><li>Second item</li></ul><pre>code stays</pre>');
@@ -486,6 +492,21 @@ app.whenReady().then(async () => {
       check(has === 'flex' && one.length === 1 && !one[0].items && /第01集\.mp4$/.test(u0), `网页里视频右上角的下载图标：点一下只把这一个交给 DM（${one.length} 个：${one[0] ? (one[0].filename || '') : ''}）`);
     }
 
+    // 15d2. Instagram 帖子：下载图标在下面那一排、保存图标的左边，视频上面不放；点一下只下载这一个
+    {
+      const before = toDM.length;
+      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/igpost')`);
+      await sleep(2500);
+      const wjs = (code) => js(`active.wv.executeJavaScript(${JSON.stringify(code)})`);
+      // 浮在保存图标左边（不插进网页自己的那一排里），视频上面不放
+      const pos = await wjs(`(function(){var bs=[].slice.call(document.querySelectorAll('[aria-label="DM download"]'));var ib=document.querySelector('[data-dm-dl]');var fl=bs.filter(function(b){return !b.hasAttribute('data-dm-dl')&&getComputedStyle(b).display!=='none'}).length;var r=ib&&ib.getBoundingClientRect(),sr=document.getElementById('save').getBoundingClientRect();return {inBar: !!ib && getComputedStyle(ib).display==='flex' && !document.getElementById('bar').contains(ib), beforeSave: !!r && r.right <= sr.left + 2 && Math.abs((r.top+r.height/2)-(sr.top+sr.height/2)) < 3, floating: fl};})()`);
+      await wjs(`document.querySelector('[data-dm-dl]').click()`);
+      for (let i = 0; i < 20 && toDM.length < before + 1; i++) await sleep(250);
+      check(pos.inBar && pos.beforeSave && pos.floating === 0 && toDM.length === before + 1, `Instagram 帖子：下载图标在下面那一排、保存图标左边，视频上不再放；点一下下载这一个（${JSON.stringify(pos)}）`);
+      await js(`closeTab(active); activate(window.__prevTab)`);
+      await sleep(500);
+    }
+
     // 15e. 连续剧网页的“全集下载”：网页上列出几集就下几集（不只是检测到的那一个）；带锁的跳过；在后台一集一集打开
     {
       const before = toDM.length;
@@ -602,7 +623,7 @@ app.whenReady().then(async () => {
     // 17b. 内网快传：顶部工具栏“快传”打开窗口；手机发来文件时问一声，点“接收”后收到、加进播放列表
     {
       const qtm = require('../player/quicktransfer');
-      await js(`document.getElementById('tbQuick').click()`);
+      await js(`document.getElementById('btnQuick').click()`);
       await sleep(1500);
       const me = await js(`document.querySelector('#qtBox .qt-me') ? document.querySelector('#qtBox .qt-me').textContent : ''`);
       const port = Number((/:(\d+)/.exec(me) || [])[1]);

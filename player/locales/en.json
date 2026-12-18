@@ -1563,5 +1563,15 @@
  "每个版本改了什么": "What changed in each version",
  "查看": "View",
  "没有找到更新内容": "No release notes found",
- "⇄ 快传": "⇄ Quick Share"
+ "⇄ 快传": "⇄ Quick Share",
+ "日志只在你点“上传日志”时才传，传到下面这个仓库的 dm-logs 分支。": "The log is uploaded only when you click “Upload log”, to the dm-logs branch of the repository below.",
+ "密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台电脑上。": "To create the key: GitHub → your avatar (top right) → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token. Under Repository access choose “Only select repositories” and pick this repository; under Repository permissions set Contents to “Read and write”. The key is stored encrypted on this PC.",
+ "密钥这样建：GitHub 网页 → 右上角头像 →“设置”→ 左下“开发者设置”→“个人访问令牌”→“细粒度令牌”→“生成新令牌”：“存储库访问”选“仅选择存储库”并选上这个仓库，“存储库权限”里把“内容”设成“读取和写入”。密钥加密存在这台手机上。": "To create the key: GitHub → your avatar → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token; choose this repository and set Contents to “Read and write”. The key is stored only on this phone.",
+ "仓库": "Repository",
+ "GitHub 密钥": "GitHub key",
+ "github_pat_ 开头": "starts with github_pat_",
+ "上传好了": "Uploaded",
+ "没有上传": "Not uploaded",
+ "改设置": "Change settings",
+ "已经填过；不改就留空": "Already entered; leave blank to keep it"
 }
