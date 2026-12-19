@@ -713,6 +713,18 @@ app.whenReady().then(async () => {
       const sr = await sendP; // 配对过：不用点“接收”，直接收
       await sleep(1200);
       const rv = await js(`({ n: __dmpQuick.recvd.length, path: __dmpQuick.recvd[0] && __dmpQuick.recvd[0].path, rows: document.querySelectorAll('#qtRecv .qt-row').length })`);
+      // 收完：屏幕中间弹出“收到 1 个文件”，有文件名、播放、打开文件夹、关闭
+      const rc = await js(`(function(){var m=document.querySelector('.qtrecv-mask');if(!m)return null;var c=m.querySelector('.qtrecv-card').getBoundingClientRect();return {text:m.textContent,btns:[...m.querySelectorAll('button')].map(function(b){return b.textContent}),w:Math.round(c.width),z:+getComputedStyle(m).zIndex};})()`);
+      await shot('p-qtrecv.png');
+      check(rc && /收到 1 个文件/.test(rc.text) && /测试手机/.test(rc.text) && /qt-手机视频\.mp4/.test(rc.text) && rc.btns.join('|') === '▶ 播放|📂 打开文件夹|关闭' && rc.z >= 400, `快传收完：中间弹出“收到 1 个文件”，写着来自谁、文件名，按钮 ${rc && rc.btns.join(' / ')}`);
+      await js(`document.querySelector('.qtrecv-close').click()`);
+      await sleep(200);
+      check(await js(`!document.querySelector('.qtrecv-mask')`), '点“关闭”收起“收到文件”弹窗');
+      await js(`__dmpQtRecvCard('测试电脑', [{name:'a.zip',size:1024,path:'/tmp/a.zip'},{name:'b.jpg',size:2048,path:'/tmp/b.jpg'},{name:'c.pdf',size:1,path:'/tmp/c.pdf'},{name:'d.txt',size:1,path:'/tmp/d.txt'},{name:'e.txt',size:1,path:'/tmp/e.txt'},{name:'f.txt',size:1,path:'/tmp/f.txt'}])`);
+      const rc2 = await js(`(function(){var m=document.querySelector('.qtrecv-mask');return {rows:m.querySelectorAll('.qtrecv-f').length,more:(m.querySelector('.qtrecv-more')||{}).textContent,btns:[...m.querySelectorAll('button')].map(function(b){return b.textContent})};})()`);
+      await shot('p-qtrecv6.png');
+      check(rc2.rows === 5 && /还有 1 个/.test(rc2.more || '') && rc2.btns.join('|') === '📂 打开文件夹|关闭', `收到 6 个不是视频的文件：列 5 个、“还有 1 个”，没有“播放”（按钮 ${rc2.btns.join(' / ')}）`);
+      await js(`document.querySelector('.qtrecv-close').click()`);
       await shot('p-quick.png');
       const inList = await js(`[...document.querySelectorAll('#plItems .pli .m div')].some((d) => /qt-手机视频/.test(d.textContent)) || [...document.querySelectorAll('#plItems .plg')].length > 0`);
       check(port > 0 && sr.ok && rv.n === 1 && rv.rows === 1 && fsx.existsSync(rv.path) && inList,

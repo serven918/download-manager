@@ -64,7 +64,7 @@ public final class DmApp extends Application {
                 // 英文、韩文界面：每个界面打开时装上自动翻译（每个界面只装一次）
                 if (Tr.on() && !translated.containsKey(a)) { translated.put(a, Boolean.TRUE); Tr.watch(a); }
             }
-            @Override public void onActivityResumed(android.app.Activity a) { top = new java.lang.ref.WeakReference<>(a); }
+            @Override public void onActivityResumed(android.app.Activity a) { top = new java.lang.ref.WeakReference<>(a); QuickHub.showPending(a); } // 后台时快传收到的：回来就弹“收到 N 个文件”
             @Override public void onActivityPaused(android.app.Activity a) { }
             @Override public void onActivityStopped(android.app.Activity a) { }
             @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { }

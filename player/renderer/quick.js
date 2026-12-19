@@ -220,8 +220,43 @@
   window.dmp.onQtPaired((d) => { toast(`已和“${d.from}”配对，以后它发的文件直接收`, 4000); renderPairs(); });
   window.dmp.onQtSendProgress((p) => { if (box && $('[data-a=pause]', box) && $('[data-a=pause]', box).textContent === '继续') return; showProg(`正在发送 ${p.i + 1} / ${p.count}：${p.name}`, p.totalSent, p.total); });
   window.dmp.onQtRecvProgress((p) => showProg(`正在接收（来自 ${p.from}）：${p.name}`, p.got, p.size));
-  window.dmp.onQtRecvDone((d) => { showProg('', 0, 0); toast(`收到 ${d.from} 发来的 ${d.count} 个文件，已加进播放列表（下载\\DM快传）`, 5000); });
+  // 收完：屏幕中间弹出“收到 N 个文件”，列出文件，可以播放 / 打开 / 打开文件夹（用户选的样子）
+  let batch = [];
+  const MEDIA = /\.(mp4|mkv|avi|mov|wmv|flv|webm|m4v|rmvb|rm|3gp|mpg|mpeg|ts|m2ts|vob|mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b)$/i;
+  const icOf = (n) => (MEDIA.test(n) ? (/\.(mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b)$/i.test(n) ? '🎵' : '🎬') : /\.(jpe?g|png|gif|webp|bmp|heic|avif)$/i.test(n) ? '🖼' : /\.(zip|rar|7z|tar|gz)$/i.test(n) ? '🗜' : /\.(apk|exe|msi)$/i.test(n) ? '📦' : '📄');
+  let recvCard = null;
+  function showRecvCard(from, files) {
+    if (recvCard) recvCard.close();
+    const media = files.filter((f) => MEDIA.test(f.name));
+    const one = files.length === 1;
+    const m = document.createElement('div');
+    m.className = 'qtpair-mask qtrecv-mask';
+    const rows = files.slice(0, 5).map((f) => `<div class="qtrecv-f"><span class="ic">${icOf(f.name)}</span><span class="n" data-no-tr title="${esc(f.name)}">${esc(f.name)}</span><span class="s">${fmtSize(f.size)}</span></div>`).join('')
+      + (files.length > 5 ? `<div class="qtrecv-more">还有 ${files.length - 5} 个</div>` : '');
+    const main = media.length ? '<button class="qtpair-b yes" data-id="play">▶ 播放</button>' : one ? '<button class="qtpair-b yes" data-id="open">打开</button>' : '';
+    m.innerHTML = `<div class="qtpair-card qtrecv-card"><div class="qtpair-ic">📥</div><h3>收到 ${files.length} 个文件</h3><div class="qtrecv-from">来自：<span data-no-tr>${esc(from)}</span></div><div class="qtrecv-list">${rows}</div><div class="qtpair-btns">${main}<button class="qtpair-b" data-id="dir">📂 打开文件夹</button></div><button class="qtrecv-close" data-id="close">关闭</button></div>`;
+    document.body.appendChild(m);
+    const shut = () => { m.remove(); if (recvCard && recvCard.el === m) recvCard = null; };
+    m.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => {
+      const id = b.dataset.id;
+      if (id === 'play') { if (box) close(); activate(tabs.find((x) => x.pinned)); player.openFiles(media.map((f) => f.path), true); }
+      else if (id === 'open') window.dmp.openPath(files[0].path);
+      else if (id === 'dir') { if (one) window.dmp.showItem(files[0].path); else window.dmp.qtShowDir(); }
+      shut();
+    }; });
+    m.addEventListener('click', (e) => { if (e.target === m) shut(); });
+    recvCard = { el: m, close: shut };
+  }
+  window.__dmpQtRecvCard = showRecvCard; // 测试用
+  window.dmp.onQtRecvDone((d) => {
+    showProg('', 0, 0);
+    const files = batch.filter((f) => f.from === d.from);
+    batch = batch.filter((f) => f.from !== d.from);
+    if (files.length) showRecvCard(d.from, files);
+    else toast(`收到 ${d.from} 发来的 ${d.count} 个文件，已加进播放列表（下载\\DM快传）`, 5000);
+  });
   window.dmp.onQtFile((f) => {
+    batch.push(f);
     recvd.push(f);
     renderRecv();
     player.openFiles([f.path], false); // 加进播放列表，不打断正在看的

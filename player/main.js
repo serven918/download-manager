@@ -826,7 +826,8 @@ async function ensureQt() {
       onPaired: (d) => qtSend('qt-paired', d),
       onProgress: (p) => qtSend('qt-recv-progress', p),
       onFile: (f) => qtSend('qt-file', f),
-      onDone: (d) => qtSend('qt-recv-done', d),
+      // 收完：窗口没在前面就在任务栏闪一下，提醒去看“收到 N 个文件”的弹窗
+      onDone: (d) => { try { if (win && !win.isDestroyed() && !win.isFocused()) win.flashFrame(true); } catch (_) { /* */ } qtSend('qt-recv-done', d); },
     }).then((s) => { qtSvc = s; return s; }).finally(() => { qtStarting = null; });
   }
   return qtStarting;

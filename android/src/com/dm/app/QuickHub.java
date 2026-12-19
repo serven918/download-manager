@@ -102,6 +102,164 @@ public final class QuickHub {
         return out;
     }
 
+    private static final java.util.List<Object[]> batch = new java.util.ArrayList<>(); // 这一次收到的文件：{来自, 文件}
+    private static android.app.Dialog recvCard;
+
+    /** 收完：DM 在前面就在中间弹出“收到 N 个文件”（用户选的样子），不在前面就发通知，点了再弹 */
+    static void showRecv(Context app, String from, java.util.List<File> files) {
+        android.app.Activity a = DmApp.top.get();
+        if (a == null || a.isFinishing() || a.isDestroyed()) { notifyRecv(app, from, files); return; }
+        if (recvCard != null) { try { recvCard.dismiss(); } catch (Exception ignored) { } }
+        recvCard = recvCard(a, from, files);
+    }
+
+    private static String icOf(String n) {
+        String l = n.toLowerCase(java.util.Locale.ROOT);
+        if (l.matches(".*\\.(mp3|flac|wav|aac|m4a|ogg|oga|opus|wma|ape|amr|m4b)$")) return "🎵";
+        if (PlayerActivity.isMedia(n)) return "🎬";
+        if (l.matches(".*\\.(jpe?g|png|gif|webp|bmp|heic|avif)$")) return "🖼";
+        if (l.matches(".*\\.(zip|rar|7z|tar|gz)$")) return "🗜";
+        if (l.matches(".*\\.(apk|exe|msi)$")) return "📦";
+        return "📄";
+    }
+
+    /** “收到 N 个文件”卡片：来自谁、文件列表（最多 5 个）、播放 / 打开、打开文件夹、关闭（不点就不关） */
+    static android.app.Dialog recvCard(android.app.Activity a, String from, java.util.List<File> files) {
+        android.app.Dialog d = new android.app.Dialog(a);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(a);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        int p = com.dm.app.Ui.dp(a, 22);
+        box.setPadding(p, p, p, com.dm.app.Ui.dp(a, 12));
+        box.setBackground(com.dm.app.Ui.gradient(0xFF2B2B4A, 0xFF1D1D33, com.dm.app.Ui.dp(a, 20)));
+        TextView ic = new TextView(a);
+        ic.setText("📥");
+        ic.setTextSize(30);
+        ic.setGravity(android.view.Gravity.CENTER);
+        ic.setBackground(com.dm.app.Ui.gradient(0xFF22C55E, 0xFF0EA5E9, com.dm.app.Ui.dp(a, 32)));
+        box.addView(ic, new android.widget.LinearLayout.LayoutParams(com.dm.app.Ui.dp(a, 64), com.dm.app.Ui.dp(a, 64)));
+        TextView t = com.dm.app.Ui.text(a, Tr.t("收到 ") + files.size() + Tr.t(" 个文件"), 19, android.graphics.Color.WHITE, true);
+        t.setGravity(android.view.Gravity.CENTER);
+        box.addView(t, com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-1, -2), a, 0, 12, 0, 2));
+        TextView fr = com.dm.app.Ui.text(a, Tr.t("来自：") + from, 13, 0xFFC8C8E0, false);
+        fr.setGravity(android.view.Gravity.CENTER);
+        box.addView(fr, com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-1, -2), a, 0, 0, 0, 12));
+        android.widget.LinearLayout list = new android.widget.LinearLayout(a);
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        list.setPadding(com.dm.app.Ui.dp(a, 6), com.dm.app.Ui.dp(a, 4), com.dm.app.Ui.dp(a, 6), com.dm.app.Ui.dp(a, 4));
+        list.setBackground(com.dm.app.Ui.round(0x12FFFFFF, com.dm.app.Ui.dp(a, 12)));
+        for (int i = 0; i < Math.min(5, files.size()); i++) {
+            File f = files.get(i);
+            android.widget.LinearLayout r = new android.widget.LinearLayout(a);
+            r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            r.setPadding(com.dm.app.Ui.dp(a, 6), com.dm.app.Ui.dp(a, 6), com.dm.app.Ui.dp(a, 6), com.dm.app.Ui.dp(a, 6));
+            r.addView(com.dm.app.Ui.text(a, icOf(f.getName()), 14, android.graphics.Color.WHITE, false), com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-2, -2), a, 0, 0, 8, 0));
+            TextView n = com.dm.app.Ui.text(a, f.getName(), 13.5f, android.graphics.Color.WHITE, false);
+            n.setSingleLine();
+            n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            r.addView(n, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
+            r.addView(com.dm.app.Ui.text(a, com.dm.core.Util.fmtBytes(f.length()), 12, 0xFFA8A8C8, false), com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-2, -2), a, 8, 0, 0, 0));
+            list.addView(r);
+        }
+        if (files.size() > 5) list.addView(com.dm.app.Ui.text(a, Tr.t("还有 ") + (files.size() - 5) + Tr.t(" 个"), 12, 0xFFA8A8C8, false), com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-2, -2), a, 34, 2, 0, 4));
+        box.addView(list, com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(-1, -2), a, 0, 0, 0, 16));
+        final java.util.List<File> media = new java.util.ArrayList<>();
+        for (File f : files) if (PlayerActivity.isMedia(f.getName())) media.add(f);
+        final boolean one = files.size() == 1;
+        android.widget.LinearLayout btns = new android.widget.LinearLayout(a);
+        final boolean apk = one && files.get(0).getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk");
+        String main = !media.isEmpty() ? "▶ 播放" : apk ? "安装" : one ? "打开" : null;
+        if (main != null) {
+            TextView b = cardBtn(a, Tr.t(main), true);
+            b.setOnClickListener(v -> {
+                try {
+                    if (!media.isEmpty()) {
+                        java.util.ArrayList<String> pl = new java.util.ArrayList<>();
+                        for (File f : media) pl.add(f.getAbsolutePath());
+                        PlayerActivity.playFile(a, media.get(0), pl);
+                    } else if (apk) installApk(a, files.get(0));
+                    else a.startActivity(Actions.viewIntent(a, files.get(0)));
+                } catch (Exception e) { Tr.toast(a, "打不开这个文件", Toast.LENGTH_SHORT).show(); }
+                d.dismiss();
+            });
+            btns.addView(b, com.dm.app.Ui.margins(new android.widget.LinearLayout.LayoutParams(0, -2, 1), a, 0, 0, 10, 0));
+        }
+        TextView dir = cardBtn(a, Tr.t("📂 打开文件夹"), false);
+        dir.setOnClickListener(v -> { openFolder(a); d.dismiss(); });
+        btns.addView(dir, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
+        box.addView(btns, new android.widget.LinearLayout.LayoutParams(-1, -2));
+        TextView close = com.dm.app.Ui.text(a, Tr.t("关闭"), 14, 0xFFA8A8C8, false);
+        close.setGravity(android.view.Gravity.CENTER);
+        close.setPadding(0, com.dm.app.Ui.dp(a, 12), 0, com.dm.app.Ui.dp(a, 6));
+        close.setOnClickListener(v -> d.dismiss());
+        box.addView(close, new android.widget.LinearLayout.LayoutParams(-1, -2));
+        d.setContentView(box);
+        d.setCancelable(true);
+        d.setOnDismissListener(x -> { if (recvCard == d) recvCard = null; });
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            d.getWindow().setLayout(Math.min(com.dm.app.Ui.dp(a, 360), a.getResources().getDisplayMetrics().widthPixels - com.dm.app.Ui.dp(a, 32)), -2);
+        }
+        d.show();
+        return d;
+    }
+
+    /** 安装快传收到的安装包：还没允许 DM 安装应用的，先打开系统设置让你允许（允许后回来再点“安装”） */
+    static void installApk(android.app.Activity a, File f) {
+        if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
+            Tr.toast(a, "请先允许 DM 安装应用，回来后在快传里点这个文件安装", Toast.LENGTH_LONG).show();
+            try { a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + a.getPackageName()))); } catch (Exception ignored) { }
+            return;
+        }
+        DmLog.w("快传：安装收到的安装包 " + f.getName());
+        a.startActivity(Actions.viewIntent(a, f));
+    }
+
+    private static TextView cardBtn(android.app.Activity a, String text, boolean main) {
+        TextView b = com.dm.app.Ui.text(a, text, 15, android.graphics.Color.WHITE, true);
+        b.setGravity(android.view.Gravity.CENTER);
+        b.setSingleLine();
+        b.setPadding(0, com.dm.app.Ui.dp(a, 12), 0, com.dm.app.Ui.dp(a, 12));
+        b.setBackground(main ? com.dm.app.Ui.gradient(0xFF22C55E, 0xFF16A34A, com.dm.app.Ui.dp(a, 14)) : com.dm.app.Ui.round(0x1FFFFFFF, com.dm.app.Ui.dp(a, 14)));
+        return b;
+    }
+
+    /** 打开 Download/DM 文件夹：先用系统“文件”打开这个文件夹，不行就打开系统的“下载”，再不行就打开 DM 的快传界面 */
+    static void openFolder(android.app.Activity a) {
+        try {
+            android.net.Uri u = android.net.Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FDM");
+            a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(u, android.provider.DocumentsContract.Document.MIME_TYPE_DIR).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            return;
+        } catch (Exception ignored) { }
+        try { a.startActivity(new android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)); return; } catch (Exception ignored) { }
+        try { a.startActivity(new android.content.Intent(a, QuickActivity.class)); } catch (Exception ignored) { }
+    }
+
+    /** DM 不在前面：发通知“收到 N 个文件”，点了打开 DM 再弹出卡片 */
+    private static void notifyRecv(Context app, String from, java.util.List<File> files) {
+        pending = new Object[]{from, files};
+        try {
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(app, DmApp.CH_PROGRESS) : new android.app.Notification.Builder(app);
+            b.setSmallIcon(com.dm.downloader.R.drawable.ic_stat_dm).setContentTitle(Tr.t("收到 ") + files.size() + Tr.t(" 个文件"))
+                    .setContentText(Tr.t("来自：") + from + " · " + files.get(0).getName() + (files.size() > 1 ? "…" : "")).setAutoCancel(true)
+                    .setContentIntent(android.app.PendingIntent.getActivity(app, 9, new android.content.Intent(app, QuickActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK), android.app.PendingIntent.FLAG_IMMUTABLE));
+            ((android.app.NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE)).notify(47127, b.build());
+        } catch (Exception ignored) { }
+    }
+
+    /** DM 在后台时收到的、还没弹过卡片的：回到 DM 时弹 */
+    private static volatile Object[] pending;
+    @SuppressWarnings("unchecked")
+    public static void showPending(android.app.Activity a) {
+        Object[] p = pending;
+        if (p == null) return;
+        pending = null;
+        try { ((android.app.NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(47127); } catch (Exception ignored) { }
+        if (recvCard != null) { try { recvCard.dismiss(); } catch (Exception ignored) { } }
+        recvCard = recvCard(a, (String) p[0], (java.util.List<File>) p[1]);
+    }
+
     private static android.app.Dialog codeCard;
     /** 别人点了“连接”：在最前面的界面上弹出配对码卡片（有“拒绝”）；code 是 null 就收起。DM 不在前面时发通知 */
     private static void showCodeCard(String code, String from) {
@@ -200,6 +358,7 @@ public final class QuickHub {
                 for (Ui u : uis) h.post(() -> u.progress(from, name, got, size));
             }
             @Override public void file(File f, String from) {
+                synchronized (batch) { batch.add(new Object[]{from, f}); }
                 DmApp.mediaChanged(app, f.getAbsolutePath()); // 播放器、“我的文件”里马上能看到
                 for (Ui u : uis) h.post(() -> u.file(f, from));
             }
@@ -207,7 +366,10 @@ public final class QuickHub {
                 hideProgress(app, false);
                 h.post(() -> {
                     for (Ui u : uis) u.done(from, count);
-                    Tr.toast(app, Tr.t("快传：收到 ") + from + Tr.t(" 发来的 ") + count + Tr.t(" 个文件（Download/DM，播放器里就能看到）"), Toast.LENGTH_LONG).show();
+                    java.util.List<File> got = new java.util.ArrayList<>();
+                    synchronized (batch) { for (java.util.Iterator<Object[]> it = batch.iterator(); it.hasNext(); ) { Object[] o = it.next(); if (from.equals(o[0])) { got.add((File) o[1]); it.remove(); } } }
+                    if (got.isEmpty()) { Tr.toast(app, Tr.t("快传：收到 ") + from + Tr.t(" 发来的 ") + count + Tr.t(" 个文件（Download/DM，播放器里就能看到）"), Toast.LENGTH_LONG).show(); return; }
+                    showRecv(app, from, got);
                 });
             }
         });

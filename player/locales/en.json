@@ -1629,5 +1629,10 @@
  "来源": "Source",
  "快传收到": "Received via Quick Share",
  "本地文件": "Local file",
- "更新：马上查所有连续剧有没有新出的集（平时每天自动查 4 次）": "Update: check all series for new episodes now (checked 4 times a day automatically)"
+ "更新：马上查所有连续剧有没有新出的集（平时每天自动查 4 次）": "Update: check all series for new episodes now (checked 4 times a day automatically)",
+ "收到 {0} 个文件": "Received {0} files",
+ "来自：": "From: ",
+ "还有 {0} 个": "{0} more",
+ "▶ 播放": "▶ Play",
+ "📂 打开文件夹": "📂 Open folder"
 }

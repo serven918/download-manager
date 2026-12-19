@@ -264,7 +264,7 @@ public final class QuickActivity extends Activity {
             File f = received.get(i);
             LinearLayout r = row("⬇", f.getName(), Util.fmtBytes(f.length()));
             TextView b = Ui.button(this, Tr.t("播放"), false);
-            b.setOnClickListener(v -> { if (PlayerActivity.isMedia(f.getName())) PlayerActivity.playFile(this, f, null); else try { startActivity(Actions.viewIntent(this, f)); } catch (Exception ignored) { } });
+            b.setOnClickListener(v -> { if (PlayerActivity.isMedia(f.getName())) PlayerActivity.playFile(this, f, null); else if (f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) QuickHub.installApk(this, f); else try { startActivity(Actions.viewIntent(this, f)); } catch (Exception ignored) { } });
             r.addView(b, Ui.lp(-2, -2));
             recvBox.addView(r, Ui.margins(Ui.lp(-1, -2), this, 0, 0, 0, 6));
         }
