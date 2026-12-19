@@ -128,13 +128,13 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         LinearLayout chipRow = Ui.row(this);
         chipScroll.addView(chipRow);
         for (String[] f : fs) {
-            TextView t = Ui.text(this, f[1], 13.5f, Ui.TEXT, false);
+            TextView t = Ui.text(this, f[1], 13, Ui.TEXT, true);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(this, 11), Ui.dp(this, 6), Ui.dp(this, 11), Ui.dp(this, 6));
+            t.setPadding(Ui.dp(this, 9), Ui.dp(this, 5), Ui.dp(this, 9), Ui.dp(this, 5));
             t.setTag(f[0]);
             t.setOnClickListener(v -> { filter = (String) v.getTag(); render(); });
             tabs.add(t);
-            chipRow.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 5, 0));
+            chipRow.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 4, 0));
         }
         tabBar.addView(chipScroll, Ui.lp(0, -2, 1));
         TextView batch = Ui.text(this, "批量删除", 12.5f, 0xFFE5484D, true);
@@ -144,39 +144,6 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         batch.setOnClickListener(v -> setSelecting(true));
         tabBar.addView(batch);
         page.addView(tabBar);
-        // 搜索文件名（和电脑 DM 一样）
-        // 搜索框：圆角、左边放大镜、有字时右边出现 ✕ 一键清空
-        android.widget.EditText search = new android.widget.EditText(this);
-        search.setHint(Tr.t("搜索文件名"));
-        search.setSingleLine(true);
-        search.setTextSize(14);
-        search.setHintTextColor(0xFF9AA4B2);
-        search.setTextColor(Ui.TEXT);
-        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        search.setPadding(Ui.dp(this, 6), Ui.dp(this, 9), Ui.dp(this, 6), Ui.dp(this, 9));
-        search.setBackground(null);
-        TextView mag = Ui.text(this, "🔍", 14, Ui.MUTED, false);
-        TextView clr = Ui.text(this, "✕", 15, 0xFF9AA4B2, true);
-        clr.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        clr.setVisibility(View.GONE);
-        clr.setOnClickListener(v -> search.setText(""));
-        search.addTextChangedListener(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            public void onTextChanged(CharSequence s, int a, int b, int c) { query = s.toString().trim().toLowerCase(java.util.Locale.ROOT); clr.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE); render(); }
-            public void afterTextChanged(android.text.Editable s) { }
-        });
-        LinearLayout sBox = Ui.row(this);
-        sBox.setGravity(Gravity.CENTER_VERTICAL);
-        sBox.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 10), 0);
-        sBox.setBackground(Ui.pill(Ui.soft ? 0xCCFFFFFF : 0xFFF2F4F7, Ui.soft ? 0x22000000 : 0, this));
-        sBox.addView(mag);
-        sBox.addView(search, Ui.lp(0, -2, 1));
-        sBox.addView(clr);
-        LinearLayout sRow = Ui.row(this);
-        sRow.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
-        sRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 8));
-        sRow.addView(sBox, Ui.lp(-1, -2));
-        page.addView(sRow);
         // 静默下载：浏览器里点下载、别的 App 分享过来时不弹“新建下载任务”，直接开始下载
         LinearLayout silentRow = Ui.row(this);
         silentRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -435,8 +402,10 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         for (TextView t : tabs) {
             boolean on = t.getTag().equals(filter);
             // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
-            t.setTextColor(on ? Color.WHITE : 0xFF4E5969);
-            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(Ui.CHIP, 0, this));
+            // 选中的：渐变胶囊、白字、带一点阴影；没选中的：白底细边框、灰字
+            t.setTextColor(on ? Color.WHITE : 0xFF5B6576);
+            t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(Ui.soft ? 0xCCFFFFFF : Color.WHITE, 0xFFE3E7EE, this));
+            t.setElevation(on ? Ui.dp(this, 2) : 0);
         }
     }
 
