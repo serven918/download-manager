@@ -121,52 +121,69 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         LinearLayout tabBar = Ui.row(this);
         tabBar.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
         tabBar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
-        // 和电脑 DM 一样：全部、下载中、未完成、已完成、删除过，再按类型：视频、音乐、压缩包、程序、文档（一行放不下可以左右滑）
-        String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}, {"trash", "删除过"},
-                {"cat:video", "视频"}, {"cat:audio", "音乐"}, {"cat:archive", "压缩包"}, {"cat:program", "程序"}, {"cat:document", "文档"}};
+        // 全部、下载中、未完成、已完成、删除过（不分类型：用户要求）
+        String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}, {"trash", "删除过"}};
         android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(this);
         chipScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chipRow = Ui.row(this);
         chipScroll.addView(chipRow);
         for (String[] f : fs) {
-            TextView t = Ui.text(this, f[1], 14, Ui.TEXT, false);
+            TextView t = Ui.text(this, f[1], 13.5f, Ui.TEXT, false);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6));
+            t.setPadding(Ui.dp(this, 11), Ui.dp(this, 6), Ui.dp(this, 11), Ui.dp(this, 6));
             t.setTag(f[0]);
             t.setOnClickListener(v -> { filter = (String) v.getTag(); render(); });
             tabs.add(t);
-            chipRow.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
+            chipRow.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 5, 0));
         }
         tabBar.addView(chipScroll, Ui.lp(0, -2, 1));
-        TextView batch = Ui.text(this, "批量删除", 13, 0xFFE5484D, true);
+        TextView batch = Ui.text(this, "批量删除", 12.5f, 0xFFE5484D, true);
         batch.setGravity(Gravity.CENTER);
-        batch.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
+        batch.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
         batch.setBackground(Ui.pill(0xFFFFF1F1, 0xFFFFC9C9, this));
         batch.setOnClickListener(v -> setSelecting(true));
         tabBar.addView(batch);
         page.addView(tabBar);
         // 搜索文件名（和电脑 DM 一样）
+        // 搜索框：圆角、左边放大镜、有字时右边出现 ✕ 一键清空
         android.widget.EditText search = new android.widget.EditText(this);
         search.setHint(Tr.t("搜索文件名"));
         search.setSingleLine(true);
         search.setTextSize(14);
-        search.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        search.setBackground(Ui.pill(Ui.CHIP, 0, this));
+        search.setHintTextColor(0xFF9AA4B2);
+        search.setTextColor(Ui.TEXT);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        search.setPadding(Ui.dp(this, 6), Ui.dp(this, 9), Ui.dp(this, 6), Ui.dp(this, 9));
+        search.setBackground(null);
+        TextView mag = Ui.text(this, "🔍", 14, Ui.MUTED, false);
+        TextView clr = Ui.text(this, "✕", 15, 0xFF9AA4B2, true);
+        clr.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        clr.setVisibility(View.GONE);
+        clr.setOnClickListener(v -> search.setText(""));
         search.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-            public void onTextChanged(CharSequence s, int a, int b, int c) { query = s.toString().trim().toLowerCase(java.util.Locale.ROOT); render(); }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { query = s.toString().trim().toLowerCase(java.util.Locale.ROOT); clr.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE); render(); }
             public void afterTextChanged(android.text.Editable s) { }
         });
+        LinearLayout sBox = Ui.row(this);
+        sBox.setGravity(Gravity.CENTER_VERTICAL);
+        sBox.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 10), 0);
+        sBox.setBackground(Ui.pill(Ui.soft ? 0xCCFFFFFF : 0xFFF2F4F7, Ui.soft ? 0x22000000 : 0, this));
+        sBox.addView(mag);
+        sBox.addView(search, Ui.lp(0, -2, 1));
+        sBox.addView(clr);
         LinearLayout sRow = Ui.row(this);
         sRow.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
-        sRow.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), Ui.dp(this, 6));
-        sRow.addView(search, Ui.lp(-1, -2));
+        sRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 8));
+        sRow.addView(sBox, Ui.lp(-1, -2));
         page.addView(sRow);
         // 静默下载：浏览器里点下载、别的 App 分享过来时不弹“新建下载任务”，直接开始下载
         LinearLayout silentRow = Ui.row(this);
         silentRow.setGravity(Gravity.CENTER_VERTICAL);
-        silentRow.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
-        silentRow.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 4));
+        // 静默下载：做成一张圆角小卡片
+        silentRow.setBackground(Ui.panel(this));
+        if (!Ui.soft) silentRow.setElevation(Ui.dp(this, 1));
+        silentRow.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         LinearLayout st = Ui.col(this);
         st.addView(Ui.text(this, "静默下载", 14, Ui.TEXT, true));
         st.addView(Ui.text(this, "点下载链接后不弹出新建窗口，直接开始下载，下载完成也不弹通知（下载视频还是会先问名字）", 12, Ui.MUTED, false));
@@ -182,8 +199,7 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         });
         silentRow.addView(silentSw);
         silentRow.setOnClickListener(v -> silentSw.toggle());
-        page.addView(silentRow);
-        page.addView(Ui.divider(this));
+        page.addView(silentRow, Ui.margins(Ui.lp(-1, -2), this, 12, 0, 12, 4));
 
         // 列表
         FrameLayout listBox = new FrameLayout(this);
