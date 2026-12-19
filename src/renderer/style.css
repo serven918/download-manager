@@ -268,7 +268,7 @@ table.props td { padding: 5px 0; word-break: break-all; vertical-align: top; }
 #propDialog .tab:focus, #settingsDialog .tab:focus { outline: none; }
 
 /* 独立的新建任务窗口 */
-body.addwin { display: block; overflow: auto; background: var(--panel); user-select: none; }
+body.addwin { display: block; overflow: auto; overflow-x: hidden; background: var(--panel); user-select: none; }
 .addwin form { padding: 16px 22px 18px; display: flex; flex-direction: column; gap: 12px; }
 .addhead { display: flex; align-items: center; gap: 10px; }
 .addhead img { width: 26px; height: 26px; }
@@ -277,7 +277,7 @@ body.addwin { display: block; overflow: auto; background: var(--panel); user-sel
 /* 文件名 + 锁定的扩展名 */
 .namebox { display: flex; align-items: stretch; }
 .namebox input { flex: 1; min-width: 0; }
-#addEp { flex: none; margin-left: 6px; }
+#addEp { flex: none; width: auto; min-width: 76px; margin-left: 6px; } /* 不能用下拉框通用的 width:100%：会把名字框挤没、窗口出横向滚动条 */
 .namebox input:has(+ .extfix:not([style*="none"])) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .extfix { flex: none; display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--line); border-left: 0;
   border-radius: 0 6px 6px 0; background: var(--row-hover); color: var(--muted); font-size: 13px; cursor: not-allowed; }

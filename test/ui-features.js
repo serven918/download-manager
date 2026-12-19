@@ -291,6 +291,8 @@ app.whenReady().then(async () => {
   check(sdlg2.open && list3.length === beforeV && /静默测试剧-第1集/.test(sdlg2.name || ''), `开着“静默下载”，单个网页视频还是弹出新建窗口起名（名字“${sdlg2.name}”）`);
   const epUi = await ajs(`(() => { const s = document.getElementById('addEp'); const shown = !s.hidden; s.value = 'none'; s.dispatchEvent(new Event('change')); const a = document.getElementById('addName').value; s.value = 'ep'; s.dispatchEvent(new Event('change')); return { shown, none: a, ep: document.getElementById('addName').value }; })()`);
   check(epUi.shown && epUi.none === '静默测试剧' && epUi.ep === '静默测试剧-第1集', `新建窗口名字后面有“第N集 / 无”：选“无”是“${epUi.none}”，选“第N集”是“${epUi.ep}”`);
+  const epW = await ajs(`(() => { const n = document.getElementById('addName').getBoundingClientRect(), e = document.getElementById('addEp').getBoundingClientRect(); return { name: Math.round(n.width), ep: Math.round(e.width), over: document.documentElement.scrollWidth > window.innerWidth + 1 }; })()`);
+  check(epW.name > 200 && epW.ep < 160 && !epW.over, `“第N集”下拉框不把名字框挤没、窗口没有横向滚动条（名字框 ${epW.name}，下拉框 ${epW.ep}，横向滚动 ${epW.over}）`);
   await ajs(`document.getElementById('addCancel').click()`); // 只看弹不弹窗，不加进列表（后面换语言的检查会把中文文件名当成没翻译）
   await sleep(500);
   await js(`document.getElementById('silentDl').click()`);
