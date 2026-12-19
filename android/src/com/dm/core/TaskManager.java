@@ -86,16 +86,7 @@ public final class TaskManager {
             }
         }
         DmLog.w("任务列表读取完成，共 " + tasks.size() + " 个");
-        Object tl = readAny(trashFile);
-        if (tl instanceof List) for (Object o : (List<?>) tl) {
-            try {
-                @SuppressWarnings("unchecked") Map<String, Object> mm = (Map<String, Object>) o;
-                Task t = Task.fromMap(mm);
-                t.wasState = mm.get("wasState") instanceof String ? (String) mm.get("wasState") : t.state;
-                t.deletedAt = mm.get("deletedAt") instanceof Number ? ((Number) mm.get("deletedAt")).longValue() : 0;
-                trash.add(t);
-            } catch (Exception ignored) { }
-        }
+        if (trashFile.exists() && trashFile.delete()) DmLog.w("“删除过”已经去掉了：删掉以前记下的 trash.json");
         ticker = new Thread(this::tickLoop, "dm-tick");
         ticker.setDaemon(true);
         ticker.start();
@@ -232,7 +223,6 @@ public final class TaskManager {
                 t.removed = true;
                 t.pauseTo = Task.PAUSED;
                 gone.add(t);
-                toTrash(t);
                 Engine e = active.get(id);
                 if (e != null) stops.add(e);
             }
@@ -308,7 +298,6 @@ public final class TaskManager {
         synchronized (this) {
             for (Task t : tasks) if (Task.DONE.equals(t.state)) done.add(t);
             tasks.removeAll(done);
-            for (Task t : done) toTrash(t);
             dirty = true;
         }
         fire();

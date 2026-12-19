@@ -121,22 +121,23 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         LinearLayout tabBar = Ui.row(this);
         tabBar.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
         tabBar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
-        // 全部、下载中、未完成、已完成、删除过（不分类型：用户要求）
-        String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}, {"trash", "删除过"}};
-        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(this);
-        chipScroll.setHorizontalScrollBarEnabled(false);
+        // 全部、下载中、未完成、已完成（不分类型；“删除过”去掉了：用户要求）。四个一样宽排满一行，名字后面是个数
+        String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}};
         LinearLayout chipRow = Ui.row(this);
-        chipScroll.addView(chipRow);
         for (String[] f : fs) {
             TextView t = Ui.text(this, f[1], 13, Ui.TEXT, true);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(Ui.dp(this, 9), Ui.dp(this, 5), Ui.dp(this, 9), Ui.dp(this, 5));
+            t.setSingleLine();
+            // 个数多了（例如“未完成 128”）放不下就自动把字变小一点，不会被切掉
+            if (android.os.Build.VERSION.SDK_INT >= 26) t.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            t.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
             t.setTag(f[0]);
+            t.setContentDescription(f[1]);
             t.setOnClickListener(v -> { filter = (String) v.getTag(); render(); });
             tabs.add(t);
-            chipRow.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 4, 0));
+            chipRow.addView(t, Ui.margins(Ui.lp(0, -2, 1), this, 0, 0, 5, 0));
         }
-        tabBar.addView(chipScroll, Ui.lp(0, -2, 1));
+        tabBar.addView(chipRow, Ui.lp(0, -2, 1));
         TextView batch = Ui.text(this, "批量删除", 12.5f, 0xFFE5484D, true);
         batch.setGravity(Gravity.CENTER);
         batch.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
@@ -390,20 +391,30 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         shown.clear();
         int active = 0;
         double speed = 0;
-        if ("trash".equals(filter)) for (Task t : m.trash()) if (query.isEmpty() || (t.filename != null && t.filename.toLowerCase(java.util.Locale.ROOT).contains(query))) shown.add(t);
+        if (!"all".equals(filter) && !"active".equals(filter) && !"unfinished".equals(filter) && !"done".equals(filter)) filter = "all";
+        int nActive = 0, nUnf = 0, nDone = 0;
         for (Task t : all) {
-            if (!"trash".equals(filter) && matches(t)) shown.add(t);
+            if (matches(t)) shown.add(t);
+            if (Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state)) nActive++;
+            if (Task.DONE.equals(t.state)) nDone++; else nUnf++;
             if (Task.DOWNLOADING.equals(t.state)) { active++; speed += t.speed; }
         }
         adapter.notifyDataSetChanged();
         empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
- empty.setText("trash".equals(filter) ? Tr.t("没有删除过的任务") : all.isEmpty() ? "还没有下载任务\n\n点右下角的 ＋ 新建任务\n或者在浏览器里把链接“分享”给 DM\n复制下载地址后打开 DM 也会提示" : "这里没有任务");
+ empty.setText(all.isEmpty() ? "还没有下载任务\n\n点右下角的 ＋ 新建任务\n或者在浏览器里把链接“分享”给 DM\n复制下载地址后打开 DM 也会提示" : "这里没有任务");
         subtitle.setText(active > 0 ? active + " 个下载中 · ↓ " + Util.fmtBytes((long) speed) + "/s" : "Download Manager · " + all.size() + " 个任务");
         for (TextView t : tabs) {
             boolean on = t.getTag().equals(filter);
             // 筛选：选中的是蓝紫渐变胶囊 + 白字，其他是浅灰胶囊
             // 选中的：渐变胶囊、白字、带一点阴影；没选中的：白底细边框、灰字
             t.setTextColor(on ? Color.WHITE : 0xFF5B6576);
+            String tag = (String) t.getTag();
+            int n = "active".equals(tag) ? nActive : "unfinished".equals(tag) ? nUnf : "done".equals(tag) ? nDone : all.size();
+            String label = Tr.t(String.valueOf(t.getContentDescription()));
+            android.text.SpannableString sp = new android.text.SpannableString(label + " " + n);
+            sp.setSpan(new android.text.style.RelativeSizeSpan(0.8f), label.length(), sp.length(), 0);
+            sp.setSpan(new android.text.style.ForegroundColorSpan(on ? 0xDDFFFFFF : 0xFF98A2B3), label.length(), sp.length(), 0);
+            t.setText(sp);
             t.setBackground(on ? Ui.gradient(Ui.GRAD_A, Ui.GRAD_B, Ui.dp(this, 100)) : Ui.pill(Ui.soft ? 0xCCFFFFFF : Color.WHITE, 0xFFE3E7EE, this));
             t.setElevation(on ? Ui.dp(this, 2) : 0);
         }
