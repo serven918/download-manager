@@ -1219,9 +1219,9 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
                     final String surl = si.optString("url");
                     sb.setOnClickListener(v -> startActivity(new android.content.Intent(a, BrowserActivity.class).putExtra("url", surl).putExtra("action", "seriesUpdate").putExtra("seriesName", gname)));
                 } else if ("ended".equals(si.optString("state"))) {
-                    sb = Ui.text(a, Tr.t("已完结"), 11, 0xFF8A94A6, false);
+                    sb = statePill(a, Tr.t("已完结"), true);
                 } else if ("updating".equals(si.optString("state"))) {
-                    sb = Ui.text(a, Tr.t("更新中"), 11, 0xFFD97706, true);
+                    sb = statePill(a, Tr.t("更新中"), false);
                 } else sb = null;
                 if (sb != null) row.addView(sb, Ui.margins(Ui.lp(-2, -2), a, 6, 0, 0, 0));
             }
@@ -1254,4 +1254,16 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
 
     @SuppressWarnings("unused")
     private static Map<String, String> none() { return new HashMap<>(); }
+
+    /** “更新中”（橙字、浅橙底、细橙边的小胶囊，和电脑播放器一样）/“已完结”（灰色） */
+    static TextView statePill(android.content.Context c, String text, boolean ended) {
+        TextView t = Ui.text(c, text, 11.5f, ended ? 0xFF9CA3AF : 0xFFF59E0B, true);
+        t.setPadding(Ui.dp(c, 8), Ui.dp(c, 3), Ui.dp(c, 8), Ui.dp(c, 3));
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(ended ? 0x249CA3AF : 0x24F59E0B);
+        g.setStroke(Ui.dp(c, 1), ended ? 0x449CA3AF : 0x55F59E0B);
+        g.setCornerRadius(Ui.dp(c, 12));
+        t.setBackground(g);
+        return t;
+    }
 }

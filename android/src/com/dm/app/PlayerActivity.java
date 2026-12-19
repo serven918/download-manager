@@ -484,17 +484,111 @@ public final class PlayerActivity extends Activity {
         if (target != null) plScroll.post(() -> plScroll.scrollTo(0, Math.max(0, target.getTop() - Ui.dp(this, 80))));
     }
 
+    /** 播放时的列表：同一部剧收成一组（和播放器列表一样：名字、几个视频、更新中 / 有 N 集新的、＋ / －），正在播放的那组打开 */
+    private final java.util.Set<String> plOpen = new java.util.HashSet<>(), plClosed = new java.util.HashSet<>();
+
     /** 把播放列表的每一行放进面板，返回正在播放的那一行 */
     private View fillPlaylist() {
         plTitle.setText("播放列表 · " + playlist.size() + " 个");
         plList.removeAllViews();
-        View curRow = null;
+        // 分组：名字去掉集数一样的（至少 2 个）是一组，按第一次出现的顺序
+        java.util.LinkedHashMap<String, List<Integer>> groups = new java.util.LinkedHashMap<>();
+        String[] keys = new String[playlist.size()];
         for (int i = 0; i < playlist.size(); i++) {
-            View row = playlistRow(i);
-            if (i == index) curRow = row;
-            plList.addView(row);
+            keys[i] = com.dm.core.Series.key(new File(playlist.get(i)).getName());
+            if (!keys[i].isEmpty()) { List<Integer> l = groups.get(keys[i]); if (l == null) groups.put(keys[i], l = new ArrayList<>()); l.add(i); }
+        }
+        String curKey = index >= 0 && index < keys.length ? keys[index] : "";
+        View curRow = null;
+        java.util.Set<String> done = new java.util.HashSet<>();
+        for (int i = 0; i < playlist.size(); i++) {
+            String k = keys[i];
+            List<Integer> g = k.isEmpty() ? null : groups.get(k);
+            if (g == null || g.size() < 2) {
+                View row = playlistRow(i);
+                if (i == index) curRow = row;
+                plList.addView(row);
+                continue;
+            }
+            if (!done.add(k)) continue;
+            boolean hasCur = k.equals(curKey);
+            boolean open = hasCur ? !plClosed.contains(k) : plOpen.contains(k);
+            View head = groupHead(k, g, open, hasCur);
+            plList.addView(head);
+            if (hasCur && !open) curRow = head;
+            if (!open) continue;
+            LinearLayout box = Ui.col(this);
+            box.setPadding(Ui.dp(this, 12), 0, 0, Ui.dp(this, 4));
+            for (int j : g) {
+                View row = playlistRow(j);
+                if (j == index) curRow = row;
+                box.addView(row);
+            }
+            plList.addView(box);
         }
         return curRow;
+    }
+
+    /** 一组的标题行：剧名、几个视频、连续剧更新的标记、＋ / －（点这一行展开 / 收起） */
+    private View groupHead(String key, List<Integer> g, boolean open, boolean hasCur) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(hasCur ? 0x222F6BFF : 0x14FFFFFF);
+        bg.setCornerRadius(Ui.dp(this, 12));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(Ui.dp(this, 12));
+        row.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF), bg, mask));
+        TextView ic = Ui.text(this, hasCur ? "▶" : "📁", hasCur ? 15 : 15, 0xFF5B8CFF, true);
+        ic.setGravity(Gravity.CENTER);
+        row.addView(ic, Ui.lp(Ui.dp(this, 30), -2));
+        LinearLayout mid = Ui.col(this);
+        TextView name = Ui.text(this, key, 15, hasCur ? 0xFF8FB0FF : Color.WHITE, true);
+        name.setSingleLine();
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mid.addView(name);
+        // 看到第几集：这组里看过的最后一集
+        int seen = 0;
+        for (int j : g) if (Progress.pos(prefs, playlist.get(j)) > 0) seen++;
+        String sub = g.size() + Tr.t(" 个视频") + (seen > 0 ? " · " + Tr.t("看过 ") + seen + Tr.t(" 个") : "");
+        mid.addView(Ui.text(this, sub, 12, 0x88FFFFFF, false), Ui.margins(Ui.lp(-2, -2), this, 0, 3, 0, 0));
+        row.addView(mid, Ui.lp(0, -2, 1));
+        // 连续剧更新：和播放器列表一样
+        org.json.JSONObject si = SeriesUpdate.get(this, key);
+        if (si != null) {
+            int more = si.optInt("total") - g.size();
+            TextView tag = null;
+            if (more > 0) {
+                tag = Ui.text(this, Tr.t("有 ") + more + Tr.t(" 集新的 🔄"), 12, Color.WHITE, true);
+                tag.setBackground(Ui.gradient(0xFFF59E0B, 0xFFEF4444, Ui.dp(this, 14)));
+                final String surl = si.optString("url");
+                tag.setOnClickListener(v -> startActivity(new android.content.Intent(this, BrowserActivity.class).putExtra("url", surl).putExtra("action", "seriesUpdate").putExtra("seriesName", key)));
+            } else if ("updating".equals(si.optString("state"))) {
+                tag = LibraryActivity.statePill(this, Tr.t("更新中"), false);
+            } else if ("ended".equals(si.optString("state"))) {
+                tag = LibraryActivity.statePill(this, Tr.t("已完结"), true);
+            }
+            if (tag != null) {
+                if (more > 0) tag.setPadding(Ui.dp(this, 9), Ui.dp(this, 5), Ui.dp(this, 9), Ui.dp(this, 5));
+                row.addView(tag, Ui.margins(Ui.lp(-2, -2), this, 6, 0, 0, 0));
+            }
+        }
+        TextView arr = Ui.text(this, open ? "－" : "＋", 18, 0xFFE5484D, true);
+        arr.setGravity(Gravity.CENTER);
+        row.addView(arr, Ui.margins(Ui.lp(Ui.dp(this, 24), -2), this, 6, 0, 0, 0));
+        row.setOnClickListener(v -> {
+            if (hasCur) { if (open) plClosed.add(key); else plClosed.remove(key); }
+            else { if (open) plOpen.remove(key); else plOpen.add(key); }
+            int y = plScroll.getScrollY();
+            fillPlaylist();
+            plScroll.post(() -> plScroll.scrollTo(0, y));
+        });
+        LinearLayout wrap = Ui.col(this);
+        wrap.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
+        wrap.addView(row);
+        return wrap;
     }
 
     /** 播放列表里删除一个：可以只从列表删除（文件还在），或连文件一起删除 */
