@@ -518,7 +518,7 @@ public final class BrowserActivity extends Activity {
                         v.evaluateJavascript("window.__dmHold=" + parseF(prefs.getString("holdSpeed", "2"), 2f) + ";", null);
                         v.evaluateJavascript(VIDEO_JS, null);
                     }
-                    if (adBlockOn(u)) { v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); String ia = assetJs("igads.js"); if (ia != null) v.evaluateJavascript(ia, null); } // 隐藏网页里的广告位、信息流里的广告帖子
+                    if (adBlockOn(u)) { if (!isInstagram(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); String ia = assetJs("igads.js"); if (ia != null) v.evaluateJavascript(ia, null); } // 隐藏网页里的广告位、信息流里的广告帖子
                     // 网页右边的“译”悬浮按钮（和沉浸式翻译一样，assets/trball.js 和电脑 DM-player 同一份）
                     if (prefs.getBoolean("trBall", true) && u != null && u.startsWith("http") && assetJs("trball.js") != null)
                         v.evaluateJavascript(assetJs("trball.js") + ";dmTrBall(function(){DM.trToggle()}," + t.trOn + ");", null);
@@ -555,12 +555,14 @@ public final class BrowserActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 String u = r.getUrl().toString();
                 // 广告拦截：广告、弹窗广告、跟踪统计的请求直接返回空内容
-                if (!r.isForMainFrame() && adBlockOn(t.url) && com.dm.core.AdBlock.isAd(u, hostOf(t.url))) {
+                // Instagram 不拦它的请求、不用通用的去广告（拦了它会一直重试、重画，网页一闪一闪），广告只用专门的办法去掉
+                final boolean ig = isInstagram(t.url);
+                if (!ig && !r.isForMainFrame() && adBlockOn(t.url) && com.dm.core.AdBlock.isAd(u, hostOf(t.url))) {
                     t.blocked++;
                     return new WebResourceResponse("text/plain", "utf-8", new java.io.ByteArrayInputStream(new byte[0]));
                 }
                 // 导入的广告拦截扩展（例如 AdGuard）的拦截规则
-                if (!r.isForMainFrame() && adBlockOn(t.url) && u.startsWith("http")) {
+                if (!ig && !r.isForMainFrame() && adBlockOn(t.url) && u.startsWith("http")) {
                     String accept = r.getRequestHeaders() != null ? r.getRequestHeaders().get("Accept") : null;
                     if (com.dm.core.ExtRules.shouldBlock(u, t.url, com.dm.core.ExtRules.guessType(u, accept, false))) {
                         t.blocked++;
@@ -1034,6 +1036,12 @@ public final class BrowserActivity extends Activity {
     }
 
     /** 这个网页要不要拦广告：总开关打开，并且没有把这个网站设为“不屏蔽” */
+    /** Instagram 的网页 */
+    static boolean isInstagram(String url) {
+        String h = hostOf(url);
+        return h != null && (h.equals("instagram.com") || h.endsWith(".instagram.com"));
+    }
+
     private boolean adBlockOn(String pageUrl) {
         if (pageUrl == null || !pageUrl.startsWith("http")) return false;
         return prefs.getBoolean("adblock", true) && !adAllowed(hostOf(pageUrl));

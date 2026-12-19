@@ -246,7 +246,7 @@ function setupBrowserSession() {
     // 扩展的拦截规则（例如 AdGuard 的广告规则）
     let pageUrl = '';
     try { const wc = details.webContentsId != null ? webContents.fromId(details.webContentsId) : null; pageUrl = details.resourceType === 'mainFrame' ? '' : (wc ? wc.getURL() : '') || details.referrer || ''; } catch (_) { /* ignore */ }
-    const extHit = require('./ext-compat').check(details.url, pageUrl, details.resourceType);
+    const extHit = isInstagram((() => { try { return new URL(pageUrl).hostname; } catch (_) { return ''; } })()) ? null : require('./ext-compat').check(details.url, pageUrl, details.resourceType); // Instagram 不用扩展的拦截规则
     if (extHit === 'block') {
       blockedCount.set(details.webContentsId, (blockedCount.get(details.webContentsId) || 0) + 1);
       return cb({ cancel: true });
@@ -254,7 +254,8 @@ function setupBrowserSession() {
     if (extHit === 'upgrade') return cb({ redirectURL: details.url.replace(/^http:/, 'https:') });
     if (details.resourceType !== 'mainFrame' && settings.adblock) {
       const host = pageHostOf(details);
-      if (!adAllowed(host) && adblock.isAd(details.url, host)) {
+      // Instagram 不拦它的请求（拦了它会一直重试、重画，网页一闪一闪），广告只用专门的办法去掉
+      if (!isInstagram(host) && !adAllowed(host) && adblock.isAd(details.url, host)) {
         blockedCount.set(details.webContentsId, (blockedCount.get(details.webContentsId) || 0) + 1);
         return cb({ cancel: true });
       }
@@ -620,6 +621,7 @@ ipcMain.handle('install-update', async (_e, info) => {
 
 // 网页里的右键菜单、快捷键、新窗口
 const FEED_ADS_JS = fs.readFileSync(path.join(__dirname, 'feedads.js'), 'utf8'); // 和安卓 DM 同一份
+const isInstagram = (host) => /(^|\.)instagram\.com$/i.test(String(host || ''));
 const IG_ADS_JS = fs.readFileSync(path.join(__dirname, 'igads.js'), 'utf8'); // Instagram 往下刷时新来的广告在数据里就去掉（和安卓 DM 同一份）
 const APP_NAG_JS = fs.readFileSync(path.join(__dirname, 'appnag.js'), 'utf8'); // TikTok、抖音网页里催你“打开 App”的弹窗（和安卓 DM 同一份）
 const epWorkers = new Set(); // 全集下载在后台打开的网页：不弹新标签页
@@ -637,8 +639,10 @@ app.on('web-contents-created', (_e, wc) => {
     const host = (() => { try { return new URL(wc.getURL()).hostname; } catch (_) { return ''; } })();
     wc.executeJavaScript((process.env.DMP_TEST ? 'window.__dmNagAll=1;' : '') + APP_NAG_JS, true).catch(() => {});
     if (settings.adblock && !adAllowed(host)) {
-      wc.insertCSS(adblock.CSS).catch(() => {});
-      wc.executeJavaScript(adblock.CLEAN_JS, true).catch(() => {}); // 去掉浮动的“下载 APP”之类的推广
+      if (!isInstagram(host)) { // Instagram 不用通用的去广告（会把它的东西也藏掉、让它重画）
+        wc.insertCSS(adblock.CSS).catch(() => {});
+        wc.executeJavaScript(adblock.CLEAN_JS, true).catch(() => {}); // 去掉浮动的“下载 APP”之类的推广
+      }
       wc.executeJavaScript(FEED_ADS_JS, true).catch(() => {}); // Instagram 等信息流里标着“광고 / Sponsored / 广告”的帖子
       wc.executeJavaScript(IG_ADS_JS, true).catch(() => {}); // Instagram 往下刷时新来的广告：数据里就去掉，不留空白
     }
