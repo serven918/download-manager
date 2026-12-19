@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('dmp', {
   epWorker: (id, on) => ipcRenderer.send('ep-worker', id, on),
   translate: call('translate'),
   onExtOpenTab: on('ext-open-tab'),
+  note: call('note'),
   exportLog: call('export-log'),
   changelog: call('changelog'),
   logupConfig: call('logup-config'),

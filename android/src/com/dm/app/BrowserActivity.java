@@ -1502,6 +1502,26 @@ public final class BrowserActivity extends Activity {
 
     private void downloadSeries(org.json.JSONObject ser) { downloadSeries(ser, null, false); }
 
+    /** 剧名比较：去掉书名号和空格（“《母上攻略》”和“母上攻略”是同一部） */
+    private static String serNorm(String s) { return s == null ? "" : s.replaceAll("[《》\\s]", ""); }
+
+    /** 全集下载的默认名字：网页标题去掉“第2集”这类集数和外面的书名号（在第 2 集的网页点全集下载，不能起成“《剧名》第2集-第1集”） */
+    static String seriesBase(String title) {
+        String s = title == null ? "" : title.trim();
+        String k = com.dm.core.Series.key(s);
+        if (!k.isEmpty()) s = k;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^《([^《》]+)》$").matcher(s);
+        return (m.find() ? m.group(1) : s).trim();
+    }
+
+    /** 这部剧已经有的集数（列表里、下载里，名字写法不一样也算，例如“《母上攻略》1.ts”）：自动更新和自己点全集下载都跳过 */
+    private java.util.Set<Integer> haveEps(String name) {
+        java.util.Set<Integer> have = new java.util.HashSet<>();
+        String want = serNorm(name);
+        for (String n : existingNames()) if (!want.isEmpty() && want.equals(serNorm(com.dm.core.Series.key(n)))) { long e = com.dm.core.Series.episode(n); if (e > 0 && e < Integer.MAX_VALUE) have.add((int) e); }
+        return have;
+    }
+
     /** preset：名字（播放器里点“有 N 集新的 🔄”过来的，用原来的剧名，已经下过的自动跳过） */
     private void downloadSeries(org.json.JSONObject ser, String preset, boolean auto) {
         if (epJob != null && !epJob.over) { Tr.toast(this, "上一个全集下载还没完，请等它做完或先停止", Toast.LENGTH_LONG).show(); return; }
@@ -1515,13 +1535,12 @@ public final class BrowserActivity extends Activity {
             String q = java.util.regex.Pattern.quote(preset);
             for (String n : existingNames()) { if (n.matches(q + "[\\s\\-_]*第.*")) epStyle = true; else if (n.matches(q + "\\d+(\\..*)?")) plain = true; }
             // 这一组已经有的集数（例如以前叫“《母上攻略》1.ts”）不再下
-            java.util.Set<Integer> haveEp = new java.util.HashSet<>();
-            for (String n : existingNames()) if (preset.equals(com.dm.core.Series.key(n))) { long e = com.dm.core.Series.episode(n); if (e > 0) haveEp.add((int) e); }
+            java.util.Set<Integer> haveEp = haveEps(preset);
             java.util.Set<Integer> skipSet = new java.util.HashSet<>(locked);
             startSeries(cur, ser, preset, plain && !epStyle, total, skipSet, haveEp);
             return;
         }
-        String t = cur.web.getTitle() != null ? cleanTitle(cur.web.getTitle()) : "";
+        String t = cur.web.getTitle() != null ? seriesBase(cleanTitle(cur.web.getTitle())) : "";
         final String def = preset != null && !preset.isEmpty() ? preset : t.isEmpty() ? "视频" : t;
         android.widget.EditText et = new android.widget.EditText(this);
         et.setSingleLine();
@@ -1570,7 +1589,7 @@ public final class BrowserActivity extends Activity {
                     if (base.isEmpty()) base = def;
                     final boolean none = ep.getSelectedItemPosition() == 1;
                     prefs.edit().putString("epMode", none ? "none" : "ep").apply();
-                    startSeries(tab, ser, base, none, total, locked, null);
+                    startSeries(tab, ser, base, none, total, locked, haveEps(base));
                 }).show();
     }
 
@@ -1587,6 +1606,7 @@ public final class BrowserActivity extends Activity {
             else if (locked.contains(i + 1)) job.locked.add(i + 1);
             else { job.eps.add(i + 1); job.names.add(sr[i]); }
         }
+        com.dm.core.DmLog.w("连续剧全集下载：" + base + " 网页共 " + total + " 集，要下 " + job.eps.size() + " 集，已经有的跳过 " + job.skipped.size() + " 集");
         if (job.eps.isEmpty()) { Tr.toast(this, "没有要下载的集（都已经下过了或带锁）", Toast.LENGTH_LONG).show(); return; }
         runEpJob(job);
     }

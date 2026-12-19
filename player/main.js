@@ -1066,6 +1066,7 @@ if (process.env.DM_LOGUP_API) logup.setApi(process.env.DM_LOGUP_API);
 let logStore = null;
 const logStoreOf = () => logStore || (logStore = logup.store(app.getPath('userData'), require('electron').safeStorage, [path.join(app.getPath('appData'), 'DM')]));
 let logupWaiting = false; // “上传日志的设置”开着
+ipcMain.handle('note', (_e, ...a) => { log.w(...a.map((x) => String(x).slice(0, 300))); });
 ipcMain.handle('logup-wait', (_e, on) => { logupWaiting = !!on; ensureQt().catch(() => {}); });
 ipcMain.handle('logup-config', () => logStoreOf().get());
 ipcMain.handle('logup-set', (_e, o) => logStoreOf().set(o || {}));
