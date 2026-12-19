@@ -622,7 +622,6 @@ ipcMain.handle('install-update', async (_e, info) => {
 // 网页里的右键菜单、快捷键、新窗口
 const FEED_ADS_JS = fs.readFileSync(path.join(__dirname, 'feedads.js'), 'utf8'); // 和安卓 DM 同一份
 const isInstagram = (host) => /(^|\.)instagram\.com$/i.test(String(host || ''));
-const IG_ADS_JS = fs.readFileSync(path.join(__dirname, 'igads.js'), 'utf8'); // Instagram 往下刷时新来的广告在数据里就去掉（和安卓 DM 同一份）
 const APP_NAG_JS = fs.readFileSync(path.join(__dirname, 'appnag.js'), 'utf8'); // TikTok、抖音网页里催你“打开 App”的弹窗（和安卓 DM 同一份）
 const epWorkers = new Set(); // 全集下载在后台打开的网页：不弹新标签页
 ipcMain.on('ep-worker', (_e, id, on) => { if (on) epWorkers.add(id); else epWorkers.delete(id); });
@@ -644,7 +643,7 @@ app.on('web-contents-created', (_e, wc) => {
         wc.executeJavaScript(adblock.CLEAN_JS, true).catch(() => {}); // 去掉浮动的“下载 APP”之类的推广
       }
       wc.executeJavaScript(FEED_ADS_JS, true).catch(() => {}); // Instagram 等信息流里标着“광고 / Sponsored / 广告”的帖子
-      wc.executeJavaScript(IG_ADS_JS, true).catch(() => {}); // Instagram 往下刷时新来的广告：数据里就去掉，不留空白
+      // （不再改 Instagram 读来的数据：改了以后它的列表往下刷会停住，下面全是白的）
     }
   });
   // 网页里按的快捷键（Ctrl+T、Ctrl+W、F5、F12…）交给浏览器外壳处理

@@ -13,7 +13,8 @@
     // Instagram：只让广告看不见，不改它占的高度。它的列表是边滑边算高度的，广告一下子变没了，
     // 后面的帖子会跳来跳去、视频一闪一闪（往下翻到第一个广告，一般是第五、六个帖子时开始）
     // 还在屏幕下面没刷到的：整条去掉（还没看到，去掉不会跳）；已经在屏幕上或者上面的：只变成看不见，等刷过去以后再说
-    if (IG && el.getBoundingClientRect().top < innerHeight + 50) { el.style.setProperty('visibility', 'hidden', 'important'); promo(el); promoted.push(el); return; }
+    // Instagram：广告一点都不改（改了它的列表会停住、往下全是白的），只在上面盖一张“我的软件”介绍
+    if (IG) { promo(el); promoted.push(el); return; }
     el.style.setProperty('display', 'none', 'important');
   }
   // Instagram 广告留下的空白：放作者自己软件的介绍（用户要求），背景颜色每次随机，点一下打开下载页

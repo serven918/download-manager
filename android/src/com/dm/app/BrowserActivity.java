@@ -518,7 +518,7 @@ public final class BrowserActivity extends Activity {
                         v.evaluateJavascript("window.__dmHold=" + parseF(prefs.getString("holdSpeed", "2"), 2f) + ";", null);
                         v.evaluateJavascript(VIDEO_JS, null);
                     }
-                    if (adBlockOn(u)) { if (!isInstagram(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); String ia = assetJs("igads.js"); if (ia != null) v.evaluateJavascript(ia, null); } // 隐藏网页里的广告位、信息流里的广告帖子
+                    if (adBlockOn(u)) { if (!isInstagram(u)) v.evaluateJavascript(com.dm.core.AdBlock.JS, null); String fa = feedAdsJs(); if (fa != null) v.evaluateJavascript(fa, null); } // 隐藏网页里的广告位、信息流里的广告帖子
                     // 网页右边的“译”悬浮按钮（和沉浸式翻译一样，assets/trball.js 和电脑 DM-player 同一份）
                     if (prefs.getBoolean("trBall", true) && u != null && u.startsWith("http") && assetJs("trball.js") != null)
                         v.evaluateJavascript(assetJs("trball.js") + ";dmTrBall(function(){DM.trToggle()}," + t.trOn + ");", null);

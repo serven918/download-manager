@@ -535,17 +535,6 @@ app.whenReady().then(async () => {
       await sleep(500);
     }
 
-    // 15d0. Instagram 往下刷：新读来的帖子数据里的广告在网页拿到之前就去掉（不留空白、列表不跳）
-    {
-      await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/igfeed')`);
-      await sleep(3500);
-      const ids = await js(`active.wv.executeJavaScript("JSON.stringify({a:window.__ids,b:window.__ids2,n:window.__dmIgAdsRemoved})")`);
-      const o = JSON.parse(ids || '{}');
-      check(JSON.stringify(o.a) === '["m1","m2"]' && JSON.stringify(o.b) === '["m1","m2"]' && o.n === 2, `Instagram 往下刷：新读来的广告在数据里就去掉，网页根本看不到（${ids}）`);
-      await js(`closeTab(active); activate(window.__prevTab)`);
-      await sleep(500);
-    }
-
     // 15d2. Instagram 帖子：下载图标在下面那一排、保存图标的左边，视频上面不放；点一下只下载这一个
     {
       const before = toDM.length;
@@ -612,7 +601,7 @@ app.whenReady().then(async () => {
       await sleep(2500);
       const p = await js(`active.wv.executeJavaScript("(function(){var a=document.getElementById('p2'),d=document.querySelector('[data-dm-promo]'),ar=a.getBoundingClientRect(),dr=d?d.getBoundingClientRect():{};return {vis:getComputedStyle(a).visibility,h:Math.round(ar.height),promo:!!d&&!a.contains(d)&&getComputedStyle(d).display!=='none'&&Math.abs(dr.top-ar.top)<2&&Math.abs(dr.height-ar.height)<2?'visible':'no',text:d?d.textContent:''};})()")`);
       await shot('p-igpromo.png');
-      check(p && p.vis === 'hidden' && p.h > 300 && p.promo === 'visible' && /我的软件/.test(p.text) && /去下载/.test(p.text), `Instagram 广告：位置留着不跳，上面盖着作者软件的介绍（不放进 Instagram 的网页里，${JSON.stringify(p && { h: p.h, promo: p.promo })}）`);
+      check(p && p.vis === 'visible' && p.h > 300 && p.promo === 'visible' && /我的软件/.test(p.text) && /去下载/.test(p.text), `Instagram 广告：广告本身一点不改，上面盖着作者软件的介绍（不放进 Instagram 的网页里，${JSON.stringify(p && { h: p.h, promo: p.promo })}）`);
       await js(`closeTab(active); activate(window.__prevTab)`);
       await sleep(500);
     }
