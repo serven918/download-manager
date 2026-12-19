@@ -88,12 +88,24 @@ public final class Actions {
 
     /** 主要操作：已完成 → 打开；下载中 → 暂停；其他 → 开始 */
     public static void primary(Activity a, Task t) {
+        if (t.deletedAt > 0) { trashMenu(a, t); return; } // “删除过”里的
         if (Task.DONE.equals(t.state)) open(a, t);
         else if (Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state)) bg(() -> m().pause(Collections.singletonList(t.id)));
         else { m().start(Collections.singletonList(t.id)); DmApp.get().ensureService(); }
     }
 
+    /** “删除过”里的任务：重新下载、永久删除、复制下载地址（和电脑 DM 一样） */
+    static void trashMenu(Activity a, Task t) {
+        String[] items = {Tr.t("重新下载"), Tr.t("复制下载地址"), Tr.t("永久删除")};
+        new Tr.Builder(a).setTitle(t.filename).setItems(items, (d, w) -> {
+            if (w == 0) { bg(() -> m().restoreFromTrash(t.id)); DmApp.get().ensureService(); Tr.toast(a, "已重新开始下载", Toast.LENGTH_SHORT).show(); }
+            else if (w == 1) { ((android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("url", t.url)); Tr.toast(a, "下载地址已复制", Toast.LENGTH_SHORT).show(); }
+            else m().purgeTrash(Collections.singletonList(t.id));
+        }).show();
+    }
+
     public static void menu(Activity a, Task t) {
+        if (t.deletedAt > 0) { trashMenu(a, t); return; }
         List<String> items = new ArrayList<>();
         List<Runnable> acts = new ArrayList<>();
         if (Task.DONE.equals(t.state)) {

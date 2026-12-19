@@ -94,6 +94,8 @@ public final class DmApp extends Application {
             // 画面和声音分开的视频（Instagram 等）：画面下完后把声音合进去
             manager.postProcess = t -> AvMerge.addAudio(new File(t.dir, t.filename), t.audioUrl, t.headers, getCacheDir());
             manager.mediaChanged = paths -> mediaChanged(this, paths);
+            // 定时开始：把下载服务打开（在后台也能下）
+            manager.scheduleListener = start -> { if (start) new android.os.Handler(android.os.Looper.getMainLooper()).post(this::ensureService); };
             manager.addListener(new TaskManager.Listener() {
                 @Override public void onUpdate() { }
                 @Override public void onCompleted(Task t) {

@@ -8,6 +8,9 @@ import java.util.Map;
 /** 一个下载任务。字段和电脑版一致，保存成 JSON。 */
 public final class Task {
     public static final String QUEUED = "queued", DOWNLOADING = "downloading", PAUSED = "paused", DONE = "done", ERROR = "error";
+    /** 在“删除过”里的：删除前的状态、删除的时间 */
+    public transient String wasState;
+    public transient long deletedAt;
 
     public String id;
     public String url;

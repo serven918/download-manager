@@ -63,6 +63,15 @@ public final class SettingsActivity extends Activity {
         allowExt = sw(m.flag("allowExtChange"));
         item(card, "允许修改文件扩展名", "默认锁定 .mp4、.zip 等扩展名，防止改坏文件", allowExt);
 
+        // 定时（和电脑 DM 一样）：每天到了开始时间全部开始，到了停止时间全部暂停
+        card = section(box, "定时");
+        schedOn = sw(m.flag("schedOn"));
+        item(card, "启用定时下载（每天）", "到了开始时间全部开始，到了停止时间全部暂停（DM 要在后台运行）", schedOn);
+        schedStart = timeBtn(m.str("schedStart").isEmpty() ? "02:00" : m.str("schedStart"));
+        item(card, "开始时间", "", schedStart);
+        schedStop = timeBtn(m.str("schedStop").isEmpty() ? "07:00" : m.str("schedStop"));
+        item(card, "停止时间", "", schedStop);
+
         card = section(box, "通知");
         notify = sw(m.flag("notifyOnComplete"));
         item(card, "下载完成时通知", "点通知可直接打开文件", notify);
@@ -95,6 +104,9 @@ public final class SettingsActivity extends Activity {
         p.put("clipboardDetect", clip.isChecked());
         p.put("allowExtChange", allowExt.isChecked());
         p.put("notifyOnComplete", notify.isChecked());
+        p.put("schedOn", schedOn.isChecked());
+        p.put("schedStart", schedStart.getText().toString());
+        p.put("schedStop", schedStop.getText().toString());
         m.updateSettings(p);
         Tr.toast(this, "已保存", Toast.LENGTH_SHORT).show();
         finish();
@@ -105,6 +117,21 @@ public final class SettingsActivity extends Activity {
         s.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, items));
         for (int i = 0; i < items.length; i++) if (items[i].equals(cur)) s.setSelection(i);
         return s;
+    }
+
+    private Switch schedOn;
+    private TextView schedStart, schedStop;
+
+    /** 点一下选时间（HH:mm） */
+    private TextView timeBtn(String hhmm) {
+        TextView t = Ui.text(this, hhmm, 15, Ui.ACCENT, true);
+        t.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        t.setOnClickListener(v -> {
+            String[] hm = t.getText().toString().split(":");
+            new android.app.TimePickerDialog(this, (tp, h, mi) -> t.setText(String.format(java.util.Locale.ROOT, "%02d:%02d", h, mi)),
+                    Integer.parseInt(hm[0]), Integer.parseInt(hm[1]), true).show();
+        });
+        return t;
     }
 
     private Switch sw(boolean on) {

@@ -48,6 +48,7 @@ public final class TaskManager {
     public TaskManager(File dataDir, String defaultDir) {
         dataDir.mkdirs();
         tasksFile = new File(dataDir, "tasks.json");
+        trashFile = new File(dataDir, "trash.json");
         settingsFile = new File(dataDir, "settings.json");
         settings.put("downloadDir", defaultDir);
         settings.put("threads", 8L);
@@ -57,6 +58,9 @@ public final class TaskManager {
         settings.put("allowExtChange", false);
         settings.put("deleteFilesDefault", false);
         settings.put("notifyOnComplete", true);
+        settings.put("schedOn", false);
+        settings.put("schedStart", "02:00");
+        settings.put("schedStop", "07:00");
         settings.put("lastSeenVersion", "");
         Map<String, Object> saved = readMap(settingsFile);
         if (saved != null) settings.putAll(saved);
@@ -82,6 +86,16 @@ public final class TaskManager {
             }
         }
         DmLog.w("任务列表读取完成，共 " + tasks.size() + " 个");
+        Object tl = readAny(trashFile);
+        if (tl instanceof List) for (Object o : (List<?>) tl) {
+            try {
+                @SuppressWarnings("unchecked") Map<String, Object> mm = (Map<String, Object>) o;
+                Task t = Task.fromMap(mm);
+                t.wasState = mm.get("wasState") instanceof String ? (String) mm.get("wasState") : t.state;
+                t.deletedAt = mm.get("deletedAt") instanceof Number ? ((Number) mm.get("deletedAt")).longValue() : 0;
+                trash.add(t);
+            } catch (Exception ignored) { }
+        }
         ticker = new Thread(this::tickLoop, "dm-tick");
         ticker.setDaemon(true);
         ticker.start();
@@ -218,6 +232,7 @@ public final class TaskManager {
                 t.removed = true;
                 t.pauseTo = Task.PAUSED;
                 gone.add(t);
+                toTrash(t);
                 Engine e = active.get(id);
                 if (e != null) stops.add(e);
             }
@@ -237,6 +252,54 @@ public final class TaskManager {
         }
     }
 
+    // ---------- 删除过的任务（和电脑 DM 的“删除过”一样）：可以重新下载；在这里再删就永久删除，最多留 500 个 ----------
+    private final File trashFile;
+    private final List<Task> trash = new ArrayList<>();
+
+    private synchronized void toTrash(Task t) {
+        try {
+            Map<String, Object> m = t.toMap();
+            Task c = Task.fromMap(m);
+            c.wasState = t.state;
+            c.deletedAt = System.currentTimeMillis();
+            trash.removeIf(x -> x.id.equals(c.id));
+            trash.add(0, c);
+            while (trash.size() > 500) trash.remove(trash.size() - 1);
+            saveTrash();
+        } catch (Exception e) { DmLog.e("放进“删除过”出错", e); }
+    }
+
+    private void saveTrash() {
+        List<Object> out = new ArrayList<>();
+        synchronized (this) { for (Task t : trash) { Map<String, Object> m = t.toMap(); m.put("wasState", t.wasState); m.put("deletedAt", t.deletedAt); out.add(m); } }
+        String json = Json.write(out);
+        synchronized (writeLock) { writeFile(trashFile, json); }
+    }
+
+    /** 删除过的任务（新删的在前面） */
+    public synchronized List<Task> trash() { return new ArrayList<>(trash); }
+
+    /** 重新下载删除过的任务：从“删除过”里拿出来，重新从头下载 */
+    public Task restoreFromTrash(String id) {
+        Task old;
+        synchronized (this) {
+            old = null;
+            for (Task t : trash) if (t.id.equals(id)) old = t;
+            if (old == null) return null;
+            trash.remove(old);
+        }
+        saveTrash();
+        DmLog.w("重新下载删除过的任务：" + DmLog.brief(old));
+        return add(old.url, old.filename, old.dir, (int) num("threads"), old.headers, old.kind, true, old.audioUrl);
+    }
+
+    /** 永久删除（从“删除过”里去掉） */
+    public void purgeTrash(List<String> ids) {
+        synchronized (this) { trash.removeIf(t -> ids.contains(t.id)); }
+        saveTrash();
+        fire();
+    }
+
     public synchronized void clearCompleted() { clearCompleted(false); }
 
     /** 清除已完成；deleteFiles = true 时同时删除磁盘上的文件 */
@@ -245,6 +308,7 @@ public final class TaskManager {
         synchronized (this) {
             for (Task t : tasks) if (Task.DONE.equals(t.state)) done.add(t);
             tasks.removeAll(done);
+            for (Task t : done) toTrash(t);
             dirty = true;
         }
         fire();
@@ -415,10 +479,26 @@ public final class TaskManager {
         th.start();
     }
 
+    /** 定时（和电脑 DM 一样）：每天到了开始时间全部开始，到了停止时间全部暂停；同一分钟只做一次 */
+    private String lastSchedKey = "";
+    public interface ScheduleListener { void fired(boolean start); }
+    public volatile ScheduleListener scheduleListener;
+    private void checkSchedule() {
+        if (!flag("schedOn")) return;
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        String hhmm = String.format(java.util.Locale.ROOT, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
+        String key = c.get(java.util.Calendar.DAY_OF_YEAR) + " " + hhmm;
+        if (key.equals(lastSchedKey)) return;
+        if (hhmm.equals(str("schedStart"))) { lastSchedKey = key; DmLog.w("定时：到了开始时间，全部开始"); startAll(); if (scheduleListener != null) scheduleListener.fired(true); }
+        else if (hhmm.equals(str("schedStop"))) { lastSchedKey = key; DmLog.w("定时：到了停止时间，全部暂停"); pauseAll(); if (scheduleListener != null) scheduleListener.fired(false); }
+    }
+
     private void tickLoop() {
         long lastSave = 0;
+        int n = 0;
         while (true) {
             Util.sleep(500);
+            if (++n % 20 == 0) { try { checkSchedule(); } catch (Exception e) { DmLog.e("定时出错", e); } }
             boolean anyActive, doSave = false;
             synchronized (this) {
                 long now = System.currentTimeMillis();

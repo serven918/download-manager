@@ -121,7 +121,13 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         LinearLayout tabBar = Ui.row(this);
         tabBar.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
         tabBar.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
-        String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}};
+        // 和电脑 DM 一样：全部、下载中、未完成、已完成、删除过，再按类型：视频、音乐、压缩包、程序、文档（一行放不下可以左右滑）
+        String[][] fs = {{"all", "全部"}, {"active", "下载中"}, {"unfinished", "未完成"}, {"done", "已完成"}, {"trash", "删除过"},
+                {"cat:video", "视频"}, {"cat:audio", "音乐"}, {"cat:archive", "压缩包"}, {"cat:program", "程序"}, {"cat:document", "文档"}};
+        android.widget.HorizontalScrollView chipScroll = new android.widget.HorizontalScrollView(this);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = Ui.row(this);
+        chipScroll.addView(chipRow);
         for (String[] f : fs) {
             TextView t = Ui.text(this, f[1], 14, Ui.TEXT, false);
             t.setGravity(Gravity.CENTER);
@@ -129,9 +135,9 @@ public final class MainActivity extends Activity implements TaskManager.Listener
             t.setTag(f[0]);
             t.setOnClickListener(v -> { filter = (String) v.getTag(); render(); });
             tabs.add(t);
-            tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
+            chipRow.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 6, 0));
         }
-        tabBar.addView(new View(this), Ui.lp(0, 1, 1));
+        tabBar.addView(chipScroll, Ui.lp(0, -2, 1));
         TextView batch = Ui.text(this, "批量删除", 13, 0xFFE5484D, true);
         batch.setGravity(Gravity.CENTER);
         batch.setPadding(Ui.dp(this, 12), Ui.dp(this, 5), Ui.dp(this, 12), Ui.dp(this, 5));
@@ -139,6 +145,23 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         batch.setOnClickListener(v -> setSelecting(true));
         tabBar.addView(batch);
         page.addView(tabBar);
+        // 搜索文件名（和电脑 DM 一样）
+        android.widget.EditText search = new android.widget.EditText(this);
+        search.setHint(Tr.t("搜索文件名"));
+        search.setSingleLine(true);
+        search.setTextSize(14);
+        search.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        search.setBackground(Ui.pill(Ui.CHIP, 0, this));
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { query = s.toString().trim().toLowerCase(java.util.Locale.ROOT); render(); }
+            public void afterTextChanged(android.text.Editable s) { }
+        });
+        LinearLayout sRow = Ui.row(this);
+        sRow.setBackgroundColor(Ui.soft ? Color.TRANSPARENT : Color.WHITE);
+        sRow.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), Ui.dp(this, 6));
+        sRow.addView(search, Ui.lp(-1, -2));
+        page.addView(sRow);
         // 静默下载：浏览器里点下载、别的 App 分享过来时不弹“新建下载任务”，直接开始下载
         LinearLayout silentRow = Ui.row(this);
         silentRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -356,7 +379,21 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         main.postDelayed(() -> { pending = false; render(); }, 300);
     }
 
+    private String query = "";
+
+    /** 按扩展名分类（和电脑 DM 的分类一样） */
+    static String catOf(String name) {
+        String e = Util.extOf(name == null ? "" : name).toLowerCase(java.util.Locale.ROOT);
+        String[][] cats = {{"video", "mp4 mkv avi mov wmv flv webm m4v ts rmvb 3gp"}, {"audio", "mp3 flac wav aac m4a ogg wma ape opus"},
+                {"archive", "zip rar 7z tar gz bz2 xz tgz iso cab"}, {"program", "exe msi apk dmg pkg deb rpm appimage bat"},
+                {"document", "pdf doc docx xls xlsx ppt pptx txt epub csv md"}};
+        for (String[] c : cats) for (String x : c[1].split(" ")) if (x.equals(e)) return c[0];
+        return "";
+    }
+
     private boolean matches(Task t) {
+        if (!query.isEmpty() && (t.filename == null || !t.filename.toLowerCase(java.util.Locale.ROOT).contains(query))) return false;
+        if (filter.startsWith("cat:")) return catOf(t.filename).equals(filter.substring(4));
         switch (filter) {
             case "active": return Task.DOWNLOADING.equals(t.state) || Task.QUEUED.equals(t.state);
             case "unfinished": return !Task.DONE.equals(t.state);
@@ -370,13 +407,14 @@ public final class MainActivity extends Activity implements TaskManager.Listener
         shown.clear();
         int active = 0;
         double speed = 0;
+        if ("trash".equals(filter)) for (Task t : m.trash()) if (query.isEmpty() || (t.filename != null && t.filename.toLowerCase(java.util.Locale.ROOT).contains(query))) shown.add(t);
         for (Task t : all) {
-            if (matches(t)) shown.add(t);
+            if (!"trash".equals(filter) && matches(t)) shown.add(t);
             if (Task.DOWNLOADING.equals(t.state)) { active++; speed += t.speed; }
         }
         adapter.notifyDataSetChanged();
         empty.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
-        empty.setText(all.isEmpty() ? "还没有下载任务\n\n点右下角的 ＋ 新建任务\n或者在浏览器里把链接“分享”给 DM\n复制下载地址后打开 DM 也会提示" : "这里没有任务");
+ empty.setText("trash".equals(filter) ? Tr.t("没有删除过的任务") : all.isEmpty() ? "还没有下载任务\n\n点右下角的 ＋ 新建任务\n或者在浏览器里把链接“分享”给 DM\n复制下载地址后打开 DM 也会提示" : "这里没有任务");
         subtitle.setText(active > 0 ? active + " 个下载中 · ↓ " + Util.fmtBytes((long) speed) + "/s" : "Download Manager · " + all.size() + " 个任务");
         for (TextView t : tabs) {
             boolean on = t.getTag().equals(filter);
