@@ -200,6 +200,22 @@
                     <data android:scheme="http" />
                     <data android:scheme="https" />
                 </intent-filter>
+                <!-- 相册、文件管理里的视频、音频：“打开方式”和“分享”里都能选 DM播放器 -->
+                <intent-filter>
+                    <action android:name="android.intent.action.VIEW" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <data android:scheme="content" />
+                    <data android:scheme="file" />
+                    <data android:mimeType="video/*" />
+                    <data android:mimeType="audio/*" />
+                </intent-filter>
+                <intent-filter>
+                    <action android:name="android.intent.action.SEND" />
+                    <action android:name="android.intent.action.SEND_MULTIPLE" />
+                    <category android:name="android.intent.category.DEFAULT" />
+                    <data android:mimeType="video/*" />
+                    <data android:mimeType="audio/*" />
+                </intent-filter>
                 <intent-filter>
                     <action android:name="android.intent.action.SEND" />
                     <category android:name="android.intent.category.DEFAULT" />

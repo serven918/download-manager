@@ -712,6 +712,7 @@ public final class PlayerActivity extends Activity {
      *  播放器单独占一个任务（为了画中画），直接关掉会回到桌面，所以要把列表叫到前面来 */
     private void goBack() {
         if (inPip()) { finish(); return; }
+        if ("share".equals(getIntent().getStringExtra("from"))) { finish(); return; } // 从相册、文件管理分享过来的：直接回到原来的应用
         Class<?> to = "browser".equals(getIntent().getStringExtra("from")) ? BrowserActivity.class : LibraryActivity.class;
         try {
             startActivity(new Intent(this, to).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra("fromPlayer", true));
