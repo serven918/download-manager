@@ -610,9 +610,9 @@ app.whenReady().then(async () => {
     {
       await js(`window.__prevTab = active; makeTab('http://127.0.0.1:${site.address().port}/igadfeed')`);
       await sleep(2500);
-      const p = await js(`active.wv.executeJavaScript("(function(){var a=document.getElementById('p2'),d=a.querySelector('[data-dm-promo]');return {vis:getComputedStyle(a).visibility,h:Math.round(a.getBoundingClientRect().height),promo:!!d&&getComputedStyle(d).visibility,text:d?d.textContent:''};})()")`);
+      const p = await js(`active.wv.executeJavaScript("(function(){var a=document.getElementById('p2'),d=document.querySelector('[data-dm-promo]'),ar=a.getBoundingClientRect(),dr=d?d.getBoundingClientRect():{};return {vis:getComputedStyle(a).visibility,h:Math.round(ar.height),promo:!!d&&!a.contains(d)&&getComputedStyle(d).display!=='none'&&Math.abs(dr.top-ar.top)<2&&Math.abs(dr.height-ar.height)<2?'visible':'no',text:d?d.textContent:''};})()")`);
       await shot('p-igpromo.png');
-      check(p && p.vis === 'hidden' && p.h > 300 && p.promo === 'visible' && /我的软件/.test(p.text) && /去下载/.test(p.text), `Instagram 广告：位置留着不跳，上面放作者软件的介绍（${JSON.stringify(p && { h: p.h, promo: p.promo })}）`);
+      check(p && p.vis === 'hidden' && p.h > 300 && p.promo === 'visible' && /我的软件/.test(p.text) && /去下载/.test(p.text), `Instagram 广告：位置留着不跳，上面盖着作者软件的介绍（不放进 Instagram 的网页里，${JSON.stringify(p && { h: p.h, promo: p.promo })}）`);
       await js(`closeTab(active); activate(window.__prevTab)`);
       await sleep(500);
     }

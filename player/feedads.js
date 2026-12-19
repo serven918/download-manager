@@ -19,15 +19,23 @@
   // Instagram 广告留下的空白：放作者自己软件的介绍（用户要求），背景颜色每次随机，点一下打开下载页
   var PROMO_URL = 'https://github.com/serven918/download-manager/tree/main/release';
   var promoted = [];
+  // 介绍不放进 Instagram 的网页里（放进去它会重画、去掉，再放再去，网页一闪一闪）：
+  // 放在网页最外面一层自己的浮层上，跟着广告的位置走
+  var layer = null;
   function promo(card) {
-    if (card.__dmPromo && card.contains(card.__dmPromo)) return;
-    if (getComputedStyle(card).position === 'static') card.style.position = 'relative';
+    if (card.__dmPromo) return;
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.setAttribute('data-dm-promo-layer', '1');
+      layer.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483000;pointer-events:none;';
+      document.documentElement.appendChild(layer);
+    }
     var hue = Math.floor(Math.random() * 360);
     var d = document.createElement('div');
     d.setAttribute('data-dm-promo', '1');
     d.setAttribute('translate', 'no');
     d.className = 'notranslate';
-    d.style.cssText = 'position:absolute;inset:0;z-index:5;visibility:visible;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;cursor:pointer;'
+    d.style.cssText = 'position:fixed;display:none;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;cursor:pointer;pointer-events:auto;overflow:hidden;contain:strict;'
       + 'background:linear-gradient(160deg,hsl(' + hue + ',75%,94%),hsl(' + ((hue + 40) % 360) + ',70%,86%));font-family:system-ui,-apple-system,sans-serif;color:#1f2937;';
     var row = function (ic, name, sub) {
       return '<div style="display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid #eef0f4"><span style="font-size:24px;width:32px;text-align:center">' + ic + '</span>'
@@ -45,12 +53,38 @@
       try { w = window.open(PROMO_URL, '_blank'); } catch (x) { /* */ }
       if (!w) location.href = PROMO_URL;
     }, true);
-    card.appendChild(d);
+    layer.appendChild(d);
     card.__dmPromo = d;
+    place();
   }
+  /** 介绍跟着广告的位置（滑动时一帧最多挪一次；只在位置变了时才改） */
+  var placing = false;
+  function place() {
+    if (placing) return;
+    placing = true;
+    requestAnimationFrame(function () {
+      placing = false;
+      for (var k = promoted.length - 1; k >= 0; k--) {
+        var c = promoted[k], d = c.__dmPromo;
+        if (!d) continue;
+        if (!c.isConnected) { d.remove(); promoted.splice(k, 1); continue; }
+        var r = c.getBoundingClientRect();
+        var show = r.height > 50 && r.bottom > 0 && r.top < innerHeight;
+        var v = show ? Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + ',' + Math.round(r.height) : 'none';
+        if (d.__pos === v) continue;
+        d.__pos = v;
+        if (!show) { d.style.display = 'none'; continue; }
+        d.style.left = Math.round(r.left) + 'px'; d.style.top = Math.round(r.top) + 'px';
+        d.style.width = Math.round(r.width) + 'px'; d.style.height = Math.round(r.height) + 'px';
+        d.style.display = 'flex';
+      }
+    });
+  }
+  if (IG) { addEventListener('scroll', place, { passive: true, capture: true }); addEventListener('resize', place); }
   function check(card) {
     if (done.has(card)) return;
     var top = card.getBoundingClientRect().top;
+    if (top > innerHeight * 3 || card.getBoundingClientRect().bottom < -innerHeight) return; // 离屏幕远的等滑到附近再看（少算一点，不卡）
     var els = card.querySelectorAll('span, a, div, h2, h3');
     for (var i = 0; i < els.length && i < 400; i++) {
       var e = els[i];
@@ -66,8 +100,7 @@
     if ((card.textContent || '').length > 40 && card.getBoundingClientRect().height > 200) done.add(card);
   }
   function scan() {
-    // Instagram 重画时会把放进去的介绍去掉：再放回去
-    for (var p = promoted.length - 1; p >= 0; p--) { if (!promoted[p].isConnected) promoted.splice(p, 1); else promo(promoted[p]); }
+    if (IG) place();
     var cards = document.querySelectorAll(CARD);
     for (var i = 0; i < cards.length; i++) {
       // 只看最外层的帖子

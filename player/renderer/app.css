@@ -697,9 +697,10 @@ webview.ep-worker { position: fixed; left: -3000px; top: 0; width: 420px; height
 /* 搜索框后面的 🔄（查连续剧更新） */
 .pl-sr { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; }
 .pl-sr #plSearch { flex: 1; min-width: 0; margin: 0; }
-#plSerUpd { flex: none; width: 30px; height: 30px; border: 0; border-radius: 15px; background: var(--panel2); color: var(--ptext); cursor: pointer; font-size: 14px; padding: 0; }
+#plSerUpd { flex: none; height: 30px; padding: 0 10px !important; border: 0; border-radius: 15px; font-weight: 700; background: var(--panel2); color: var(--ptext); cursor: pointer; font-size: 14px; padding: 0; }
 #plSerUpd:hover { filter: brightness(1.3); }
-#plSerUpd.busy { animation: plSpin 1s linear infinite; }
+#plSerUpd.busy { animation: plPulse 1s ease-in-out infinite; }
+@keyframes plPulse { 50% { opacity: .4; } }
 @keyframes plSpin { to { transform: rotate(360deg); } }
 .plg .garr { flex: none; width: 18px; text-align: center; color: #e5484d; font-size: 14px; }
 .plg .garr { font-weight: 800; font-size: 16px; }

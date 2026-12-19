@@ -145,7 +145,7 @@ public final class LibraryActivity extends Activity implements TaskManager.Liste
             tabBar.addView(t, Ui.margins(Ui.lp(-2, -2), this, 0, 0, 4, 0));
         }
         // “展开”前面：刷新，马上查所有连续剧有没有新出的集（平时每天自动查 4 次）
-        TextView serBtn = Ui.text(this, "🔄", 14, Ui.ACCENT, true);
+        TextView serBtn = Ui.text(this, Tr.t("更新"), 14, Ui.ACCENT, true);
         serBtn.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
         serBtn.setBackground(Ui.ripple(this));
         serBtn.setOnClickListener(v -> { SeriesUpdate.adopt(this, groupNames); SeriesUpdate.checkNow(this, this::render); });
